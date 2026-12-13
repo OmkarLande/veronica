@@ -1,6 +1,8 @@
 # ---- ui ----
 # Builds web/ui (React + Vite) into web/static, which the Go binary embeds.
-FROM node:22-alpine AS ui
+# The ui and build stages run on the build machine's own arch (no emulation);
+# Go cross-compiles for the target, so only the runtime stage is per-arch.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS ui
 WORKDIR /src/web/ui
 COPY web/ui/package.json web/ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -9,13 +11,14 @@ COPY web/static/ ../static/
 RUN npm run build
 
 # ---- build ----
-FROM golang:1.24-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS build
+ARG TARGETOS TARGETARCH
 WORKDIR /src
 COPY go.mod ./
 COPY . .
 COPY --from=ui /src/web/static ./web/static
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/veronica ./cmd/veronica
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/veronica ./cmd/veronica
 
 # ---- runtime ----
 # docker:cli ships the docker CLI with the compose and buildx plugins.

@@ -3,6 +3,19 @@
 <p align="center"><b>Drop in. Suit up. Ship.</b><br>A self-hosted control panel that deploys your apps, services and databases onto your own servers.</p>
 
 <p align="center">
+  <a href="https://veronica.ogom.in">Website</a> ·
+  <a href="#quick-start-fresh-vps">Quick start</a> ·
+  <a href="https://github.com/OmkarLande/veronica/pkgs/container/veronica">GHCR</a> ·
+  <a href="https://hub.docker.com/r/creativeog/veronica">Docker Hub</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+<p align="center">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-c8102e">
+  <img alt="Go" src="https://img.shields.io/badge/go-stdlib%20only-6fe7ff">
+  <img alt="Docker" src="https://img.shields.io/docker/pulls/creativeog/veronica?color=f2b134">
+</p>
+
+<p align="center">
   <img src="web/static/screenshots/overview-dark.png" alt="Veronica dashboard" width="860">
 </p>
 

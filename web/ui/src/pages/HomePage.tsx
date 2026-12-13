@@ -176,9 +176,9 @@ const FEATURES = [
   {
     tint: 2 as const,
     icon: <Users className="w-4 h-4 text-primary" aria-hidden="true" />,
-    badges: ["Single Binary", "Zero Lock-in"],
-    title: "Open Source & Multi-User Ready",
-    desc: "Ships as a lightweight single Go binary + embedded React UI today, cleanly architected so multi-user workspaces and role-based access plug straight in.",
+    badges: ["MIT", "amd64 + arm64"],
+    title: "Open Source, MIT Licensed",
+    desc: "Free on GitHub under MIT. Multi-arch images on GHCR and Docker Hub, a one-command VPS installer, and a stdlib-only Go codebase that's easy to read and extend.",
   },
 ];
 
@@ -235,23 +235,28 @@ const SECURITY_PILLARS = [
 ];
 
 const QUICKSTART_TABS = [
-  { value: "docker", label: "Docker (1 Command)" },
+  { value: "docker", label: "Docker (try locally)" },
   { value: "vps", label: "Fresh VPS (Caddy + TLS)" },
   { value: "source", label: "From Source" },
 ];
 
 const QUICKSTART_SNIPPETS: Record<string, { title: string; language: string; code: string }> = {
   docker: {
-    title: "Run Veronica locally with Docker",
+    title: "Run Veronica locally with Docker (also on Docker Hub: creativeog/veronica)",
     language: "bash",
-    code: `docker run -d --name veronica -p 7070:7070 \\
-  -v veronica_data:/opt/veronica/data \\
+    code: `# 1. Choose an admin password and copy the hash it prints
+docker run --rm -it ghcr.io/omkarlande/veronica hash-password
+
+# 2. Start it (the data dir must be the same path on host and container)
+docker run -d --name veronica -p 7070:7070 \\
+  -v /opt/veronica/data:/opt/veronica/data \\
   -v /var/run/docker.sock:/var/run/docker.sock \\
   -e VERONICA_SECRET_KEY=$(openssl rand -hex 32) \\
-  -e VERONICA_ADMIN_USER=admin \\
-  -e VERONICA_ADMIN_PASSWORD_HASH="<pbkdf2-sha256-hash>" \\
+  -e VERONICA_ADMIN_PASSWORD_HASH='<hash from step 1>' \\
   -e VERONICA_SECURE_COOKIE=false \\
-  ghcr.io/omkarlande/veronica:latest`,
+  ghcr.io/omkarlande/veronica:latest
+
+# 3. Open http://localhost:7070 and sign in as admin`,
   },
   vps: {
     title: "Automated VPS setup (Docker + Caddy auto-HTTPS)",
@@ -265,6 +270,7 @@ sudo ./deploy/install.sh`,
     language: "bash",
     code: `git clone https://github.com/OmkarLande/veronica.git
 cd veronica
+(cd web/ui && npm ci && npm run build)
 export VERONICA_SECRET_KEY=$(go run ./cmd/veronica gen-key)
 export VERONICA_ADMIN_PASSWORD_HASH=$(go run ./cmd/veronica hash-password)
 export VERONICA_DATA="$PWD/data"
@@ -553,7 +559,7 @@ export function HomePage({
               SELF-HOSTED PAAS
             </OgStatus>
             <Badge variant="outline" className="font-mono text-[11px]">
-              SINGLE GO BINARY · OPEN SOURCE
+              SINGLE GO BINARY · MIT OPEN SOURCE
             </Badge>
           </div>
 
@@ -1030,7 +1036,7 @@ export function HomePage({
         <div className="flex items-center gap-2.5">
           <img src="/logo.svg" alt="" className="w-5 h-5" />
           <span className="font-bold tracking-[0.14em] text-foreground">VERONICA</span>
-          <span>· Self-hosted Docker &amp; Cloud PaaS</span>
+          <span>· Self-hosted Docker &amp; Cloud PaaS · MIT licensed</span>
         </div>
         <div className="flex items-center gap-4 flex-wrap">
           <button
@@ -1056,6 +1062,14 @@ export function HomePage({
             className="hover:text-foreground inline-flex items-center gap-1"
           >
             GitHub <ExternalLink className="w-3 h-3" aria-hidden="true" />
+          </a>
+          <a
+            href="https://hub.docker.com/r/creativeog/veronica"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-foreground inline-flex items-center gap-1"
+          >
+            Docker Hub <ExternalLink className="w-3 h-3" aria-hidden="true" />
           </a>
           <Button variant="primary" size="sm" onClick={primaryCta}>
             {isAuthenticated ? "Open Dashboard" : "Sign in"}

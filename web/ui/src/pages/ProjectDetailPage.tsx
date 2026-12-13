@@ -40,6 +40,7 @@ export function ProjectDetailPage({
   refreshKey,
   onEditProject,
   onBuildProject,
+  onBuildOptions,
   onOpenWebhook,
   onShowLogs,
   onConnectDbContainer,
@@ -49,6 +50,7 @@ export function ProjectDetailPage({
   refreshKey: number;
   onEditProject: (p: Project) => void;
   onBuildProject: (p: Project) => void;
+  onBuildOptions: (p: Project) => void;
   onOpenWebhook: (projectId: string) => void;
   onShowLogs: (title: string, text: string) => void;
   onConnectDbContainer: (target: { container: string; serverId: string; kind: "postgres" | "mysql" }) => void;
@@ -268,6 +270,9 @@ export function ProjectDetailPage({
             <Button variant="primary" shine onClick={() => onBuildProject(p)}>
               <Zap className="w-3.5 h-3.5" />
               Build
+            </Button>
+            <Button onClick={() => onBuildOptions(p)} title="Build a specific branch or commit">
+              Options
             </Button>
             <Button variant="gold" onClick={() => onOpenWebhook(p.id)}>
               <Webhook className="w-3.5 h-3.5" />

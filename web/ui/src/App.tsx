@@ -34,7 +34,7 @@ import { SettingsPage } from "@/pages/SettingsPage";
 import { ServicesPage } from "@/pages/ServicesPage";
 import { VercelPage } from "@/pages/VercelPage";
 import { VercelProjectPage } from "@/pages/VercelProjectPage";
-import type { DBConn, MeInfo, Project, Template, TopologyGraph } from "@/types";
+import type { DBConn, Deployment, MeInfo, Project, Template, TopologyGraph } from "@/types";
 
 function parseRoute(hash: string): { nav: NavKey; page: string; param?: string } {
   const [path, qs = ""] = (hash.replace(/^#/, "") || "/").split("?");
@@ -168,6 +168,16 @@ export function App() {
       setWebhookModal({ open: true, data: w });
     } catch (ex) {
       setWebhookModal({ open: false, data: null });
+      toast(ex instanceof Error ? ex.message : String(ex), true);
+    }
+  }, [toast]);
+
+  // Build = deploy with the project's saved settings and env; Options opens the branch/commit dialog.
+  const buildNow = useCallback(async (p: Project) => {
+    try {
+      const d = await api<Deployment>("POST", `/api/projects/${p.id}/deploy`, {});
+      location.hash = `#/deployments/${d.id}`;
+    } catch (ex) {
       toast(ex instanceof Error ? ex.message : String(ex), true);
     }
   }, [toast]);
@@ -405,7 +415,8 @@ export function App() {
           <ProjectsPage
             refreshKey={refreshKey}
             onNewProject={openNewProject}
-            onBuildProject={(p) => setBuildProj(p)}
+            onBuildProject={buildNow}
+            onBuildOptions={(p) => setBuildProj(p)}
           />
         )}
         {current.page === "project" && current.param && (
@@ -413,7 +424,8 @@ export function App() {
             id={current.param}
             refreshKey={refreshKey}
             onEditProject={openEditProject}
-            onBuildProject={(p) => setBuildProj(p)}
+            onBuildProject={buildNow}
+            onBuildOptions={(p) => setBuildProj(p)}
             onOpenWebhook={openWebhook}
             onShowLogs={(title, text) => setLogsModal({ open: true, title, text })}
             onConnectDbContainer={(target) => setConnectDbTarget(target)}

@@ -4,12 +4,14 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/OmkarLande/veronica/internal/notify"
 )
 
 func TestMonitorDownAfterThreeFailsThenRecovers(t *testing.T) {
 	m := &monitor{checks: map[string]*Check{}}
 	var sent []string
-	send := func(title, _ string) { sent = append(sent, title) }
+	send := func(ev notify.Event) { sent = append(sent, ev.Title) }
 	p := probe{key: "k", kind: "url", name: "app"}
 
 	m.record(p, nil, send)

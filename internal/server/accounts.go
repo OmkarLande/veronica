@@ -79,10 +79,11 @@ type accountIn struct {
 	Prefix    string  `json:"prefix"`
 	AccessKey string  `json:"accessKey"`
 	TeamID    string  `json:"teamId"`
-	Type      string  `json:"type"`   // notify: webhook | discord | telegram | email
-	Target    string  `json:"target"` // notify: telegram chat id / email recipient
-	From      string  `json:"from"`   // notify email: sender
-	Secret    *string `json:"secret"` // nil = keep (update)
+	Type      string  `json:"type"`     // notify: webhook | discord | telegram | email
+	Target    string  `json:"target"`   // notify: telegram chat id / email recipient
+	From      string  `json:"from"`     // notify email: sender
+	Template  string  `json:"template"` // notify: message template
+	Secret    *string `json:"secret"`   // nil = keep (update)
 }
 
 // apply validates in and writes it into a, leaving fields that don't belong to a's kind empty.
@@ -135,6 +136,9 @@ func (in accountIn) applyNotify(a *store.Account) string {
 	a.Type = strings.TrimSpace(in.Type)
 	a.Endpoint, a.Target = strings.TrimSpace(in.Endpoint), strings.TrimSpace(in.Target)
 	a.AccessKey, a.From = strings.TrimSpace(in.AccessKey), strings.TrimSpace(in.From)
+	if a.Template = strings.TrimSpace(in.Template); len(a.Template) > 2000 {
+		return "template: at most 2000 characters"
+	}
 	switch a.Type {
 	case "webhook", "discord":
 		if !strings.HasPrefix(a.Endpoint, "https://") && !strings.HasPrefix(a.Endpoint, "http://") {
@@ -284,7 +288,7 @@ func (s *Server) accountTest(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, map[string]string{"msg": "Backup bucket works: write, list and delete all succeeded."})
 	case "notify":
-		if err := notify.Send(ctx, a, "Veronica test", "Notifications from "+a.Name+" work."); err != nil {
+		if err := notify.Send(ctx, a, notify.Event{Kind: "test", Name: a.Name, Title: "Veronica test", Body: "Notifications from " + a.Name + " work.", Detail: "Notifications from " + a.Name + " work."}); err != nil {
 			fail(err)
 			return
 		}

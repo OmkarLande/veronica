@@ -157,11 +157,12 @@ type Account struct {
 	Bucket    string    `json:"bucket,omitempty"`
 	Prefix    string    `json:"prefix,omitempty"` // backup: folder inside the bucket
 	AccessKey string    `json:"accessKey,omitempty"`
-	TeamID    string    `json:"teamId,omitempty"` // vercel
-	Type      string    `json:"type,omitempty"`   // notify: webhook | discord | telegram | email
-	Target    string    `json:"target,omitempty"` // notify: telegram chat id / email recipient
-	From      string    `json:"from,omitempty"`   // notify email: sender address
-	Secret    string    `json:"-"`                // s3 secret key, or the vercel/render token
+	TeamID    string    `json:"teamId,omitempty"`   // vercel
+	Type      string    `json:"type,omitempty"`     // notify: webhook | discord | telegram | email
+	Target    string    `json:"target,omitempty"`   // notify: telegram chat id / email recipient
+	From      string    `json:"from,omitempty"`     // notify email: sender address
+	Template  string    `json:"template,omitempty"` // notify: message template, empty = default (see notify.Event)
+	Secret    string    `json:"-"`                  // s3 secret key, or the vercel/render token
 	CreatedAt time.Time `json:"createdAt"`
 }
 

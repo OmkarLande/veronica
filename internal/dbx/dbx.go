@@ -48,7 +48,6 @@ type Runner struct {
 	AgentImage string // optional override (VERONICA_DBAGENT_IMAGE)
 
 	buildMu sync.Mutex
-	built   map[string]string // DOCKER_HOST -> agent image tag
 }
 
 // network picks the docker network a DB client container joins.
@@ -162,7 +161,9 @@ func (r *Runner) agent(ctx context.Context, c store.DBConn, req agentReq) (json.
 	return nil, errors.New("db agent returned no result")
 }
 
-// ensureAgent builds veronica-dbagent:<hash> from the embedded files once.
+// ensureAgent builds veronica-dbagent:<hash> from the embedded files when the target
+// docker host doesn't have it. It inspects every time rather than caching: images get
+// pruned, and a remembered tag then fails with "pull access denied".
 func (r *Runner) ensureAgent(ctx context.Context) (string, error) {
 	if r.AgentImage != "" {
 		return r.AgentImage, nil
@@ -170,12 +171,6 @@ func (r *Runner) ensureAgent(ctx context.Context) (string, error) {
 	r.buildMu.Lock()
 	defer r.buildMu.Unlock()
 	host := dockerx.HostOf(ctx)
-	if r.built == nil {
-		r.built = map[string]string{}
-	}
-	if tag, ok := r.built[host]; ok {
-		return tag, nil
-	}
 	h := sha256.New()
 	_ = fs.WalkDir(agentFiles, "agent", func(p string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
@@ -187,7 +182,6 @@ func (r *Runner) ensureAgent(ctx context.Context) (string, error) {
 	})
 	tag := "veronica-dbagent:" + hex.EncodeToString(h.Sum(nil))[:12]
 	if dockerx.Command(ctx, "image", "inspect", tag).Run() == nil {
-		r.built[host] = tag
 		return tag, nil
 	}
 	dir, err := os.MkdirTemp(r.TmpDir, "dbagent-")
@@ -214,7 +208,6 @@ func (r *Runner) ensureAgent(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("building the DB agent image failed: %s", cleanErr(string(out), err))
 	}
-	r.built[host] = tag
 	return tag, nil
 }
 

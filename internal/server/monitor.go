@@ -135,7 +135,7 @@ func (s *Server) runProbes(ps []probe) {
 }
 
 // record applies one probe result and calls send on a down or recovered transition.
-func (m *monitor) record(p probe, err error, send func(title, body string)) {
+func (m *monitor) record(p probe, err error, send func(notify.Event)) {
 	m.mu.Lock()
 	c := m.checks[p.key]
 	if c == nil {
@@ -143,10 +143,11 @@ func (m *monitor) record(p probe, err error, send func(title, body string)) {
 		m.checks[p.key] = c
 	}
 	c.Name, c.LastRun = p.name, time.Now()
-	var title, body string
+	var ev *notify.Event
 	if err == nil {
 		if c.Status == "down" {
-			title, body = "✅ Recovered: "+p.name, fmt.Sprintf("Back up after %s down.", time.Since(c.Since).Round(time.Second))
+			d := fmt.Sprintf("Back up after %s down.", time.Since(c.Since).Round(time.Second))
+			ev = &notify.Event{Kind: "recovered", Name: p.name, Detail: d, Title: "✅ Recovered: " + p.name, Body: d}
 		}
 		if c.Status != "ok" {
 			c.Since = time.Now()
@@ -157,12 +158,12 @@ func (m *monitor) record(p probe, err error, send func(title, body string)) {
 		c.Detail = err.Error()
 		if c.Fails >= failsToDown && c.Status != "down" {
 			c.Status, c.Since = "down", time.Now()
-			title, body = "🔴 Down: "+p.name, fmt.Sprintf("%d checks in a row failed: %v", c.Fails, err)
+			ev = &notify.Event{Kind: "down", Name: p.name, Detail: err.Error(), Title: "🔴 Down: " + p.name, Body: fmt.Sprintf("%d checks in a row failed: %v", c.Fails, err)}
 		}
 	}
 	m.mu.Unlock()
-	if title != "" {
-		send(title, body)
+	if ev != nil {
+		send(*ev)
 	}
 }
 
@@ -186,18 +187,18 @@ var notifyRetries = []time.Duration{5 * time.Second, 30 * time.Second, 2 * time.
 
 // notify sends one alert to every notification channel. Each channel retries on its own
 // goroutine; a channel that still fails is written to the audit log.
-func (s *Server) notify(title, body string) {
+func (s *Server) notify(ev notify.Event) {
 	for _, a := range s.store.Accounts("notify") {
 		a := a
 		go func() {
 			err := sendWithRetry(notifyRetries, func() error {
 				ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 				defer cancel()
-				return notify.Send(ctx, a, title, body)
+				return notify.Send(ctx, a, ev)
 			})
 			if err != nil {
 				log.Printf("notify %s: %v", a.Name, err)
-				s.audit.Write(audit.Entry{User: "veronica", IP: "-", Action: "notify.failed", Target: a.Name, Detail: title + ": " + err.Error()})
+				s.audit.Write(audit.Entry{User: "veronica", IP: "-", Action: "notify.failed", Target: a.Name, Detail: ev.Title + ": " + err.Error()})
 			}
 		}()
 	}
@@ -222,5 +223,6 @@ func (s *Server) notifyDeployFailed(d store.Deployment, err error) {
 	if p, e := s.store.Project(d.ProjectID); e == nil {
 		name = p.Name
 	}
-	s.notify(fmt.Sprintf("❌ Deploy failed: %s #%d", name, d.Number), err.Error())
+	title := fmt.Sprintf("❌ Deploy failed: %s #%d", name, d.Number)
+	s.notify(notify.Event{Kind: "deploy_failed", Name: name, Detail: err.Error(), Title: title, Body: err.Error()})
 }

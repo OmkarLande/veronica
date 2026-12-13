@@ -24,25 +24,46 @@ var Types = map[string]bool{"webhook": true, "discord": true, "telegram": true, 
 
 var client = &http.Client{Timeout: 15 * time.Second}
 
-// Send delivers one message through the channel described by a.
+// Event is one alert. Title and Body are Veronica's default wording; a channel with a
+// Template replaces the whole message with it, filling {{kind}}, {{name}}, {{detail}},
+// {{title}} and {{body}}.
+type Event struct {
+	Kind   string // down | recovered | deploy_failed | backup_failed | test
+	Name   string // what it is about: project, database, server, backup target
+	Detail string // the error or a short note
+	Title  string
+	Body   string
+}
+
+func (e Event) render(tpl string) string {
+	return strings.NewReplacer("{{kind}}", e.Kind, "{{name}}", e.Name, "{{detail}}", e.Detail, "{{title}}", e.Title, "{{body}}", e.Body).Replace(tpl)
+}
+
+// Send delivers one event through the channel described by a.
 //
 //	webhook:  Endpoint = URL, Secret = optional bearer token
 //	discord:  Endpoint = Discord webhook URL
 //	telegram: Secret = bot token, Target = chat id
 //	email:    Endpoint = smtp host:port, AccessKey = user, Secret = password, From = sender, Target = recipient
-func Send(ctx context.Context, a store.Account, title, body string) error {
+func Send(ctx context.Context, a store.Account, ev Event) error {
+	title, body := ev.Title, ev.Body
+	text, discord := title+"\n"+body, "**"+title+"**\n"+body
+	if a.Template != "" {
+		body = ev.render(a.Template)
+		text, discord = body, body
+	}
 	switch a.Type {
 	case "webhook":
 		hdr := map[string]string{}
 		if a.Secret != "" {
 			hdr["Authorization"] = "Bearer " + a.Secret
 		}
-		return postJSON(ctx, a.Endpoint, hdr, map[string]string{"title": title, "message": body, "text": title + "\n" + body, "source": "veronica"})
+		return postJSON(ctx, a.Endpoint, hdr, map[string]string{"title": title, "message": body, "text": text, "kind": ev.Kind, "name": ev.Name, "detail": ev.Detail, "source": "veronica"})
 	case "discord":
-		return postJSON(ctx, a.Endpoint, nil, map[string]string{"content": "**" + title + "**\n" + body})
+		return postJSON(ctx, a.Endpoint, nil, map[string]string{"content": discord})
 	case "telegram":
 		return postJSON(ctx, "https://api.telegram.org/bot"+a.Secret+"/sendMessage", nil,
-			map[string]string{"chat_id": a.Target, "text": title + "\n" + body})
+			map[string]string{"chat_id": a.Target, "text": text})
 	case "email":
 		return sendMail(ctx, a, title, body)
 	}

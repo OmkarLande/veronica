@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Input, Select } from "@/components/ui/input";
+import { Input, Select, Textarea } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { useStreamer } from "@/lib/streamer";
@@ -457,11 +457,12 @@ function AccountDialog({ kind, account, onClose, onSaved }: { kind: AccountKind;
     type: (account?.type ?? "discord") as NotifyType,
     target: account?.target ?? "",
     from: account?.from ?? "",
+    template: account?.template ?? "",
     secret: "",
   });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
 
   const save = async () => {
     setBusy(true);
@@ -523,6 +524,10 @@ function AccountDialog({ kind, account, onClose, onSaved }: { kind: AccountKind;
                   </div>
                 </>
               )}
+              <Field label="Message template (optional)">
+                <Textarea rows={3} value={f.template} onChange={set("template")} placeholder={"{{kind}}: {{name}}\n{{detail}}"} />
+                <p className="text-xs text-muted m-0 mt-1">Replaces the default message. Placeholders: {"{{kind}}"} (down, recovered, deploy_failed, backup_failed), {"{{name}}"}, {"{{detail}}"}, {"{{title}}"}, {"{{body}}"}. Empty keeps the default.</p>
+              </Field>
             </>
           )}
           {kind === "vercel" && <Field label="Team ID (optional)"><Input value={f.teamId} onChange={set("teamId")} placeholder="team_…" /></Field>}

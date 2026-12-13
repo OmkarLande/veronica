@@ -27,6 +27,7 @@ import (
 	"github.com/OmkarLande/veronica/internal/config"
 	"github.com/OmkarLande/veronica/internal/dbx"
 	"github.com/OmkarLande/veronica/internal/dockerx"
+	"github.com/OmkarLande/veronica/internal/notify"
 	"github.com/OmkarLande/veronica/internal/oauth"
 	"github.com/OmkarLande/veronica/internal/pipeline"
 	"github.com/OmkarLande/veronica/internal/secure"
@@ -94,7 +95,7 @@ func New(cfg *config.Config, keys *secure.Keys, st *store.Store, au *audit.Log, 
 	s.backups.OnEvent = func(action, target, detail string) {
 		au.Write(audit.Entry{User: "veronica", IP: "-", Action: action, Target: target, Detail: detail})
 		if action == "backup.failed" {
-			s.notify("⚠️ Backup failed: "+target, detail)
+			s.notify(notify.Event{Kind: "backup_failed", Name: target, Detail: detail, Title: "⚠️ Backup failed: " + target, Body: detail})
 		}
 	}
 	s.pipeline.OnFailed = s.notifyDeployFailed

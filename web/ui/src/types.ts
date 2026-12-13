@@ -240,6 +240,7 @@ export interface Account {
   type?: NotifyType;
   target?: string;
   from?: string;
+  template?: string;
   createdAt: string;
   hasSecret: boolean;
 }

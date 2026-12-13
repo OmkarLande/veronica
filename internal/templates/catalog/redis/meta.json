@@ -1,0 +1,2 @@
+{"name":"Redis","description":"In-memory cache/queue with persistence. Reachable at <name>:6379.","category":"Database","port":6379,"public":false,
+ "fields":[{"key":"REDIS_PASSWORD","label":"Password","generate":true,"secret":true}]}

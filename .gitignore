@@ -1,0 +1,16 @@
+/veronica
+/bin/
+.env
+data/
+*.log
+.sync/
+internal/dbx/agent/node_modules/
+web/editor/node_modules/
+web/ui/node_modules/
+# Built by `npm run build` in web/ui (and by the Dockerfile's ui stage).
+web/static/assets/
+web/static/index.html
+
+# Local agent notes
+CLAUDE.md
+.claude/

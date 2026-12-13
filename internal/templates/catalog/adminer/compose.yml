@@ -1,0 +1,10 @@
+services:
+  adminer:
+    image: adminer:latest
+    container_name: ${VERO_CONTAINER}
+    restart: unless-stopped
+    networks: [veronica]
+networks:
+  veronica:
+    external: true
+    name: ${VERO_NETWORK}

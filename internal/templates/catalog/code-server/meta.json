@@ -1,0 +1,2 @@
+{"name":"code-server","description":"VS Code in the browser. It is a full shell inside its own container, on the same network as your other services: use a strong password.","category":"Dev tools","port":8080,"public":true,
+ "fields":[{"key":"PASSWORD","label":"Password","generate":true,"secret":true}]}

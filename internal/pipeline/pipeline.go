@@ -1,0 +1,538 @@
+// Package pipeline is Veronica's Jenkins-style CI/CD. Every run is a numbered
+// build made of stages (Checkout → [custom] → Build → Deploy → Health → [custom]),
+// each with its own status, duration and slice of the log. Stages can be
+// customised per repo with veronica.yml (see spec.go). Two deploy modes:
+//
+//   - image:   clone here, build an image on the target server, start a new
+//     container, health-check, switch traffic, remove the old one.
+//   - compose: an app already checked out on a server; git fetch/reset,
+//     docker compose build, up -d, health-check; failures restore the
+//     previous commit automatically.
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/OmkarLande/veronica/internal/secure"
+	"github.com/OmkarLande/veronica/internal/store"
+)
+
+const (
+	jobTimeout  = 90 * time.Minute
+	testTimeout = 20 * time.Minute
+	keepImages  = 5
+)
+
+// Remote runs shell scripts on managed servers (implemented by servers.Manager).
+type Remote interface {
+	Run(ctx context.Context, serverID, script string, w io.Writer) error
+}
+
+// Params are "build with parameters" values.
+type Params struct {
+	Branch string            // overrides the project branch for this run
+	Ref    string            // exact commit (sha) to build
+	Env    map[string]string // extra env for this run
+}
+
+// EnqueueOpts describes a run request.
+type EnqueueOpts struct {
+	Trigger  string // manual | webhook | rollback | mcp
+	By       string // user, "github", "mcp:Claude"
+	Commit   string // known commit (webhook)
+	Message  string
+	Rollback string // image tag (image mode) or RollbackRef+sha (compose mode)
+	Params   Params
+}
+
+type job struct {
+	deployID  string
+	projectID string
+	rollback  string
+	params    Params
+}
+
+type Engine struct {
+	Remote   Remote
+	HostFor  func(serverID string) string        // DOCKER_HOST for a server ("" = local)
+	OnFailed func(d store.Deployment, err error) // called when a run fails (not when cancelled)
+
+	store     *store.Store
+	dataDir   string
+	network   string
+	onRouting func(context.Context) error
+	queue     chan job
+	mu        sync.Mutex
+	running   map[string]context.CancelFunc
+}
+
+func New(st *store.Store, dataDir, network string, onRouting func(context.Context) error) *Engine {
+	e := &Engine{
+		store: st, dataDir: dataDir, network: network, onRouting: onRouting,
+		queue: make(chan job, 100), running: map[string]context.CancelFunc{},
+	}
+	_ = os.MkdirAll(e.logDir(), 0o700)
+	_ = os.MkdirAll(filepath.Join(dataDir, "builds"), 0o700)
+	go e.worker()
+	return e
+}
+
+func (e *Engine) logDir() string { return filepath.Join(e.dataDir, "logs") }
+
+func (e *Engine) LogPath(deployID string) string {
+	return filepath.Join(e.logDir(), filepath.Base(deployID)+".log")
+}
+
+var (
+	BranchRe = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,100}$`)
+	shaRe    = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+)
+
+// ValidateParams checks build parameters before they reach git or a shell.
+func ValidateParams(p Params) error {
+	if p.Branch != "" && (!BranchRe.MatchString(p.Branch) || strings.HasPrefix(p.Branch, "-") || strings.Contains(p.Branch, "..")) {
+		return errors.New("invalid branch name")
+	}
+	if p.Ref != "" && !shaRe.MatchString(p.Ref) {
+		return errors.New("commit must be a hex SHA (7–40 chars)")
+	}
+	for k, v := range p.Env {
+		if !envKeyRe.MatchString(k) {
+			return fmt.Errorf("invalid env name %q", k)
+		}
+		if strings.ContainsAny(v, "\n\r") {
+			return fmt.Errorf("env %s may not contain newlines", k)
+		}
+	}
+	return nil
+}
+
+// Enqueue schedules a run.
+func (e *Engine) Enqueue(projectID string, o EnqueueOpts) (store.Deployment, error) {
+	p, err := e.store.Project(projectID)
+	if err != nil {
+		return store.Deployment{}, err
+	}
+	if err := ValidateParams(o.Params); err != nil {
+		return store.Deployment{}, err
+	}
+	n, err := e.store.NextBuildNumber(projectID)
+	if err != nil {
+		return store.Deployment{}, err
+	}
+	branch := o.Params.Branch
+	if branch == "" {
+		branch = p.Branch
+	}
+	mode := p.Mode
+	if mode == "" {
+		mode = "image"
+	}
+	var keys []string
+	for k := range o.Params.Env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	image := ""
+	if o.Rollback != "" && !strings.HasPrefix(o.Rollback, RollbackRef) {
+		image = o.Rollback
+	}
+	plan := buildPlan(nil, p.TestCommand != "", o.Rollback != "", mode == "compose")
+	d := &store.Deployment{
+		ID: secure.RandomToken(6), ProjectID: projectID, Number: n, Trigger: o.Trigger, By: o.By,
+		Commit: o.Commit, Message: o.Message, Image: image, Status: "queued", CreatedAt: time.Now().UTC(),
+		Branch: branch, Ref: o.Params.Ref, EnvKeys: keys, Mode: mode, ServerID: p.ServerID,
+		Stages: stagesFor(plan),
+	}
+	if err := e.store.AddDeployment(d); err != nil {
+		return store.Deployment{}, err
+	}
+	select {
+	case e.queue <- job{deployID: d.ID, projectID: projectID, rollback: o.Rollback, params: o.Params}:
+	default:
+		_ = e.store.UpdateDeployment(d.ID, func(x *store.Deployment) { x.Status = "failed"; x.Error = "queue full" })
+		return *d, errors.New("deploy queue is full")
+	}
+	return *d, nil
+}
+
+func stagesFor(plan []planStage) []store.Stage {
+	out := make([]store.Stage, len(plan))
+	for i, p := range plan {
+		out[i] = store.Stage{Name: p.Name, Kind: p.Kind, Status: "pending"}
+	}
+	return out
+}
+
+func (e *Engine) Cancel(deployID string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if c, ok := e.running[deployID]; ok {
+		c()
+		return true
+	}
+	return false
+}
+
+func (e *Engine) worker() {
+	for j := range e.queue {
+		e.run(j)
+	}
+}
+
+// ---------------------------------------------------------------- run
+
+func (e *Engine) run(j job) {
+	ctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
+	e.mu.Lock()
+	e.running[j.deployID] = cancel
+	e.mu.Unlock()
+	defer func() {
+		cancel()
+		e.mu.Lock()
+		delete(e.running, j.deployID)
+		e.mu.Unlock()
+	}()
+
+	f, err := os.OpenFile(e.LogPath(j.deployID), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		e.finish(j.deployID, err)
+		return
+	}
+	defer f.Close()
+	p, err := e.store.Project(j.projectID)
+	if err != nil {
+		e.finish(j.deployID, err)
+		return
+	}
+	p.GitToken = gitTokenFor(p, e.store.Settings().GitToken)
+	d, _ := e.store.Deployment(j.deployID)
+	cw := &countWriter{w: f}
+	mask := &maskWriter{w: cw}
+	mask.add(p.GitToken)
+	var log io.Writer = mask
+	rc := &runCtx{e: e, j: j, p: p, cw: cw, log: log, mask: mask, stages: d.Stages}
+	_ = e.store.UpdateDeployment(j.deployID, func(x *store.Deployment) { x.Status = "running" })
+	fmt.Fprintf(log, "Build #%d · %s · %s mode", d.Number, p.Name, d.Mode)
+	if p.ServerID != "" {
+		fmt.Fprintf(log, " · server %s", p.ServerID)
+	}
+	fmt.Fprintf(log, " · branch %s · by %s\n", d.Branch, firstNonEmpty(d.By, d.Trigger))
+
+	if p.Mode == "compose" {
+		err = rc.runCompose(ctx)
+	} else {
+		err = rc.runImage(ctx)
+	}
+	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			err = errors.New("cancelled")
+		} else if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = errors.New("timed out")
+		}
+		rc.failRunning(err)
+		rc.skipPending()
+		fmt.Fprintf(log, "\n✖ Build #%d failed: %v\n", d.Number, err)
+	} else {
+		fmt.Fprintf(log, "\n✔ Build #%d complete. Veronica out.\n", d.Number)
+	}
+	rc.save()
+	e.finish(j.deployID, err)
+}
+
+func (e *Engine) finish(id string, err error) {
+	_ = e.store.UpdateDeployment(id, func(d *store.Deployment) {
+		d.FinishedAt = time.Now().UTC()
+		if err != nil {
+			d.Status, d.Error = "failed", err.Error()
+		} else {
+			d.Status = "success"
+		}
+	})
+	if err != nil && e.OnFailed != nil && err.Error() != "cancelled" {
+		if d, derr := e.store.Deployment(id); derr == nil {
+			e.OnFailed(d, err)
+		}
+	}
+}
+
+// ---------------------------------------------------------------- stages
+
+type runCtx struct {
+	e      *Engine
+	j      job
+	p      store.Project
+	cw     *countWriter
+	log    io.Writer
+	mask   *maskWriter // secrets added here are hidden from the log
+	stages []store.Stage
+	spec   *Spec
+	dir    string // local checkout (if any)
+	commit string
+}
+
+func (rc *runCtx) save() {
+	st := append([]store.Stage(nil), rc.stages...)
+	_ = rc.e.store.UpdateDeployment(rc.j.deployID, func(d *store.Deployment) { d.Stages = st })
+}
+
+// setPlan replaces not-yet-started stages with a new plan (after the
+// pipeline file is read during Checkout).
+func (rc *runCtx) setPlan(plan []planStage) {
+	var kept []store.Stage
+	for _, s := range rc.stages {
+		if s.Status != "pending" {
+			kept = append(kept, s)
+		}
+	}
+	for _, p := range plan[len(kept):] {
+		kept = append(kept, store.Stage{Name: p.Name, Kind: p.Kind, Status: "pending"})
+	}
+	rc.stages = kept
+	rc.save()
+}
+
+func (rc *runCtx) begin(i int) {
+	rc.stages[i].Status = "running"
+	rc.stages[i].Started = time.Now().UTC()
+	fmt.Fprintf(rc.log, "\n▶ [%s] %s\n", time.Now().Format("15:04:05"), rc.stages[i].Name)
+	rc.stages[i].From = rc.cw.n
+	rc.save()
+}
+
+func (rc *runCtx) end(i int, err error) error {
+	rc.stages[i].To = rc.cw.n
+	rc.stages[i].Finished = time.Now().UTC()
+	if err != nil {
+		rc.stages[i].Status = "failed"
+		rc.stages[i].Error = err.Error()
+	} else {
+		rc.stages[i].Status = "success"
+	}
+	rc.save()
+	return err
+}
+
+func (rc *runCtx) addStage(name, kind string) int {
+	rc.stages = append(rc.stages, store.Stage{Name: name, Kind: kind, Status: "pending"})
+	rc.save()
+	return len(rc.stages) - 1
+}
+
+func (rc *runCtx) failRunning(err error) {
+	for i := range rc.stages {
+		if rc.stages[i].Status == "running" {
+			rc.stages[i].Status = "failed"
+			rc.stages[i].Error = err.Error()
+			rc.stages[i].To = rc.cw.n
+			rc.stages[i].Finished = time.Now().UTC()
+		}
+	}
+}
+
+func (rc *runCtx) skipPending() {
+	for i := range rc.stages {
+		if rc.stages[i].Status == "pending" {
+			rc.stages[i].Status = "skipped"
+		}
+	}
+}
+
+// env merges pipeline env and parameter env (parameters win).
+func (rc *runCtx) env() map[string]string {
+	out := map[string]string{}
+	if rc.spec != nil {
+		for k, v := range rc.spec.Env {
+			out[k] = v
+		}
+	}
+	for k, v := range rc.j.params.Env {
+		out[k] = v
+	}
+	return out
+}
+
+func (rc *runCtx) branch() string { return firstNonEmpty(rc.j.params.Branch, rc.p.Branch) }
+
+// ---------------------------------------------------------------- helpers
+
+type countWriter struct {
+	w  io.Writer
+	mu sync.Mutex
+	n  int64
+}
+
+func (c *countWriter) Write(b []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n, err := c.w.Write(b)
+	c.n += int64(n)
+	return n, err
+}
+
+// gitTokenFor picks the token for cloning p: its own, else the global one.
+// The global token is a GitHub credential, so it is only used for github.com.
+func gitTokenFor(p store.Project, global string) string {
+	if p.GitToken != "" {
+		return p.GitToken
+	}
+	if u, err := url.Parse(p.RepoURL); err == nil && strings.EqualFold(u.Hostname(), "github.com") {
+		return global
+	}
+	return ""
+}
+
+func authURL(repo, token string) (string, error) {
+	u, err := url.Parse(repo)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return "", fmt.Errorf("repo URL must be https://… (got %q)", repo)
+	}
+	if token != "" {
+		u.User = url.UserPassword("x-access-token", token)
+	}
+	return u.String(), nil
+}
+
+func git(ctx context.Context, w io.Writer, dir string, args ...string) error {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Stdout, cmd.Stderr = w, w
+	return cmd.Run()
+}
+
+func gitOut(ctx context.Context, dir string, args ...string) string {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	b, _ := cmd.Output()
+	return strings.TrimSpace(string(b))
+}
+
+// cloneLocal clones branch (and checks out ref if given) into dir.
+func cloneLocal(ctx context.Context, log io.Writer, p store.Project, branch, ref, dir string) error {
+	cloneURL, err := authURL(p.RepoURL, p.GitToken)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(log, "git clone %s (branch %s)\n", p.RepoURL, branch)
+	if err := git(ctx, log, "", "clone", "--depth", "50", "--branch", branch, "--single-branch", cloneURL, dir); err != nil {
+		_ = os.RemoveAll(dir)
+		fmt.Fprintln(log, "shallow clone failed, retrying full clone…")
+		if err := git(ctx, log, "", "clone", "--branch", branch, "--single-branch", cloneURL, dir); err != nil {
+			return errors.New("clone failed")
+		}
+	}
+	if ref != "" {
+		if gitOut(ctx, dir, "cat-file", "-t", ref) != "commit" {
+			_ = git(ctx, log, dir, "fetch", "origin", ref)
+		}
+		if err := git(ctx, log, dir, "-c", "advice.detachedHead=false", "checkout", ref); err != nil {
+			return fmt.Errorf("commit %s not found on %s", ref, branch)
+		}
+	}
+	return nil
+}
+
+// readSpec loads the first pipeline file present in dir.
+func readSpec(dir string) (*Spec, error) {
+	for _, name := range SpecFiles {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err == nil {
+			return ParseSpec(name, b)
+		}
+	}
+	return nil, nil
+}
+
+func short(s string) string {
+	if len(s) > 7 {
+		return s[:7]
+	}
+	if s == "" {
+		return "manual"
+	}
+	return s
+}
+
+func firstNonEmpty(v ...string) string {
+	for _, s := range v {
+		if strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+	}
+	return ""
+}
+
+func safeRel(p string) bool {
+	c := filepath.Clean(p)
+	return !filepath.IsAbs(c) && c != ".." && !strings.HasPrefix(c, "../")
+}
+
+func q(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// maskWriter replaces known secret values with **** before they reach the log.
+// A value split across two writes isn't caught; stages write whole lines in practice.
+type maskWriter struct {
+	w       io.Writer
+	mu      sync.Mutex
+	secrets []string
+}
+
+func (m *maskWriter) add(secret string) {
+	if secret == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.secrets {
+		if s == secret {
+			return
+		}
+	}
+	m.secrets = append(m.secrets, secret)
+}
+
+func (m *maskWriter) Write(b []byte) (int, error) {
+	m.mu.Lock()
+	s := string(b)
+	for _, secret := range m.secrets {
+		s = strings.ReplaceAll(s, secret, "****")
+	}
+	m.mu.Unlock()
+	if _, err := m.w.Write([]byte(s)); err != nil {
+		return 0, err
+	}
+	return len(b), nil
+}
+
+// secretEnv returns the project env vars veronica.yml lists under secrets and
+// registers their values with the log mask. A listed secret that isn't set is
+// left out with a warning, so only the step that needs it fails, not every stage.
+func (rc *runCtx) secretEnv() (map[string]string, error) {
+	out := map[string]string{}
+	if rc.spec == nil {
+		return out, nil
+	}
+	for _, name := range rc.spec.Secrets {
+		v := rc.p.Env[name]
+		if v == "" {
+			fmt.Fprintf(rc.log, "warning: secret %s is listed in %s but not set in the project's env\n", name, rc.spec.File)
+			continue
+		}
+		rc.mask.add(v)
+		out[name] = v
+	}
+	return out, nil
+}

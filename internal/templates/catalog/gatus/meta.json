@@ -1,0 +1,2 @@
+{"name":"Gatus","description":"Status page with health checks defined as config. Starts with one check; edit the config in the service's compose.yml to add more.","category":"Monitoring","port":8080,"public":true,
+ "fields":[{"key":"GATUS_URL","label":"First URL to monitor","default":"https://example.org"}]}

@@ -1,0 +1,2 @@
+{"name":"PostgreSQL","description":"Relational database. Other apps reach it at <name>:5432 on the veronica network.","category":"Database","port":5432,"public":false,
+ "fields":[{"key":"POSTGRES_USER","label":"User","default":"app"},{"key":"POSTGRES_DB","label":"Database","default":"app"},{"key":"POSTGRES_PASSWORD","label":"Password","generate":true,"secret":true}]}

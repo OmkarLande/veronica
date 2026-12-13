@@ -1,0 +1,32 @@
+services:
+  gatus:
+    image: ghcr.io/twin/gatus:latest
+    container_name: ${VERO_CONTAINER}
+    restart: unless-stopped
+    environment:
+      GATUS_CONFIG_PATH: /config/config.yaml
+    configs:
+      - source: gatus
+        target: /config/config.yaml
+    volumes:
+      - data:/data
+    networks: [veronica]
+configs:
+  gatus:
+    content: |
+      storage:
+        type: sqlite
+        path: /data/data.db
+      endpoints:
+        - name: first-check
+          url: ${GATUS_URL}
+          interval: 5m
+          conditions:
+            - "[STATUS] == 200"
+            - "[RESPONSE_TIME] < 3000"
+volumes:
+  data:
+networks:
+  veronica:
+    external: true
+    name: ${VERO_NETWORK}

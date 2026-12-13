@@ -1,0 +1,2 @@
+{"name":"Mailpit","description":"Catches the emails your apps send while you develop. Web inbox behind a login; apps send to <name>:1025 (SMTP, no auth, internal only).","category":"Dev tools","port":8025,"public":true,
+ "fields":[{"key":"MAILPIT_USER","label":"Inbox user","default":"admin"},{"key":"MAILPIT_PASSWORD","label":"Inbox password","generate":true,"secret":true}]}

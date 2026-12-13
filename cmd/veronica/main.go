@@ -1,0 +1,109 @@
+// Veronica — a self-hosted control panel that drops your apps onto your server.
+package main
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/OmkarLande/veronica/internal/audit"
+	"github.com/OmkarLande/veronica/internal/config"
+	"github.com/OmkarLande/veronica/internal/dockerx"
+	"github.com/OmkarLande/veronica/internal/secure"
+	"github.com/OmkarLande/veronica/internal/server"
+	"github.com/OmkarLande/veronica/internal/store"
+	"github.com/OmkarLande/veronica/web"
+)
+
+var version = "dev"
+
+func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "hash-password":
+			hashPassword()
+			return
+		case "gen-key":
+			fmt.Println(secure.RandomToken(32))
+			return
+		case "version":
+			fmt.Println("veronica", version)
+			return
+		case "serve":
+		default:
+			fmt.Fprintln(os.Stderr, "usage: veronica [serve|hash-password|gen-key|version]")
+			os.Exit(2)
+		}
+	}
+	serve()
+}
+
+func hashPassword() {
+	fmt.Fprint(os.Stderr, "Password: ")
+	pw, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	pw = strings.TrimRight(pw, "\r\n")
+	if len(pw) < 12 {
+		fmt.Fprintln(os.Stderr, "\nUse at least 12 characters.")
+		os.Exit(1)
+	}
+	h, err := secure.HashPassword(pw)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(h)
+}
+
+func serve() {
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	for _, d := range []string{"", "services", "builds", "logs", "tmp", "backups"} {
+		if err := os.MkdirAll(cfg.DataDir+"/"+d, 0o700); err != nil {
+			log.Fatalf("data dir: %v", err)
+		}
+	}
+	keys := secure.NewKeys(cfg.SecretKey)
+	st, err := store.Open(cfg.DataDir, keys)
+	if err != nil {
+		log.Fatalf("store: %v", err)
+	}
+	srv := server.New(cfg, keys, st, audit.Open(cfg.DataDir), web.FS())
+	srv.Version = version
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	if err := dockerx.Ping(ctx); err != nil {
+		log.Printf("warning: docker not reachable yet: %v", err)
+	} else if err := dockerx.EnsureNetwork(ctx, cfg.AppNetwork); err != nil {
+		log.Printf("warning: network %s: %v", cfg.AppNetwork, err)
+	}
+	if err := srv.ApplyRoutes(ctx); err != nil {
+		log.Printf("warning: could not push routes to Caddy: %v", err)
+	}
+	cancel()
+
+	httpSrv := &http.Server{
+		Addr: cfg.Addr, Handler: srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second,
+	}
+	go func() {
+		log.Printf("Veronica %s online at %s", version, cfg.Addr)
+		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatal(err)
+		}
+	}()
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	<-stop
+	sctx, scancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer scancel()
+	_ = httpSrv.Shutdown(sctx)
+	log.Println("Veronica offline.")
+}

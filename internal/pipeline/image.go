@@ -1,0 +1,365 @@
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/OmkarLande/veronica/internal/dockerx"
+	"github.com/OmkarLande/veronica/internal/store"
+	"github.com/OmkarLande/veronica/internal/templates"
+)
+
+func (e *Engine) hostCtx(ctx context.Context, p store.Project) context.Context {
+	if e.HostFor == nil {
+		return ctx
+	}
+	return dockerx.WithHost(ctx, e.HostFor(p.ServerID))
+}
+
+// image-mode state carried between stages
+type imageState struct {
+	image      string
+	dockerfile string
+	buildCtx   string
+	newCont    string
+	testImage  string
+	testCmd    string
+	buildArgs  []string // NAME=value, only for preset Dockerfiles
+}
+
+func (rc *runCtx) runImage(ctx context.Context) error {
+	e, p := rc.e, rc.p
+	st := &imageState{image: rc.j.rollback, dockerfile: firstNonEmpty(p.Dockerfile, "Dockerfile"),
+		buildCtx: firstNonEmpty(p.Context, "."), testImage: p.TestImage, testCmd: p.TestCommand}
+	defer func() {
+		if rc.dir != "" {
+			_ = os.RemoveAll(rc.dir)
+		}
+	}()
+	for i := 0; i < len(rc.stages); i++ {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		s := rc.stages[i]
+		if s.Status != "pending" {
+			continue
+		}
+		rc.begin(i)
+		var err error
+		switch s.Kind {
+		case KCheckout:
+			err = rc.imageCheckout(ctx, st)
+		case KTest:
+			err = rc.runTest(ctx, st.testImage, st.testCmd)
+		case KCustom:
+			err = rc.runCustom(ctx, rc.specStage(s.Name), st)
+		case KBuild:
+			st.image = fmt.Sprintf("veronica/%s:%s-%s", p.Name, short(rc.commit), rc.j.deployID[:6])
+			fmt.Fprintf(rc.log, "docker build -t %s\n", st.image)
+			args := []string{"build", "-t", st.image, "-f", filepath.Join(rc.dir, st.dockerfile),
+				"--label", "veronica.project=" + p.Name, "--label", "veronica.commit=" + rc.commit}
+			for _, kv := range st.buildArgs {
+				args = append(args, "--build-arg", kv)
+			}
+			err = dockerx.Stream(e.hostCtx(ctx, p), rc.log, rc.dir, append(args, filepath.Join(rc.dir, st.buildCtx))...)
+			if err != nil {
+				err = errors.New("image build failed")
+			} else {
+				_ = e.store.UpdateDeployment(rc.j.deployID, func(d *store.Deployment) { d.Image = st.image })
+			}
+		case KDeploy:
+			if rc.j.rollback != "" {
+				fmt.Fprintf(rc.log, "rolling back to %s\n", st.image)
+			}
+			st.newCont, err = e.startContainer(e.hostCtx(ctx, p), rc, st.image)
+		case KHealth:
+			err = e.healthAndSwitch(e.hostCtx(ctx, p), rc, st.image, st.newCont)
+		}
+		if rc.end(i, err) != nil {
+			return err
+		}
+	}
+	e.pruneImages(e.hostCtx(ctx, p), rc, p.Name)
+	return nil
+}
+
+func (rc *runCtx) imageCheckout(ctx context.Context, st *imageState) error {
+	p := rc.p
+	rc.dir = filepath.Join(rc.e.dataDir, "builds", p.Name+"-"+rc.j.deployID)
+	if err := cloneLocal(ctx, rc.log, p, rc.branch(), rc.j.params.Ref, rc.dir); err != nil {
+		return err
+	}
+	rc.commit = gitOut(ctx, rc.dir, "rev-parse", "HEAD")
+	msg := gitOut(ctx, rc.dir, "log", "-1", "--format=%s")
+	fmt.Fprintf(rc.log, "commit %s — %s\n", short(rc.commit), msg)
+	_ = rc.e.store.UpdateDeployment(rc.j.deployID, func(d *store.Deployment) { d.Commit = rc.commit; d.Message = msg })
+
+	sp, err := readSpec(rc.dir)
+	if err != nil {
+		return err
+	}
+	rc.spec = sp
+	name := "default"
+	if sp != nil {
+		name = sp.File
+		fmt.Fprintf(rc.log, "using %s\n", sp.File)
+		st.dockerfile = firstNonEmpty(sp.Dockerfile, st.dockerfile)
+		st.buildCtx = firstNonEmpty(sp.Context, st.buildCtx)
+		st.testImage = firstNonEmpty(sp.Test.Image, st.testImage)
+		st.testCmd = firstNonEmpty(sp.Test.Command, st.testCmd)
+		if sp.Port > 0 && sp.Port != p.Port {
+			rc.p.Port = sp.Port
+			_ = rc.e.store.UpdateProject(p.ID, func(x *store.Project) { x.Port = sp.Port })
+		}
+		for _, s := range sp.Stages {
+			if s.On == "server" {
+				return fmt.Errorf("stage %q: on: server is only for compose projects (use on: app)", s.Name)
+			}
+		}
+	}
+	_ = rc.e.store.UpdateDeployment(rc.j.deployID, func(d *store.Deployment) { d.Pipeline = name })
+	if !safeRel(st.dockerfile) || !safeRel(st.buildCtx) {
+		return errors.New("dockerfile and context must be paths inside the repo")
+	}
+	if p.Preset != "" {
+		if _, err := os.Stat(filepath.Join(rc.dir, st.dockerfile)); errors.Is(err, os.ErrNotExist) {
+			args := PublicBuildArgs(p.Env)
+			df, err := PresetDockerfile(p.Preset, p.BuildCmd, p.OutputDir, args)
+			if err != nil {
+				return err
+			}
+			st.dockerfile = ".veronica.Dockerfile"
+			if err := os.WriteFile(filepath.Join(rc.dir, st.dockerfile), []byte(df), 0o644); err != nil {
+				return err
+			}
+			st.buildArgs = args
+			fmt.Fprintf(rc.log, "no Dockerfile in the repo: using Veronica's %s preset (%d public build args)\n", p.Preset, len(args))
+		}
+	}
+	rc.setPlan(buildPlan(sp, st.testCmd != "", false, false))
+	return nil
+}
+
+func (rc *runCtx) specStage(name string) *StageSpec {
+	if rc.spec == nil {
+		return nil
+	}
+	for i := range rc.spec.Stages {
+		if rc.spec.Stages[i].Name == name {
+			return &rc.spec.Stages[i]
+		}
+	}
+	return nil
+}
+
+// runTest runs the built-in test stage in a throwaway container here.
+func (rc *runCtx) runTest(ctx context.Context, image, cmd string) error {
+	if cmd == "" {
+		fmt.Fprintln(rc.log, "no test command configured, skipping")
+		return nil
+	}
+	if image == "" {
+		return errors.New("a test command is set but no test image")
+	}
+	if rc.dir == "" {
+		return errors.New("tests need a local checkout (set the repo URL)")
+	}
+	return rc.inContainer(ctx, image, cmd, testTimeout, "tests failed")
+}
+
+// inContainer runs a shell command in a throwaway container on Veronica's
+// machine with the checkout at /src.
+func (rc *runCtx) inContainer(ctx context.Context, image, cmd string, timeout time.Duration, failMsg string) error {
+	fmt.Fprintf(rc.log, "%s $ %s\n", image, cmd)
+	name := "vero-step-" + rc.j.deployID + "-" + fmt.Sprint(time.Now().UnixNano()%100000)
+	args := []string{"run", "--rm", "--name", name, "--memory", "2g", "--cpus", "2", "--pids-limit", "1024",
+		"--label", "veronica.role=step", "-v", rc.dir + ":/src", "-w", "/src"}
+	env, err := rc.secretEnv()
+	if err != nil {
+		return err
+	}
+	for k, v := range rc.env() {
+		env[k] = v
+	}
+	if len(env) > 0 {
+		f := filepath.Join(rc.e.dataDir, "builds", name+".env")
+		if err := templates.WriteEnvFileRaw(f, env); err != nil {
+			return err
+		}
+		defer os.Remove(f)
+		args = append(args, "--env-file", f)
+	}
+	args = append(args, image, "sh", "-c", cmd)
+	tctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if err := dockerx.Stream(tctx, rc.log, rc.dir, args...); err != nil {
+		_ = dockerx.Remove(context.Background(), name)
+		if errors.Is(tctx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("timed out after %s", timeout)
+		}
+		return errors.New(failMsg)
+	}
+	return nil
+}
+
+// runCustom executes a veronica.yml stage.
+func (rc *runCtx) runCustom(ctx context.Context, s *StageSpec, st *imageState) error {
+	if s == nil {
+		return errors.New("stage definition not found")
+	}
+	switch s.On {
+	case "veronica":
+		if rc.dir == "" {
+			return errors.New("on: veronica stages need a local checkout; set the project's repo URL")
+		}
+		return rc.inContainer(ctx, s.Image, s.Run, s.timeout, "stage failed")
+	case "app":
+		if rc.p.Mode == "compose" {
+			return rc.composeApp(ctx, s)
+		}
+		if st == nil || st.image == "" {
+			return errors.New("on: app needs the built image")
+		}
+		return rc.appContainer(ctx, s, st.image)
+	case "server":
+		return rc.composeHost(ctx, s)
+	}
+	return fmt.Errorf("unknown on: %q", s.On)
+}
+
+// appContainer runs a one-off container of the new image on the target
+// server, with the project's env and network (e.g. migrations).
+func (rc *runCtx) appContainer(ctx context.Context, s *StageSpec, image string) error {
+	e, p := rc.e, rc.p
+	hctx := e.hostCtx(ctx, p)
+	if err := dockerx.EnsureNetwork(hctx, e.network); err != nil {
+		return err
+	}
+	env := map[string]string{}
+	for k, v := range p.Env {
+		env[k] = v
+	}
+	for k, v := range rc.env() {
+		env[k] = v
+	}
+	name := "vero-app-" + rc.j.deployID
+	args := []string{"run", "--rm", "--name", name, "--network", e.network, "--label", "veronica.role=step"}
+	if len(env) > 0 {
+		f := filepath.Join(e.dataDir, "builds", name+".env")
+		if err := templates.WriteEnvFileRaw(f, env); err != nil {
+			return err
+		}
+		defer os.Remove(f)
+		args = append(args, "--env-file", f)
+	}
+	args = append(args, "--entrypoint", "sh", image, "-c", s.Run)
+	fmt.Fprintf(rc.log, "%s (one-off) $ %s\n", image, s.Run)
+	tctx, cancel := context.WithTimeout(hctx, s.timeout)
+	defer cancel()
+	if err := dockerx.Stream(tctx, rc.log, "", args...); err != nil {
+		_ = dockerx.Remove(dockerx.WithHost(context.Background(), dockerx.HostOf(hctx)), name)
+		return errors.New("stage failed")
+	}
+	return nil
+}
+
+// startContainer starts the new version next to the old one.
+func (e *Engine) startContainer(ctx context.Context, rc *runCtx, image string) (string, error) {
+	p := rc.p
+	if err := dockerx.EnsureNetwork(ctx, e.network); err != nil {
+		return "", err
+	}
+	name := fmt.Sprintf("vero-%s-%s", p.Name, rc.j.deployID[:6])
+	fmt.Fprintf(rc.log, "starting %s from %s\n", name, image)
+	args := []string{"run", "-d", "--name", name, "--network", e.network, "--restart", "unless-stopped",
+		"--label", "veronica.project=" + p.Name, "--label", "veronica.deployment=" + rc.j.deployID}
+	env := map[string]string{}
+	for k, v := range p.Env {
+		env[k] = v
+	}
+	for k, v := range rc.j.params.Env {
+		env[k] = v
+	}
+	if len(env) > 0 {
+		envFile := filepath.Join(e.dataDir, "builds", rc.j.deployID+".env")
+		if err := templates.WriteEnvFileRaw(envFile, env); err != nil {
+			return "", err
+		}
+		defer os.Remove(envFile)
+		args = append(args, "--env-file", envFile)
+	}
+	if p.Port > 0 {
+		args = append(args, "-e", fmt.Sprintf("PORT=%d", p.Port))
+	}
+	args = append(args, image)
+	if err := dockerx.Stream(ctx, rc.log, "", args...); err != nil {
+		_ = dockerx.Remove(dockerx.WithHost(context.Background(), dockerx.HostOf(ctx)), name)
+		return "", errors.New("container failed to start")
+	}
+	return name, nil
+}
+
+// healthAndSwitch waits for the new container to stay up, then moves traffic
+// to it and removes the old one. On failure the old version stays live.
+func (e *Engine) healthAndSwitch(ctx context.Context, rc *runCtx, image, name string) error {
+	p := rc.p
+	bg := dockerx.WithHost(context.Background(), dockerx.HostOf(ctx))
+	fmt.Fprintln(rc.log, "waiting for the container to settle…")
+	for i := 0; i < 3; i++ {
+		select {
+		case <-ctx.Done():
+			_ = dockerx.Remove(bg, name)
+			return ctx.Err()
+		case <-time.After(3 * time.Second):
+		}
+		if !dockerx.IsRunning(ctx, name) {
+			logs, _ := dockerx.Logs(ctx, name, 40)
+			fmt.Fprintf(rc.log, "container exited. Last logs:\n%s\n", logs)
+			_ = dockerx.Remove(bg, name)
+			return errors.New("container crashed on start; previous version is still live")
+		}
+	}
+	fmt.Fprintln(rc.log, "healthy")
+	cur, _ := e.store.Project(p.ID)
+	old := cur.Current
+	if err := e.store.UpdateProject(p.ID, func(x *store.Project) { x.Current = name; x.CurrentImg = image }); err != nil {
+		return err
+	}
+	if p.Domain != "" {
+		fmt.Fprintf(rc.log, "switching %s → %s:%d\n", p.Domain, name, p.Port)
+	}
+	if err := e.onRouting(ctx); err != nil {
+		fmt.Fprintf(rc.log, "warning: routing update failed: %v\n", err)
+	}
+	if old != "" && old != name {
+		time.Sleep(2 * time.Second)
+		fmt.Fprintf(rc.log, "removing previous container %s\n", old)
+		_ = dockerx.Remove(ctx, old)
+	}
+	return nil
+}
+
+func (e *Engine) pruneImages(ctx context.Context, rc *runCtx, name string) {
+	imgs, err := dockerx.ImagesFor(ctx, "veronica/"+name)
+	if err != nil || len(imgs) <= keepImages {
+		return
+	}
+	for _, img := range imgs[keepImages:] {
+		if _, err := dockerx.Run(ctx, "rmi", img); err == nil {
+			fmt.Fprintf(rc.log, "pruned old image %s\n", img)
+		}
+	}
+}
+
+// Images returns rollback candidates for an image-mode project, newest first.
+func (e *Engine) Images(ctx context.Context, p store.Project) []string {
+	if p.Mode == "compose" {
+		return nil
+	}
+	imgs, _ := dockerx.ImagesFor(e.hostCtx(ctx, p), "veronica/"+p.Name)
+	return imgs
+}

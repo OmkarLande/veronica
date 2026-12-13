@@ -1,0 +1,14 @@
+services:
+  beszel:
+    image: henrygd/beszel:latest
+    container_name: ${VERO_CONTAINER}
+    restart: unless-stopped
+    volumes:
+      - data:/beszel_data
+    networks: [veronica]
+volumes:
+  data:
+networks:
+  veronica:
+    external: true
+    name: ${VERO_NETWORK}

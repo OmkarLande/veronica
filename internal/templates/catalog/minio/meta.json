@@ -1,0 +1,2 @@
+{"name":"MinIO","description":"S3-compatible object storage. Domain points to the web console; S3 API is <name>:9000 internally.","category":"Storage","port":9001,"public":true,
+ "fields":[{"key":"MINIO_ROOT_USER","label":"Root user","default":"admin"},{"key":"MINIO_ROOT_PASSWORD","label":"Root password","generate":true,"secret":true}]}

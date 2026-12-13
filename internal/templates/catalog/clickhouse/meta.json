@@ -1,0 +1,2 @@
+{"name":"ClickHouse","description":"Columnar analytics database. HTTP on <name>:8123, native on <name>:9000. Parquet works out of the box: file('x.parquet', Parquet) reads and writes the parquet volume, and s3(...) reads straight from S3 or MinIO.","category":"Database","port":8123,"public":false,
+ "fields":[{"key":"CLICKHOUSE_USER","label":"User","default":"app"},{"key":"CLICKHOUSE_DB","label":"Database","default":"app"},{"key":"CLICKHOUSE_PASSWORD","label":"Password","generate":true,"secret":true}]}

@@ -1,0 +1,2 @@
+{"name":"ntfy","description":"Push notifications over plain HTTP: curl a topic and your phone buzzes. Needs a domain. With read-write access, anyone who knows a topic name can use it, so use long random topics, or set deny-all and add a user with `ntfy user add`.","category":"Monitoring","port":80,"public":true,
+ "fields":[{"key":"NTFY_ACCESS","label":"Default topic access (read-write or deny-all)","default":"read-write"}]}

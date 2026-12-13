@@ -1,0 +1,108 @@
+# Veronica stack: control panel + Docker socket proxy + Caddy.
+#
+# Networks:
+#   veronica_ctl  private control plane (Veronica, socket proxy, Caddy admin API).
+#                 Apps are never attached here, so they can't reach the Docker
+#                 socket or reconfigure Caddy.
+#   veronica      shared app network (Caddy + every app/service Veronica deploys).
+
+name: veronica
+
+services:
+  veronica:
+    # Pulls the published image; `docker compose up -d --build` builds from source instead.
+    image: ${VERONICA_IMAGE:-ghcr.io/omkarlande/veronica:latest}
+    build: ..
+    container_name: veronica
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DOCKER_HOST: tcp://172.30.250.3:2375
+      VERONICA_CADDY_ADMIN: http://172.30.250.2:2019
+      VERONICA_DATA: /opt/veronica/data
+      VERONICA_NETWORK: veronica
+      VERONICA_DASHBOARD_UPSTREAM: 172.30.250.10:7070
+      # The socket proxy blocks exec on purpose, and buildx needs it for its
+      # helper container. The classic builder talks to the daemon directly.
+      DOCKER_BUILDKIT: "0"
+    volumes:
+      # Same absolute path inside and outside the container, so paths Veronica
+      # hands to Docker (build dirs, compose files) resolve on the host too.
+      - /opt/veronica/data:/opt/veronica/data
+    networks:
+      veronica_ctl:
+        ipv4_address: 172.30.250.10
+    ports:
+      # Dashboard on localhost only. Reach it through Caddy (VERONICA_DOMAIN),
+      # an SSH tunnel (ssh -L 7070:localhost:7070 vps) or Tailscale.
+      - "127.0.0.1:7070:7070"
+    depends_on: [socket-proxy, caddy]
+
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    container_name: veronica-socket-proxy
+    restart: unless-stopped
+    environment:
+      # Only what Veronica needs: containers, images, builds, networks, volumes.
+      CONTAINERS: 1
+      IMAGES: 1
+      BUILD: 1
+      NETWORKS: 1
+      VOLUMES: 1
+      INFO: 1
+      VERSION: 1
+      SESSION: 1
+      GRPC: 1
+      DISTRIBUTION: 1
+      POST: 1
+      ALLOW_START: 1
+      ALLOW_STOP: 1
+      ALLOW_RESTARTS: 1
+      # Explicitly off.
+      EXEC: 0
+      SWARM: 0
+      SERVICES: 0
+      SECRETS: 0
+      CONFIGS: 0
+      PLUGINS: 0
+      SYSTEM: 0
+      NODES: 0
+      TASKS: 0
+      AUTH: 0
+      COMMIT: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      veronica_ctl:
+        ipv4_address: 172.30.250.3
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: veronica-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      veronica_ctl:
+        ipv4_address: 172.30.250.2
+      veronica: {}
+
+networks:
+  veronica_ctl:
+    name: veronica_ctl
+    internal: false
+    ipam:
+      config:
+        - subnet: 172.30.250.0/24
+  veronica:
+    name: veronica
+
+volumes:
+  caddy_data:
+  caddy_config:

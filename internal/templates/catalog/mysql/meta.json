@@ -1,0 +1,2 @@
+{"name":"MySQL","description":"MySQL 8.4 LTS. Reachable at <name>:3306 on the veronica network.","category":"Database","port":3306,"public":false,
+ "fields":[{"key":"MYSQL_DATABASE","label":"Database","default":"app"},{"key":"MYSQL_USER","label":"User","default":"app"},{"key":"MYSQL_PASSWORD","label":"Password","generate":true,"secret":true},{"key":"MYSQL_ROOT_PASSWORD","label":"Root password","generate":true,"secret":true}]}

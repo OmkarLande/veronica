@@ -1,0 +1,226 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net/http"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/OmkarLande/veronica/internal/audit"
+	"github.com/OmkarLande/veronica/internal/dockerx"
+	"github.com/OmkarLande/veronica/internal/notify"
+	"github.com/OmkarLande/veronica/internal/store"
+)
+
+// Health monitor: every minute it probes each project's health URL and container,
+// every fifth minute each remote server and database. A check turns "down" after
+// failsToDown consecutive failures and notifies once; recovery notifies once.
+// State is in memory only: a restart starts everything over as "pending".
+
+const failsToDown = 3
+
+// Check is one monitored thing and its current state.
+type Check struct {
+	Key     string    `json:"key"`  // project:<id>:url | project:<id>:container | server:<id> | db:<id>
+	Kind    string    `json:"kind"` // url | container | server | db
+	Name    string    `json:"name"`
+	Status  string    `json:"status"` // ok | down | pending
+	Detail  string    `json:"detail,omitempty"`
+	Fails   int       `json:"fails"`
+	Since   time.Time `json:"since"`
+	LastRun time.Time `json:"lastRun"`
+}
+
+type probe struct {
+	key, kind, name string
+	run             func(ctx context.Context) error
+}
+
+type monitor struct {
+	mu     sync.Mutex
+	checks map[string]*Check
+}
+
+func (s *Server) startMonitor() {
+	s.mon = &monitor{checks: map[string]*Check{}}
+	go func() {
+		time.Sleep(30 * time.Second) // let Caddy and the pipeline settle after a restart
+		for n := 0; ; n++ {
+			s.runProbes(s.probes(n%5 == 0))
+			time.Sleep(time.Minute)
+		}
+	}()
+}
+
+func (s *Server) probes(slow bool) []probe {
+	var out []probe
+	for _, p := range s.store.Projects() {
+		p := p
+		if p.HealthURL != "" {
+			out = append(out, probe{"project:" + p.ID + ":url", "url", p.Name + " · " + p.HealthURL, func(ctx context.Context) error { return httpProbe(ctx, p.HealthURL) }})
+		}
+		if p.Mode != "compose" && p.Current != "" {
+			out = append(out, probe{"project:" + p.ID + ":container", "container", p.Name + " · container", func(ctx context.Context) error {
+				hc, err := s.serverCtx(ctx, p.ServerID)
+				if err != nil {
+					return err
+				}
+				if !dockerx.IsRunning(hc, p.Current) {
+					return fmt.Errorf("container %s is not running", p.Current)
+				}
+				return nil
+			}})
+		}
+	}
+	if slow {
+		for _, sv := range s.store.Servers() {
+			sv := sv
+			out = append(out, probe{"server:" + sv.ID, "server", "server " + sv.Name, func(ctx context.Context) error {
+				_, err := s.servers.Test(ctx, sv.ID)
+				return err
+			}})
+		}
+		for _, c := range s.store.DBConns() {
+			c := c
+			out = append(out, probe{"db:" + c.ID, "db", "database " + c.Name, func(ctx context.Context) error { return s.dbx.Ping(ctx, c) }})
+		}
+	}
+	return out
+}
+
+func httpProbe(ctx context.Context, url string) error {
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "Veronica-health/1")
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func (s *Server) runProbes(ps []probe) {
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 6)
+	seen := map[string]bool{}
+	for _, p := range ps {
+		seen[p.key] = true
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(p probe) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			s.mon.record(p, p.run(ctx), s.notify)
+		}(p)
+	}
+	wg.Wait()
+	s.mon.mu.Lock()
+	for k, c := range s.mon.checks { // drop checks of deleted things; slow checks only exist on slow ticks
+		if !seen[k] && (c.Kind == "url" || c.Kind == "container") {
+			delete(s.mon.checks, k)
+		}
+	}
+	s.mon.mu.Unlock()
+}
+
+// record applies one probe result and calls send on a down or recovered transition.
+func (m *monitor) record(p probe, err error, send func(title, body string)) {
+	m.mu.Lock()
+	c := m.checks[p.key]
+	if c == nil {
+		c = &Check{Key: p.key, Kind: p.kind, Status: "pending", Since: time.Now()}
+		m.checks[p.key] = c
+	}
+	c.Name, c.LastRun = p.name, time.Now()
+	var title, body string
+	if err == nil {
+		if c.Status == "down" {
+			title, body = "✅ Recovered: "+p.name, fmt.Sprintf("Back up after %s down.", time.Since(c.Since).Round(time.Second))
+		}
+		if c.Status != "ok" {
+			c.Since = time.Now()
+		}
+		c.Status, c.Fails, c.Detail = "ok", 0, ""
+	} else {
+		c.Fails++
+		c.Detail = err.Error()
+		if c.Fails >= failsToDown && c.Status != "down" {
+			c.Status, c.Since = "down", time.Now()
+			title, body = "🔴 Down: "+p.name, fmt.Sprintf("%d checks in a row failed: %v", c.Fails, err)
+		}
+	}
+	m.mu.Unlock()
+	if title != "" {
+		send(title, body)
+	}
+}
+
+func (m *monitor) list() []Check {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []Check{}
+	for _, c := range m.checks {
+		out = append(out, *c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
+}
+
+func (s *Server) healthList(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, s.mon.list())
+}
+
+// notifyRetries are the waits before the 2nd, 3rd and 4th delivery attempt.
+var notifyRetries = []time.Duration{5 * time.Second, 30 * time.Second, 2 * time.Minute}
+
+// notify sends one alert to every notification channel. Each channel retries on its own
+// goroutine; a channel that still fails is written to the audit log.
+func (s *Server) notify(title, body string) {
+	for _, a := range s.store.Accounts("notify") {
+		a := a
+		go func() {
+			err := sendWithRetry(notifyRetries, func() error {
+				ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+				defer cancel()
+				return notify.Send(ctx, a, title, body)
+			})
+			if err != nil {
+				log.Printf("notify %s: %v", a.Name, err)
+				s.audit.Write(audit.Entry{User: "veronica", IP: "-", Action: "notify.failed", Target: a.Name, Detail: title + ": " + err.Error()})
+			}
+		}()
+	}
+}
+
+// sendWithRetry calls send, waiting delays[i] before retry i, and returns the last error.
+func sendWithRetry(delays []time.Duration, send func() error) error {
+	err := send()
+	for _, d := range delays {
+		if err == nil {
+			return nil
+		}
+		time.Sleep(d)
+		err = send()
+	}
+	return err
+}
+
+// notifyDeployFailed is the pipeline's failure hook.
+func (s *Server) notifyDeployFailed(d store.Deployment, err error) {
+	name := d.ProjectID
+	if p, e := s.store.Project(d.ProjectID); e == nil {
+		name = p.Name
+	}
+	s.notify(fmt.Sprintf("❌ Deploy failed: %s #%d", name, d.Number), err.Error())
+}

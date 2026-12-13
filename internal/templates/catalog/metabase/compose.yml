@@ -1,0 +1,17 @@
+services:
+  metabase:
+    image: metabase/metabase:latest
+    container_name: ${VERO_CONTAINER}
+    restart: unless-stopped
+    environment:
+      MB_DB_FILE: /data/metabase.db
+      JAVA_OPTS: -Xmx${MB_MAX_HEAP}
+    volumes:
+      - data:/data
+    networks: [veronica]
+volumes:
+  data:
+networks:
+  veronica:
+    external: true
+    name: ${VERO_NETWORK}

@@ -1,0 +1,6 @@
+# Bootstrap config only. Veronica replaces it through the admin API on start.
+# The admin API listens on the private control network IP, which app
+# containers can't reach.
+{
+	admin 172.30.250.2:2019
+}

@@ -1,0 +1,16 @@
+services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: ${VERO_CONTAINER}
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY}
+    volumes:
+      - data:/qdrant/storage
+    networks: [veronica]
+volumes:
+  data:
+networks:
+  veronica:
+    external: true
+    name: ${VERO_NETWORK}

@@ -1,0 +1,2 @@
+{"name":"Grafana","description":"Dashboards for any data source. Comes with the ClickHouse data source plugin, so it pairs with the ClickHouse template.","category":"Monitoring","port":3000,"public":true,
+ "fields":[{"key":"GF_SECURITY_ADMIN_USER","label":"Admin user","default":"admin"},{"key":"GF_SECURITY_ADMIN_PASSWORD","label":"Admin password","generate":true,"secret":true},{"key":"GF_INSTALL_PLUGINS","label":"Plugins to install","default":"grafana-clickhouse-datasource"}]}

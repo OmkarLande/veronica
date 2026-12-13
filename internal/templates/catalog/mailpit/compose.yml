@@ -1,0 +1,18 @@
+services:
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: ${VERO_CONTAINER}
+    restart: unless-stopped
+    environment:
+      MP_UI_AUTH: ${MAILPIT_USER}:${MAILPIT_PASSWORD}
+      MP_DATABASE: /data/mailpit.db
+      MP_MAX_MESSAGES: "5000"
+    volumes:
+      - data:/data
+    networks: [veronica]
+volumes:
+  data:
+networks:
+  veronica:
+    external: true
+    name: ${VERO_NETWORK}

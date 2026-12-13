@@ -1,0 +1,45 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { OgThemeProvider } from "@og-ui/react";
+import { ConfirmProvider } from "@/lib/confirm";
+import { StreamerProvider } from "@/lib/streamer";
+import { storage } from "@/lib/utils";
+import { App } from "./App";
+import "@fontsource-variable/plus-jakarta-sans";
+import "@fontsource-variable/space-grotesk";
+import "@fontsource-variable/jetbrains-mono";
+import "./index.css";
+
+const VALID_THEMES = new Set([
+  "clean",
+  "glass",
+  "liquid-glass",
+  "neumorphism",
+  "clay",
+  "brutal",
+  "aurora",
+]);
+
+const rawTheme = storage.get<string>("veronica.theme", "clean");
+const savedTheme = VALID_THEMES.has(rawTheme) ? rawTheme : "clean";
+const savedMode = storage.get<"light" | "dark" | "auto">("veronica.mode", "light");
+const savedDensity = storage.get<"comfortable" | "compact">("veronica.density", "comfortable");
+document.documentElement.setAttribute("data-og-theme", savedTheme);
+document.documentElement.setAttribute("data-og-density", savedDensity);
+if (savedMode === "auto") {
+  document.documentElement.removeAttribute("data-og-mode");
+} else {
+  document.documentElement.setAttribute("data-og-mode", savedMode);
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <OgThemeProvider theme={savedTheme} mode={savedMode} density={savedDensity}>
+      <StreamerProvider>
+        <ConfirmProvider>
+          <App />
+        </ConfirmProvider>
+      </StreamerProvider>
+    </OgThemeProvider>
+  </StrictMode>
+);

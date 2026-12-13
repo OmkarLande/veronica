@@ -1,0 +1,2 @@
+{"name":"PocketBase","description":"One-binary backend: database, auth, file storage and an admin UI. Open /_/ right after installing to create the admin: the first visitor gets it.","category":"Backend","port":8090,"public":true,
+ "fields":[]}

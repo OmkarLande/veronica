@@ -1,0 +1,44 @@
+package server
+
+import (
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestMonitorDownAfterThreeFailsThenRecovers(t *testing.T) {
+	m := &monitor{checks: map[string]*Check{}}
+	var sent []string
+	send := func(title, _ string) { sent = append(sent, title) }
+	p := probe{key: "k", kind: "url", name: "app"}
+
+	m.record(p, nil, send)
+	for i := 0; i < 5; i++ {
+		m.record(p, errors.New("boom"), send)
+	}
+	if len(sent) != 1 || m.checks["k"].Status != "down" {
+		t.Fatalf("want one down alert after repeated failures, got %v (%s)", sent, m.checks["k"].Status)
+	}
+	m.record(p, nil, send)
+	if len(sent) != 2 || m.checks["k"].Status != "ok" {
+		t.Fatalf("want a recovery alert, got %v", sent)
+	}
+}
+
+func TestSendWithRetry(t *testing.T) {
+	calls := 0
+	err := sendWithRetry([]time.Duration{0, 0, 0}, func() error {
+		calls++
+		if calls < 3 {
+			return errors.New("flaky")
+		}
+		return nil
+	})
+	if err != nil || calls != 3 {
+		t.Fatalf("want success on 3rd try, got %v after %d calls", err, calls)
+	}
+	calls = 0
+	if err := sendWithRetry([]time.Duration{0, 0, 0}, func() error { calls++; return errors.New("down") }); err == nil || calls != 4 {
+		t.Fatalf("want failure after 4 attempts, got %v after %d", err, calls)
+	}
+}

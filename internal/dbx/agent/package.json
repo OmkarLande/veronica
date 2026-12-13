@@ -1,0 +1,12 @@
+{
+  "name": "veronica-dbagent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Runs SQL for Veronica's database panel. Reads one JSON request on stdin, writes one JSON response on stdout.",
+  "main": "agent.js",
+  "license": "MIT",
+  "dependencies": {
+    "mysql2": "3.24.6",
+    "pg": "8.23.1"
+  }
+}

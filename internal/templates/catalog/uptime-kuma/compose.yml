@@ -1,0 +1,14 @@
+services:
+  kuma:
+    image: louislam/uptime-kuma:2
+    container_name: ${VERO_CONTAINER}
+    restart: unless-stopped
+    volumes:
+      - data:/app/data
+    networks: [veronica]
+volumes:
+  data:
+networks:
+  veronica:
+    external: true
+    name: ${VERO_NETWORK}

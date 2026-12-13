@@ -1,0 +1,16 @@
+services:
+  code-server:
+    image: codercom/code-server:latest
+    container_name: ${VERO_CONTAINER}
+    restart: unless-stopped
+    environment:
+      PASSWORD: ${PASSWORD}
+    volumes:
+      - home:/home/coder
+    networks: [veronica]
+volumes:
+  home:
+networks:
+  veronica:
+    external: true
+    name: ${VERO_NETWORK}

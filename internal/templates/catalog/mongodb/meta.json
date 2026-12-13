@@ -1,0 +1,2 @@
+{"name":"MongoDB","description":"Document database. Reachable at <name>:27017.","category":"Database","port":27017,"public":false,
+ "fields":[{"key":"MONGO_INITDB_ROOT_USERNAME","label":"Root user","default":"root"},{"key":"MONGO_INITDB_ROOT_PASSWORD","label":"Root password","generate":true,"secret":true}]}

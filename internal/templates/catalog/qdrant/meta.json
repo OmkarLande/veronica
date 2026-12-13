@@ -1,0 +1,2 @@
+{"name":"Qdrant","description":"Vector database for AI / RAG. REST and dashboard on 6333, gRPC on 6334 (apps reach it at <name>:6333). Protected by an API key.","category":"Database","port":6333,"public":true,
+ "fields":[{"key":"QDRANT_API_KEY","label":"API key","generate":true,"secret":true}]}

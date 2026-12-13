@@ -1,0 +1,389 @@
+@import "@og-ui/tokens/themes.css";
+@import "tailwindcss";
+@import "@og-ui/core/og-ui.css" layer(components);
+
+/* Bridge Tailwind utilities cleanly to OG UI's theme contract (all 7 themes). */
+@theme {
+  --color-background: var(--og-color-bg);
+  --color-foreground: var(--og-color-text);
+  --color-card: var(--og-surface-raised-bg-solid);
+  --color-card-2: var(--og-surface-inset-bg-solid);
+  --color-card-3: var(--og-surface-raised-fill);
+  --color-border: var(--og-color-divider);
+  --color-border-hi: var(--og-color-focus-ring);
+  --color-muted: var(--og-color-text-muted);
+  --color-muted-fg: var(--og-color-text);
+  --color-primary: var(--og-color-accent);
+  --color-primary-hi: color-mix(in oklab, var(--og-color-accent) 82%, var(--og-color-text));
+  --color-primary-fg: var(--og-color-accent-contrast);
+  --color-arc: var(--og-palette-6);
+  --color-gold: var(--og-color-warning);
+  --color-ok: var(--og-color-success);
+  --color-bad: var(--og-color-danger);
+  --font-sans: var(--og-font);
+  --font-display: var(--og-font-display);
+  --font-mono: var(--og-font-mono);
+  --ease-snappy: var(--og-easing);
+}
+
+/* Veronica crimson accent & self-hosted variable typography across all OG UI themes */
+:root,
+[data-og-theme] {
+  --og-font: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --og-font-display: "Space Grotesk Variable", "Space Grotesk", "Plus Jakarta Sans Variable", sans-serif;
+  --og-font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --og-accent: #c8102e;
+  --og-accent-contrast: #ffffff;
+}
+
+[data-og-mode="dark"] {
+  --og-accent: #e11d38;
+  --og-accent-contrast: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-og-mode="light"]) {
+    --og-accent: #e11d38;
+    --og-accent-contrast: #ffffff;
+  }
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    min-height: 100%;
+    font-family: var(--og-font);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--og-font-display);
+  }
+}
+
+/* Streamer mode indicator subtly tints sensitive redacted values if marked */
+[data-streamer="on"] .vero-redact-badge {
+  border-color: color-mix(in oklab, var(--og-color-warning) 55%, transparent);
+}
+
+@keyframes spinSlow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes spinRev {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+@keyframes veroPulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.animate-spin-slow {
+  transform-origin: 110px 110px;
+  animation: spinSlow 24s linear infinite;
+}
+.animate-spin-rev {
+  transform-origin: 110px 110px;
+  animation: spinRev 18s linear infinite;
+}
+.animate-vero-pulse {
+  animation: veroPulse 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin-slow,
+  .animate-spin-rev,
+  .animate-vero-pulse {
+    animation: none;
+  }
+}
+
+/* CodeMirror 6 host adjustments */
+.wb-editor .cm-editor {
+  height: 100%;
+}
+.wb-editor .cm-editor.cm-focused {
+  outline: none;
+}
+
+/* Scrollbar polish using OG UI contract variables */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--og-color-divider);
+  border-radius: var(--og-radius-full);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklab, var(--og-color-text-muted) 45%, transparent);
+}
+
+@layer components {
+  .og-select--sm select {
+    height: var(--og-control-h-sm);
+    font-size: 0.75rem;
+  }
+  .og-input--sm {
+    height: var(--og-control-h-sm);
+    padding: 0 0.875rem;
+    font-size: 0.75rem;
+  }
+}
+
+/* ==========================================================================
+   Animated Architecture Hub-and-Spoke Diagram
+   ========================================================================== */
+.vero-dg {
+  --dg-bg: #07111f;
+  --dg-surface: rgba(15, 31, 56, 0.78);
+  --dg-surface-hi: rgba(21, 43, 77, 0.92);
+  --dg-border: rgba(148, 197, 255, 0.2);
+  --dg-border-hi: rgba(56, 189, 248, 0.55);
+  --dg-text: #f1f7ff;
+  --dg-muted: #93acc9;
+  --dg-pulse: #38bdf8;
+  --dg-pulse-alt: #e11d38;
+  --dg-head: #f0f9ff;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--og-radius-xl, 28px);
+  background: var(--dg-bg);
+  border: 1px solid var(--dg-border);
+  color: var(--dg-text);
+  box-shadow:
+    inset 0 1px 0 rgba(224, 244, 255, 0.22),
+    0 24px 64px -20px rgba(2, 8, 22, 0.55);
+}
+
+.vero-dg::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image: radial-gradient(rgba(148, 197, 255, 0.22) 1px, transparent 1px);
+  background-size: 16px 16px;
+  -webkit-mask-image: radial-gradient(ellipse 68% 68% at 50% 48%, #000 32%, transparent 100%);
+  mask-image: radial-gradient(ellipse 68% 68% at 50% 48%, #000 32%, transparent 100%);
+}
+
+.vero-dg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 48% 58% at 50% 48%, rgba(56, 189, 248, 0.16) 0%, transparent 72%),
+    radial-gradient(ellipse 36% 42% at 78% 22%, rgba(225, 29, 56, 0.12) 0%, transparent 70%);
+}
+
+.vero-dg-svg {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.vero-dg-edge-base {
+  fill: none;
+  stroke: rgba(148, 197, 255, 0.24);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  transition: opacity 220ms ease, stroke 220ms ease, stroke-width 220ms ease;
+}
+
+.vero-dg-edge-glow {
+  fill: none;
+  stroke-width: 9;
+  stroke-linecap: round;
+  opacity: 0.36;
+  filter: blur(4px);
+}
+
+.vero-dg-edge-lit {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.45;
+}
+
+.vero-dg-edge-comet {
+  fill: none;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.vero-dg-port {
+  fill: var(--dg-bg);
+  stroke: rgba(148, 197, 255, 0.55);
+  stroke-width: 1.5;
+  transition: opacity 220ms ease, stroke 220ms ease, fill 220ms ease;
+}
+
+.vero-dg-nodes {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.vero-dg-node {
+  pointer-events: auto;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 16px;
+  border: 1px solid var(--dg-border);
+  background: var(--dg-surface);
+  color: var(--dg-text);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 rgba(224, 244, 255, 0.14), 0 8px 24px -10px rgba(0, 0, 0, 0.65);
+  transition:
+    border-color 900ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    background-color 900ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    box-shadow 900ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 220ms ease,
+    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  cursor: pointer;
+}
+
+.vero-dg-node:hover,
+.vero-dg-node:focus-visible,
+.vero-dg-node.is-active {
+  transition-duration: 160ms, 160ms, 160ms, 220ms, 180ms;
+  border-color: var(--dg-border-hi);
+  background: var(--dg-surface-hi);
+  box-shadow:
+    inset 0 1px 0 rgba(224, 244, 255, 0.26),
+    0 0 0 3px rgba(56, 189, 248, 0.2),
+    0 12px 28px -10px rgba(56, 189, 248, 0.45);
+  outline: none;
+}
+
+.vero-dg-node.is-hit {
+  transition-duration: 160ms, 160ms, 160ms, 220ms, 180ms;
+  border-color: rgba(56, 189, 248, 0.85);
+  box-shadow:
+    inset 0 1px 0 rgba(240, 249, 255, 0.35),
+    0 0 0 3px rgba(56, 189, 248, 0.28),
+    0 0 24px rgba(56, 189, 248, 0.38);
+}
+
+.vero-dg-core {
+  border-radius: 22px;
+  border-color: rgba(56, 189, 248, 0.48);
+  background: linear-gradient(155deg, rgba(16, 38, 69, 0.94), rgba(10, 22, 42, 0.94));
+}
+
+.vero-dg-core::before,
+.vero-dg-core::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 28px;
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  pointer-events: none;
+}
+
+.vero-dg-core.is-ripple::after {
+  animation: veroDgRipple 1100ms cubic-bezier(0.2, 0.6, 0.3, 1);
+}
+
+@keyframes veroDgRipple {
+  0% {
+    opacity: 0.72;
+    transform: scale(1);
+    border-color: rgba(56, 189, 248, 0.72);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.28);
+    border-color: rgba(56, 189, 248, 0);
+  }
+}
+
+.vero-dg.is-focus .vero-dg-edge-group:not(.is-focused) .vero-dg-edge-base {
+  opacity: 0.22;
+}
+.vero-dg.is-focus .vero-dg-edge-group.is-focused .vero-dg-edge-base {
+  stroke: rgba(56, 189, 248, 0.85);
+  stroke-width: 2.2;
+}
+.vero-dg.is-focus .vero-dg-port:not(.is-focused) {
+  opacity: 0.4;
+}
+.vero-dg.is-focus .vero-dg-port.is-focused {
+  stroke: #f0f9ff;
+  fill: var(--dg-pulse);
+}
+.vero-dg.is-focus .vero-dg-node:not(.is-core):not(.is-active) {
+  opacity: 0.46;
+}
+
+/* M-arrow micro-interaction */
+.vero-arrow-link .vero-arrow-tail {
+  transform-origin: left center;
+  transform: scaleX(0.45);
+  opacity: 0.6;
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 180ms ease;
+}
+.vero-arrow-link .vero-arrow-head {
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.vero-arrow-link:hover .vero-arrow-tail,
+.vero-arrow-link:focus-visible .vero-arrow-tail {
+  transform: scaleX(1);
+  opacity: 1;
+}
+.vero-arrow-link:hover .vero-arrow-head,
+.vero-arrow-link:focus-visible .vero-arrow-head {
+  transform: translateX(3px);
+}
+
+@keyframes veroSlideProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.vero-slide-progress {
+  transform-origin: left center;
+  animation: veroSlideProgress var(--slide-dur, 4500ms) linear forwards;
+}
+
+.vero-slide-progress.is-paused {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vero-dg-core.is-ripple::after {
+    animation: none;
+  }
+  .vero-dg-node,
+  .vero-arrow-link .vero-arrow-tail,
+  .vero-arrow-link .vero-arrow-head {
+    transition: none;
+  }
+  .vero-slide-progress {
+    animation: none;
+    transform: scaleX(1);
+  }
+}

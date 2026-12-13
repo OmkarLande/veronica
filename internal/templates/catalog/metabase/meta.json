@@ -1,0 +1,2 @@
+{"name":"Metabase","description":"Business-intelligence dashboards and questions on your databases (Postgres, MySQL, MongoDB…). Keeps its own settings in a local H2 file. ClickHouse needs the community driver jar in /plugins.","category":"Analytics","port":3000,"public":true,
+ "fields":[{"key":"MB_MAX_HEAP","label":"Max memory (JVM heap)","default":"768m"}]}

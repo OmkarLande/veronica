@@ -1,0 +1,73 @@
+# Upstream: github.com/hiteshchoudhary/justPostgres docker-compose.yml, minus host ports:
+# the UI goes through Veronica's Caddy and the router through the veronica network.
+services:
+  control-plane:
+    image: hiteshchoudhary/justpostgres-control-plane:${JP_VERSION}
+    container_name: ${VERO_CONTAINER}
+    restart: unless-stopped
+    depends_on: [docker-socket-proxy]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+    environment:
+      JP_PORT: "3000"
+      JP_DATA_DIR: /data
+      JP_MASTER_KEY: ${JP_MASTER_KEY}
+      JP_SETUP_TOKEN: ${JP_SETUP_TOKEN}
+      JP_DOCKER_HOST: tcp://docker-socket-proxy:2375
+      JP_POSTGRES_IMAGE_TEMPLATE: hiteshchoudhary/justpostgres-postgres:{major}-${JP_VERSION}
+      JP_ROUTER_ENABLED: "true"
+      # Connection strings name the router as other containers on the veronica network see it.
+      JP_ROUTER_PUBLIC_HOST: ${VERO_CONTAINER}-router
+      JP_PROJECT_CONNECT_HOST: host.docker.internal
+      JP_PROJECT_BIND_ADDR: ${JP_PROJECT_BIND_ADDR}
+      # Caddy reaches it over a docker bridge; Caddy itself drops client-sent X-Forwarded-For.
+      JP_TRUSTED_PROXIES: 172.16.0.0/12
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - data:/data
+    networks: [veronica, docker]
+  router:
+    image: hiteshchoudhary/justpostgres-router:${JP_VERSION}
+    container_name: ${VERO_CONTAINER}-router
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+    environment:
+      JP_DATA_DIR: /data
+      JP_MASTER_KEY: ${JP_MASTER_KEY}
+      JP_ROUTER_BACKEND_HOST: host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - data:/data:ro
+    networks: [veronica]
+  # Only the control plane can reach this (internal network): it allows creating
+  # and exec-ing containers, which is root-equivalent on the host.
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+    environment:
+      VERSION: 1
+      INFO: 1
+      CONTAINERS: 1
+      IMAGES: 1
+      VOLUMES: 1
+      NETWORKS: 1
+      EXEC: 1
+      POST: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [docker]
+volumes:
+  data:
+networks:
+  docker:
+    internal: true
+  veronica:
+    external: true
+    name: ${VERO_NETWORK}

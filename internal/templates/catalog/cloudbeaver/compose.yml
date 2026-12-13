@@ -1,0 +1,14 @@
+services:
+  cloudbeaver:
+    image: dbeaver/cloudbeaver:latest
+    container_name: ${VERO_CONTAINER}
+    restart: unless-stopped
+    volumes:
+      - data:/opt/cloudbeaver/workspace
+    networks: [veronica]
+volumes:
+  data:
+networks:
+  veronica:
+    external: true
+    name: ${VERO_NETWORK}

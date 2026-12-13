@@ -1,0 +1,2 @@
+{"name":"n8n","description":"Workflow automation. Needs a domain for webhooks.","category":"Automation","port":5678,"public":true,
+ "fields":[{"key":"N8N_ENCRYPTION_KEY","label":"Encryption key","generate":true,"secret":true},{"key":"GENERIC_TIMEZONE","label":"Timezone","default":"UTC"},{"key":"N8N_VERSION","label":"n8n version (image tag)","default":"latest"}]}

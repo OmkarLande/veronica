@@ -1,0 +1,2 @@
+{"name":"Beszel","description":"Lightweight server and container monitoring hub: CPU, memory, disk, network and Docker stats with alerts. This is the hub only; add the beszel-agent to each server you want to watch.","category":"Monitoring","port":8090,"public":true,
+ "fields":[]}

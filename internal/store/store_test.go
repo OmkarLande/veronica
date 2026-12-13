@@ -48,3 +48,18 @@ func TestDeploymentsEmptyIsNotNull(t *testing.T) {
 		t.Fatalf("Deployments = %s, want []", b)
 	}
 }
+
+// A deployment cut off by a restart must come back closed, stage included, and stay closed.
+func TestInterruptedDeploymentIsClosedOnOpen(t *testing.T) {
+	dir, keys := t.TempDir(), secure.NewKeys(make([]byte, 32))
+	st, _ := Open(dir, keys)
+	_ = st.AddDeployment(&Deployment{ID: "a", ProjectID: "p", Status: "running", Stages: []Stage{{Name: "build", Status: "running"}}})
+	_ = st.AddDeployment(&Deployment{ID: "b", ProjectID: "p", Status: "failed", Stages: []Stage{{Name: "build", Status: "running"}}}) // left by an older version
+	st, _ = Open(dir, keys)
+	for _, id := range []string{"a", "b"} {
+		d, _ := st.Deployment(id)
+		if d.Status != "failed" || d.FinishedAt.IsZero() || d.Stages[0].Status != "failed" || d.Stages[0].Finished.IsZero() {
+			t.Fatalf("%s not closed: %+v", id, d)
+		}
+	}
+}

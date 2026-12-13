@@ -20,10 +20,12 @@ export function ProjectsPage({
   refreshKey,
   onNewProject,
   onBuildProject,
+  onBuildOptions,
 }: {
   refreshKey: number;
   onNewProject: () => void;
   onBuildProject: (p: Project) => void;
+  onBuildOptions: (p: Project) => void;
 }) {
   const st = useStreamer();
   const [graph, setGraph] = useState<TopologyGraph>({ servers: [], projects: [], services: [], databases: [] });
@@ -336,6 +338,9 @@ export function ProjectsPage({
                     <a href={`#/projects/${p.id}`} className="og-button og-button--sm">
                       Open
                     </a>
+                    <Button size="sm" onClick={() => onBuildOptions(p)} title="Build a specific branch or commit">
+                      Options
+                    </Button>
                     <Button size="sm" variant="primary" onClick={() => onBuildProject(p)}>
                       <Zap className="w-3 h-3" />
                       Build

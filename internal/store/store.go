@@ -330,21 +330,36 @@ func Open(dataDir string, keys *secure.Keys) (*Store, error) {
 			}
 		}
 	}
-	if changed {
-		if err := s.save(); err != nil {
-			return nil, err
-		}
-	}
+	now := time.Now()
 	for _, b := range s.backups {
 		if b.Status == "running" {
 			b.Status, b.Error = "failed", "interrupted by Veronica restart"
+			changed = true
 		}
 	}
-	// Anything left "running" after a restart was interrupted.
+	// Anything left "running" after a restart was interrupted: close it, stage included,
+	// so the UI doesn't keep a timer ticking on it. Also repairs records an older
+	// version left failed but with a stage still "running".
 	for _, dep := range s.deployments {
 		if dep.Status == "running" || dep.Status == "queued" {
-			dep.Status = "failed"
-			dep.Error = "interrupted by Veronica restart"
+			dep.Status, dep.Error = "failed", "interrupted by Veronica restart"
+			changed = true
+		}
+		if dep.Status != "failed" && dep.Status != "success" {
+			continue
+		}
+		if dep.FinishedAt.IsZero() {
+			dep.FinishedAt, changed = now, true
+		}
+		for i := range dep.Stages {
+			if dep.Stages[i].Status == "running" {
+				dep.Stages[i].Status, dep.Stages[i].Finished, changed = "failed", now, true
+			}
+		}
+	}
+	if changed {
+		if err := s.save(); err != nil {
+			return nil, err
 		}
 	}
 	return s, nil

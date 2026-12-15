@@ -198,6 +198,9 @@ func (s *Server) Handler() http.Handler {
 		}
 		if _, err := fs.Stat(s.web, strings.TrimPrefix(r.URL.Path, "/")); err != nil || r.URL.Path == "/" {
 			r.URL.Path = "/"
+		} else if strings.HasPrefix(r.URL.Path, "/assets/") {
+			// Vite content-hashes these names, so they never change; embedded files carry no modtime to revalidate with.
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		static.ServeHTTP(w, r)
 	})

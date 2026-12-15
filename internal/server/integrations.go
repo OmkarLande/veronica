@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/OmkarLande/veronica/internal/dockerx"
+	"github.com/OmkarLande/veronica/internal/notify"
 	"github.com/OmkarLande/veronica/internal/secure"
 	"github.com/OmkarLande/veronica/internal/servers"
 	"github.com/OmkarLande/veronica/internal/store"
@@ -58,21 +59,44 @@ func (s *Server) registerIntegrations(api *http.ServeMux) {
 // ---------- settings ----------
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]bool{"hasGitToken": s.store.Settings().GitToken != ""})
+	st := s.store.Settings()
+	on := map[string]bool{}
+	for k := range notify.Kinds {
+		on[k] = notify.Enabled(st.Notify, k)
+	}
+	writeJSON(w, map[string]any{"hasGitToken": st.GitToken != "", "notify": on})
 }
 
-// Only the GitHub token is a plain setting now; Vercel, Render and buckets are accounts.
+// The GitHub token and notification switches are plain settings; Vercel, Render and
+// buckets are accounts. notify changes only the kinds it names.
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		GitToken *string `json:"gitToken"`
+		GitToken *string         `json:"gitToken"`
+		Notify   map[string]bool `json:"notify"`
 	}
 	if err := decode(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	for k := range in.Notify {
+		if _, ok := notify.Kinds[k]; !ok {
+			writeErr(w, http.StatusBadRequest, "unknown notification "+k)
+			return
+		}
+	}
 	err := s.store.UpdateSettings(func(st *store.Settings) {
 		if in.GitToken != nil {
 			st.GitToken = strings.TrimSpace(*in.GitToken)
+		}
+		if len(in.Notify) > 0 {
+			m := map[string]bool{} // a new map: readers hold the old one without a lock
+			for k, v := range st.Notify {
+				m[k] = v
+			}
+			for k, v := range in.Notify {
+				m[k] = v
+			}
+			st.Notify = m
 		}
 	})
 	if err != nil {
@@ -497,6 +521,7 @@ func (s *Server) dbQuery(w http.ResponseWriter, r *http.Request) {
 	if !readOnly {
 		// Writes are always audited with the statement.
 		s.record(r, "db.write", c.Name, detail)
+		s.notify(notify.Event{Kind: "db_write", Name: c.Name, Detail: detail, Title: "✏️ Write on " + c.Name + " by " + userOf(r), Body: detail})
 	}
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())

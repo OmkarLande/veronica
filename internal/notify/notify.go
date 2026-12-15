@@ -28,11 +28,30 @@ var client = &http.Client{Timeout: 15 * time.Second}
 // Template replaces the whole message with it, filling {{kind}}, {{name}}, {{detail}},
 // {{title}} and {{body}}.
 type Event struct {
-	Kind   string // down | recovered | deploy_failed | backup_failed | test
+	Kind   string // one of Kinds, or test
 	Name   string // what it is about: project, database, server, backup target
 	Detail string // the error or a short note
 	Title  string
 	Body   string
+}
+
+// Kinds are the event kinds a user can switch off in Settings, with their default.
+// Events that notified before the switches existed default to on.
+var Kinds = map[string]bool{
+	"backup_ok": false, "backup_failed": true, "db_write": false,
+	"build_started": false, "deploy_ok": false, "deploy_failed": true,
+	"down": true, "recovered": true,
+	"cloud_started": false, "cloud_ok": false, "cloud_failed": false,
+}
+
+// Enabled reports whether an event of kind is sent, given the saved choices.
+// Kinds that cannot be switched (test) are always sent.
+func Enabled(saved map[string]bool, kind string) bool {
+	if on, ok := saved[kind]; ok {
+		return on
+	}
+	def, known := Kinds[kind]
+	return def || !known
 }
 
 func (e Event) render(tpl string) string {

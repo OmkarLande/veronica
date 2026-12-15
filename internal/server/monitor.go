@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -68,12 +69,22 @@ func (s *Server) probes(slow bool) []probe {
 				if err != nil {
 					return err
 				}
-				if !dockerx.IsRunning(hc, p.Current) {
-					return fmt.Errorf("container %s is not running", p.Current)
-				}
-				return nil
+				return containerHealth(hc, p.Current)
 			}})
 		}
+	}
+	for _, sv := range s.store.Services() {
+		sv := sv
+		if sv.Container == "" {
+			continue
+		}
+		out = append(out, probe{"service:" + sv.ID, "container", sv.Name + " · service", func(ctx context.Context) error {
+			hc, err := s.serverCtx(ctx, sv.ServerID)
+			if err != nil {
+				return err
+			}
+			return containerHealth(hc, sv.Container)
+		}})
 	}
 	if slow {
 		for _, sv := range s.store.Servers() {
@@ -89,6 +100,22 @@ func (s *Server) probes(slow bool) []probe {
 		}
 	}
 	return out
+}
+
+// containerHealth fails when the container is not running or its healthcheck says unhealthy.
+func containerHealth(ctx context.Context, name string) error {
+	out, err := dockerx.Run(ctx, "inspect", "-f", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}", name)
+	if err != nil {
+		return fmt.Errorf("container %s not found", name)
+	}
+	st := strings.Fields(out)
+	if len(st) == 0 || st[0] != "running" {
+		return fmt.Errorf("container %s is not running", name)
+	}
+	if len(st) > 1 && st[1] == "unhealthy" {
+		return fmt.Errorf("container %s is unhealthy", name)
+	}
+	return nil
 }
 
 func httpProbe(ctx context.Context, url string) error {
@@ -188,6 +215,9 @@ var notifyRetries = []time.Duration{5 * time.Second, 30 * time.Second, 2 * time.
 // notify sends one alert to every notification channel. Each channel retries on its own
 // goroutine; a channel that still fails is written to the audit log.
 func (s *Server) notify(ev notify.Event) {
+	if !notify.Enabled(s.store.Settings().Notify, ev.Kind) {
+		return
+	}
 	for _, a := range s.store.Accounts("notify") {
 		a := a
 		go func() {
@@ -215,6 +245,54 @@ func sendWithRetry(delays []time.Duration, send func() error) error {
 		err = send()
 	}
 	return err
+}
+
+// notifyBuildStarted is the pipeline's start hook: commit author and env variable
+// names, never their values.
+func (s *Server) notifyBuildStarted(d store.Deployment) {
+	name, keys := d.ProjectID, map[string]bool{}
+	if p, e := s.store.Project(d.ProjectID); e == nil {
+		name = p.Name
+		for k := range p.Env {
+			keys[k] = true
+		}
+	}
+	for _, k := range d.EnvKeys {
+		keys[k] = true
+	}
+	env := []string{}
+	for k := range keys {
+		env = append(env, k+"=•••")
+	}
+	sort.Strings(env)
+	if len(env) == 0 {
+		env = append(env, "none")
+	}
+	commit := d.Commit
+	if len(commit) > 7 {
+		commit = commit[:7]
+	}
+	detail := fmt.Sprintf("Commit %s by %s: %s", commit, firstOf(d.Author, "unknown"), d.Message)
+	body := detail + "\nEnv: " + strings.Join(env, ", ")
+	s.notify(notify.Event{Kind: "build_started", Name: name, Detail: detail, Title: fmt.Sprintf("🔨 Build started: %s #%d", name, d.Number), Body: body})
+}
+
+func (s *Server) notifyDeploySucceeded(d store.Deployment) {
+	name := d.ProjectID
+	if p, e := s.store.Project(d.ProjectID); e == nil {
+		name = p.Name
+	}
+	detail := fmt.Sprintf("Took %s.", d.FinishedAt.Sub(d.CreatedAt).Round(time.Second))
+	s.notify(notify.Event{Kind: "deploy_ok", Name: name, Detail: detail, Title: fmt.Sprintf("✅ Deployed: %s #%d", name, d.Number), Body: detail})
+}
+
+func firstOf(v ...string) string {
+	for _, x := range v {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
 }
 
 // notifyDeployFailed is the pipeline's failure hook.

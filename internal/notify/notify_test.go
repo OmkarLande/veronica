@@ -56,3 +56,23 @@ func TestTemplateReplacesMessage(t *testing.T) {
 		t.Fatalf("discord content %q", got["content"])
 	}
 }
+
+func TestEnabled(t *testing.T) {
+	cases := []struct {
+		saved map[string]bool
+		kind  string
+		want  bool
+	}{
+		{nil, "deploy_failed", true},                          // existing event: on by default
+		{nil, "build_started", false},                         // new event: off by default
+		{nil, "test", true},                                   // not switchable: always sent
+		{map[string]bool{"down": false}, "down", false},       // switched off
+		{map[string]bool{"db_write": true}, "db_write", true}, // switched on
+		{map[string]bool{"down": false}, "recovered", true},   // other kinds keep their default
+	}
+	for _, c := range cases {
+		if got := Enabled(c.saved, c.kind); got != c.want {
+			t.Errorf("Enabled(%v, %q) = %v, want %v", c.saved, c.kind, got, c.want)
+		}
+	}
+}

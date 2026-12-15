@@ -192,7 +192,10 @@ func (c *Client) Deployments(ctx context.Context, projectID string, limit int) (
 			Meta map[string]any `json:"meta"`
 		} `json:"deployments"`
 	}
-	q := url.Values{"projectId": {projectID}, "limit": {fmt.Sprint(limit)}}
+	q := url.Values{"limit": {fmt.Sprint(limit)}}
+	if projectID != "" { // empty: every project of the account
+		q.Set("projectId", projectID)
+	}
 	if err := c.do(ctx, "GET", "/v6/deployments", q, nil, &r); err != nil {
 		return nil, err
 	}

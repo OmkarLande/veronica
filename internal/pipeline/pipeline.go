@@ -65,9 +65,11 @@ type job struct {
 }
 
 type Engine struct {
-	Remote   Remote
-	HostFor  func(serverID string) string        // DOCKER_HOST for a server ("" = local)
-	OnFailed func(d store.Deployment, err error) // called when a run fails (not when cancelled)
+	Remote      Remote
+	HostFor     func(serverID string) string        // DOCKER_HOST for a server ("" = local)
+	OnFailed    func(d store.Deployment, err error) // called when a run fails (not when cancelled)
+	OnStarted   func(d store.Deployment)            // called once the commit is checked out
+	OnSucceeded func(d store.Deployment)
 
 	store     *store.Store
 	dataDir   string
@@ -261,10 +263,25 @@ func (e *Engine) finish(id string, err error) {
 			d.Status = "success"
 		}
 	})
+	d, derr := e.store.Deployment(id)
+	if derr != nil {
+		return
+	}
 	if err != nil && e.OnFailed != nil && err.Error() != "cancelled" {
-		if d, derr := e.store.Deployment(id); derr == nil {
-			e.OnFailed(d, err)
-		}
+		e.OnFailed(d, err)
+	}
+	if err == nil && e.OnSucceeded != nil {
+		e.OnSucceeded(d)
+	}
+}
+
+// started reports the checked-out build to OnStarted.
+func (rc *runCtx) started() {
+	if rc.e.OnStarted == nil {
+		return
+	}
+	if d, err := rc.e.store.Deployment(rc.j.deployID); err == nil {
+		rc.e.OnStarted(d)
 	}
 }
 

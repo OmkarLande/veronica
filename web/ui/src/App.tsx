@@ -1,40 +1,45 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import { OgSkeleton, useOgToast } from "@og-ui/react";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Topbar, type NavKey } from "@/components/Topbar";
-import { AddServerModal } from "@/components/modals/AddServerModal";
-import { BuildModal } from "@/components/modals/BuildModal";
-import { ConnectDbContainerModal } from "@/components/modals/ConnectDbContainerModal";
-import { DatabaseFormModal } from "@/components/modals/DatabaseFormModal";
-import { InstallServiceModal } from "@/components/modals/InstallServiceModal";
-import { LogsModal } from "@/components/modals/LogsModal";
-import { ProjectFormModal } from "@/components/modals/ProjectFormModal";
-import { ShortcutsModal } from "@/components/modals/ShortcutsModal";
-import { WebhookModal } from "@/components/modals/WebhookModal";
 import { Kbd } from "@/components/ui/kbd";
 import { api, loadTopology, setUnauthorizedHandler } from "@/lib/api";
 import { isEditableTarget } from "@/lib/shortcuts";
 import { useRouteMotion } from "@/lib/motion";
 import { useStreamer } from "@/lib/streamer";
-import { AuditPage } from "@/pages/AuditPage";
-import { ContainersPage } from "@/pages/ContainersPage";
-import { DatabaseDetailPage } from "@/pages/DatabaseDetailPage";
-import { DatabasesPage } from "@/pages/DatabasesPage";
-import { DeploymentDetailPage } from "@/pages/DeploymentDetailPage";
 import { HomePage } from "@/pages/HomePage";
 import { LoginPage } from "@/pages/LoginPage";
-import { OverviewPage } from "@/pages/OverviewPage";
-import { ProjectDetailPage } from "@/pages/ProjectDetailPage";
-import { ProjectsPage } from "@/pages/ProjectsPage";
-import { RenderPage } from "@/pages/RenderPage";
-import { RenderServicePage } from "@/pages/RenderServicePage";
-import { StoragePage } from "@/pages/StoragePage";
-import { ServersPage } from "@/pages/ServersPage";
-import { SettingsPage } from "@/pages/SettingsPage";
-import { ServicesPage } from "@/pages/ServicesPage";
-import { VercelPage } from "@/pages/VercelPage";
-import { VercelProjectPage } from "@/pages/VercelProjectPage";
 import type { DBConn, Deployment, MeInfo, Project, Template, TopologyGraph } from "@/types";
+
+// Dashboard code loads only after sign-in, so the public landing page ships a small bundle.
+function lazyNamed<M, K extends keyof M>(load: () => Promise<M>, key: K) {
+  return lazy(() => load().then((m) => ({ default: m[key] as Extract<M[K], ComponentType<any>> })));
+}
+const AddServerModal = lazyNamed(() => import("@/components/modals/AddServerModal"), "AddServerModal");
+const BuildModal = lazyNamed(() => import("@/components/modals/BuildModal"), "BuildModal");
+const ConnectDbContainerModal = lazyNamed(() => import("@/components/modals/ConnectDbContainerModal"), "ConnectDbContainerModal");
+const DatabaseFormModal = lazyNamed(() => import("@/components/modals/DatabaseFormModal"), "DatabaseFormModal");
+const InstallServiceModal = lazyNamed(() => import("@/components/modals/InstallServiceModal"), "InstallServiceModal");
+const LogsModal = lazyNamed(() => import("@/components/modals/LogsModal"), "LogsModal");
+const ProjectFormModal = lazyNamed(() => import("@/components/modals/ProjectFormModal"), "ProjectFormModal");
+const ShortcutsModal = lazyNamed(() => import("@/components/modals/ShortcutsModal"), "ShortcutsModal");
+const WebhookModal = lazyNamed(() => import("@/components/modals/WebhookModal"), "WebhookModal");
+const AuditPage = lazyNamed(() => import("@/pages/AuditPage"), "AuditPage");
+const ContainersPage = lazyNamed(() => import("@/pages/ContainersPage"), "ContainersPage");
+const DatabaseDetailPage = lazyNamed(() => import("@/pages/DatabaseDetailPage"), "DatabaseDetailPage");
+const DatabasesPage = lazyNamed(() => import("@/pages/DatabasesPage"), "DatabasesPage");
+const DeploymentDetailPage = lazyNamed(() => import("@/pages/DeploymentDetailPage"), "DeploymentDetailPage");
+const OverviewPage = lazyNamed(() => import("@/pages/OverviewPage"), "OverviewPage");
+const ProjectDetailPage = lazyNamed(() => import("@/pages/ProjectDetailPage"), "ProjectDetailPage");
+const ProjectsPage = lazyNamed(() => import("@/pages/ProjectsPage"), "ProjectsPage");
+const RenderPage = lazyNamed(() => import("@/pages/RenderPage"), "RenderPage");
+const RenderServicePage = lazyNamed(() => import("@/pages/RenderServicePage"), "RenderServicePage");
+const StoragePage = lazyNamed(() => import("@/pages/StoragePage"), "StoragePage");
+const ServersPage = lazyNamed(() => import("@/pages/ServersPage"), "ServersPage");
+const SettingsPage = lazyNamed(() => import("@/pages/SettingsPage"), "SettingsPage");
+const ServicesPage = lazyNamed(() => import("@/pages/ServicesPage"), "ServicesPage");
+const VercelPage = lazyNamed(() => import("@/pages/VercelPage"), "VercelPage");
+const VercelProjectPage = lazyNamed(() => import("@/pages/VercelProjectPage"), "VercelProjectPage");
 
 function parseRoute(hash: string): { nav: NavKey; page: string; param?: string } {
   const [path, qs = ""] = (hash.replace(/^#/, "") || "/").split("?");
@@ -393,6 +398,7 @@ export function App() {
   }
 
   return (
+    <Suspense fallback={null}>
     <div className="min-h-screen max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-20 flex flex-col gap-6">
       <Topbar
         activeNav={current.nav}
@@ -408,6 +414,7 @@ export function App() {
       />
 
       <main ref={mainRef} className="w-full min-w-0">
+        <Suspense fallback={<OgSkeleton shape="text" className="w-40" />}>
         {current.page === "overview" && (
           <OverviewPage me={me} refreshKey={refreshKey} onNewProject={openNewProject} />
         )}
@@ -502,6 +509,7 @@ export function App() {
         )}
         {current.page === "audit" && <AuditPage refreshKey={refreshKey} />}
         {current.page === "settings" && <SettingsPage refreshKey={refreshKey} onToast={toast} />}
+        </Suspense>
       </main>
 
       <CommandPalette
@@ -608,5 +616,6 @@ export function App() {
         </div>
       )}
     </div>
+    </Suspense>
   );
 }

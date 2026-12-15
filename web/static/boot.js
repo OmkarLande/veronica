@@ -1,0 +1,22 @@
+// Runs before first paint. Applies the saved theme, and drops the prerendered landing page
+// (web/ui/scripts/prerender.mjs) when the visitor was signed in or is not on the home route.
+(function () {
+  function get(k) {
+    try {
+      return JSON.parse(localStorage.getItem(k));
+    } catch (e) {
+      return null;
+    }
+  }
+  var d = document.documentElement;
+  var theme = get("veronica.theme"), mode = get("veronica.mode"), density = get("veronica.density");
+  if (theme) d.setAttribute("data-og-theme", theme);
+  if (density) d.setAttribute("data-og-density", density);
+  if (mode === "auto") d.removeAttribute("data-og-mode");
+  else if (mode) d.setAttribute("data-og-mode", mode);
+
+  var h = location.hash.split("?")[0];
+  var home = h === "" || h === "#" || h === "#/" || h === "#/home";
+  var root = document.getElementById("root");
+  if (root && (!home || get("veronica.signedIn"))) root.textContent = "";
+})();

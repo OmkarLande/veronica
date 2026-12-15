@@ -7,6 +7,8 @@ import { api, loadTopology, setUnauthorizedHandler } from "@/lib/api";
 import { isEditableTarget } from "@/lib/shortcuts";
 import { useRouteMotion } from "@/lib/motion";
 import { useStreamer } from "@/lib/streamer";
+import { prerenderSettled, showPrerenderWhileChecking } from "@/lib/prerender";
+import { storage } from "@/lib/utils";
 import { HomePage } from "@/pages/HomePage";
 import { LoginPage } from "@/pages/LoginPage";
 import type { DBConn, Deployment, MeInfo, Project, Template, TopologyGraph } from "@/types";
@@ -131,6 +133,7 @@ export function App() {
     } catch {
       setMe(null);
     } finally {
+      prerenderSettled();
       setCheckingAuth(false);
     }
   }, [syncGraph]);
@@ -346,7 +349,12 @@ export function App() {
     setMe(null);
   };
 
-  if (checkingAuth) {
+  // Remembered for web/static/boot.js, which drops the prerendered landing page for signed-in visitors.
+  useEffect(() => {
+    if (!checkingAuth) storage.set("veronica.signedIn", !!me);
+  }, [me, checkingAuth]);
+
+  if (checkingAuth && !showPrerenderWhileChecking()) {
     return (
       <div className="min-h-screen grid place-items-center p-6">
         <div className="og-card w-full max-w-[360px] items-center text-center gap-3" aria-busy="true">

@@ -26,6 +26,7 @@ import {
   Users,
 } from "lucide-react";
 import { ArchitectureDiagram } from "@/components/ArchitectureDiagram";
+import { prerendered } from "@/lib/prerender";
 import { ReactorCore } from "@/components/charts/ReactorCore";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -380,7 +381,7 @@ export function HomePage({
 
   useEffect(() => {
     const root = rootRef.current;
-    if (!root) return;
+    if (!root || prerendered) return; // prerendered content is already on screen: don't fade it out and back
     const mm = gsap.matchMedia();
     mm.add("(prefers-reduced-motion: no-preference)", () => {
       const items = root.querySelectorAll(".vero-home-reveal");

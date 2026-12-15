@@ -75,10 +75,11 @@ func (c *Client) build(routes []Route) ([]byte, error) {
 		}
 		rs = append(rs, map[string]any{
 			"match": []any{match},
-			"handle": []any{map[string]any{
-				"handler":   "reverse_proxy",
-				"upstreams": []any{map[string]any{"dial": r.Upstream}},
-			}},
+			"handle": []any{
+				// Compress text responses (HTML, JS, CSS, JSON); Caddy skips already-encoded ones.
+				map[string]any{"handler": "encode", "encodings": map[string]any{"zstd": map[string]any{}, "gzip": map[string]any{}}, "prefer": []string{"zstd", "gzip"}},
+				map[string]any{"handler": "reverse_proxy", "upstreams": []any{map[string]any{"dial": r.Upstream}}},
+			},
 			"terminal": true,
 		})
 		if len(r.Paths) > 0 {

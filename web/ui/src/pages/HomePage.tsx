@@ -312,8 +312,10 @@ export function HomePage({
   // Lightbox Zoom
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState(0);
-  const [reducedMotion, setReducedMotion] = useState(() =>
-    typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  // Prerendered HTML was built light with motion on; match it on the first render so hydration succeeds.
+  const [mounted, setMounted] = useState(!prerendered);
+  const [reducedMotion, setReducedMotion] = useState(
+    () => !prerendered && typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
 
   const rootRef = useRef<HTMLElement | null>(null);
@@ -324,8 +326,9 @@ export function HomePage({
   const tabBtnRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const isDark =
-    mode === "dark" ||
-    (mode === "auto" && typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    mounted &&
+    (mode === "dark" ||
+    (mode === "auto" && typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches));
 
   const toggleMode = () => {
     const next = isDark ? "light" : "dark";
@@ -334,8 +337,10 @@ export function HomePage({
   };
 
   useEffect(() => {
+    setMounted(true);
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     const onChange = () => setReducedMotion(mq.matches);
+    onChange();
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, []);
@@ -640,8 +645,8 @@ export function HomePage({
                 <span className="font-mono text-xs truncate">
                   {`0${heroIdx + 1} / 0${TOUR_SCREENS.length}`} · Veronica // {heroScreen.label}
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary shrink-0">
-                  <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground shrink-0">
+                  <Maximize2 className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
                   Zoom preview
                 </span>
               </figcaption>
@@ -671,7 +676,7 @@ export function HomePage({
             </div>
 
             <div className="flex items-center gap-2 ml-auto" role="group" aria-label="Hero slide controls">
-              <div className="flex items-center gap-1.5 mr-1">
+              <div className="flex items-center mr-1">
                 {TOUR_SCREENS.map((s, idx) => {
                   const active = idx === heroIdx;
                   return (
@@ -681,13 +686,16 @@ export function HomePage({
                       onClick={() => setHeroIdx(idx)}
                       aria-label={`Show ${s.label} hero slide`}
                       aria-current={active ? "true" : undefined}
-                      className={cn(
-                        "h-2 rounded-full overflow-hidden relative transition-all cursor-pointer",
-                        active
-                          ? "w-8 bg-[var(--og-color-divider)]"
-                          : "w-2 bg-[var(--og-color-divider)] hover:bg-[var(--og-color-text-muted)]"
-                      )}
+                      className="group h-[24px] min-w-[24px] inline-flex items-center justify-center cursor-pointer"
                     >
+                      <span
+                        className={cn(
+                          "h-2 rounded-full overflow-hidden relative transition-all",
+                          active
+                            ? "w-8 bg-[var(--og-color-divider)]"
+                            : "w-2 bg-[var(--og-color-divider)] group-hover:bg-[var(--og-color-text-muted)]"
+                        )}
+                      >
                       {active && (
                         <span
                           key={`hero-prog-${heroIdx}`}
@@ -698,6 +706,7 @@ export function HomePage({
                           )}
                         />
                       )}
+                      </span>
                     </button>
                   );
                 })}
@@ -806,7 +815,7 @@ export function HomePage({
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted">
+                    <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-foreground/75">
                       {s.eyebrow}
                     </span>
                     <Badge variant={selected ? "arc" : "default"}>{`0${idx + 1}`}</Badge>

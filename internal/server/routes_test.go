@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -42,5 +43,27 @@ func TestStaticAssetCaching(t *testing.T) {
 		if got := rec.Header().Get("Cache-Control"); got != want {
 			t.Errorf("%s: Cache-Control = %q, want %q", path, got, want)
 		}
+	}
+}
+
+// /api/session is public and answers 200 either way, so signed-out visitors log no 401.
+func TestSessionEndpoint(t *testing.T) {
+	dir := t.TempDir()
+	keys := secure.NewKeys(make([]byte, 32))
+	st, err := store.Open(dir, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(&config.Config{DataDir: dir, AppNetwork: "veronica"}, keys, st, audit.Open(dir), fstest.MapFS{}).Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/session", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"signedIn":false`) {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/me", nil))
+	if rec.Code != 401 {
+		t.Fatalf("/api/me without a session: got %d, want 401", rec.Code)
 	}
 }

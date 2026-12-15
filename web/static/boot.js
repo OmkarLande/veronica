@@ -15,6 +15,10 @@
   if (mode === "auto") d.removeAttribute("data-og-mode");
   else if (mode) d.setAttribute("data-og-mode", mode);
 
+  // Absolute canonical for whichever domain this install runs on (index.html can only say "/").
+  var canon = document.querySelector('link[rel="canonical"]');
+  if (canon) canon.setAttribute("href", canon.href);
+
   var h = location.hash.split("?")[0];
   var home = h === "" || h === "#" || h === "#/" || h === "#/home";
   var root = document.getElementById("root");

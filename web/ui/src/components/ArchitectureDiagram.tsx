@@ -293,7 +293,7 @@ export function ArchitectureDiagram() {
             </p>
           </div>
 
-          <div className="space-y-2.5" role="list" aria-label="Architecture layers">
+          <div className="space-y-2.5" role="group" aria-label="Architecture layers">
             {ARCH_LAYERS.map((layer) => {
               const selected = activeId === layer.id;
               return (

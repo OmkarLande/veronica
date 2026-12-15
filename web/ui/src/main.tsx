@@ -1,8 +1,9 @@
 import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
 import { OgThemeProvider } from "@og-ui/react";
 import { ConfirmProvider } from "@/lib/confirm";
 import { StreamerProvider } from "@/lib/streamer";
+import { prerendered } from "@/lib/prerender";
 import { storage } from "@/lib/utils";
 import { App } from "./App";
 import "@fontsource-variable/plus-jakarta-sans";
@@ -32,7 +33,7 @@ if (savedMode === "auto") {
   document.documentElement.setAttribute("data-og-mode", savedMode);
 }
 
-createRoot(document.getElementById("root")!).render(
+const app = (
   <StrictMode>
     <OgThemeProvider theme={savedTheme} mode={savedMode} density={savedDensity}>
       <StreamerProvider>
@@ -43,3 +44,6 @@ createRoot(document.getElementById("root")!).render(
     </OgThemeProvider>
   </StrictMode>
 );
+const rootEl = document.getElementById("root")!;
+if (prerendered) hydrateRoot(rootEl, app);
+else createRoot(rootEl).render(app);

@@ -127,9 +127,10 @@ export function App() {
   const boot = useCallback(async () => {
     setCheckingAuth(true);
     try {
-      const m = await api<MeInfo>("GET", "/api/me");
+      const { signedIn } = await api<{ signedIn: boolean }>("GET", "/api/session");
+      const m = signedIn ? await api<MeInfo>("GET", "/api/me") : null;
       setMe(m);
-      syncGraph();
+      if (m) syncGraph();
     } catch {
       setMe(null);
     } finally {

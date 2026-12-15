@@ -183,6 +183,14 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/audit", s.listAudit)
 	api.HandleFunc("POST /api/routes/apply", s.reapplyRoutes)
 	mux.Handle("/api/", s.requireAuth(api))
+	// Public: the landing page asks "signed in?" here, so signed-out visitors get a 200, not a 401 logged in the console.
+	mux.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
+		ok := false
+		if c, err := r.Cookie(sessionCookie); err == nil {
+			_, ok = s.keys.VerifySession(c.Value)
+		}
+		writeJSON(w, map[string]bool{"signedIn": ok})
+	})
 	s.api = api
 
 	// MCP + OAuth (machine-facing; also exposed on the hooks domain)
@@ -219,7 +227,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
 }

@@ -1037,6 +1037,12 @@ export function HomePage({
           <img src="/logo.svg" alt="" className="w-5 h-5" />
           <span className="font-bold tracking-[0.14em] text-foreground">VERONICA</span>
           <span>· Self-hosted Docker &amp; Cloud PaaS · MIT licensed</span>
+          <span>
+            · by{" "}
+            <a href="https://about.ogom.in" rel="author" className="hover:text-foreground underline underline-offset-2">
+              Omkar Lande
+            </a>
+          </span>
         </div>
         <div className="flex items-center gap-4 flex-wrap">
           <button

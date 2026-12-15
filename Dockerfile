@@ -23,7 +23,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags 
 # ---- runtime ----
 # docker:cli ships the docker CLI with the compose and buildx plugins.
 FROM docker:29-cli
-RUN apk add --no-cache git ca-certificates tzdata openssh-client \
+RUN apk add --no-cache git ca-certificates tzdata openssh-client tini \
  && mkdir -p /root/.ssh && chmod 700 /root/.ssh \
  && ln -sf /opt/veronica/data/ssh/config /root/.ssh/config
 # ^ the docker CLI's own `ssh` calls (DOCKER_HOST=ssh://vero-<id>) read this
@@ -32,5 +32,7 @@ COPY --from=build /out/veronica /usr/local/bin/veronica
 ENV VERONICA_ADDR=:7070
 EXPOSE 7070
 HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://127.0.0.1:7070/healthz || exit 1
-ENTRYPOINT ["/usr/local/bin/veronica"]
+# tini as PID 1 reaps orphans: ssh ControlMaster processes daemonize, get re-parented
+# to PID 1 and, with Veronica there, piled up as zombies until the container hit pids.max.
+ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/veronica"]
 CMD ["serve"]

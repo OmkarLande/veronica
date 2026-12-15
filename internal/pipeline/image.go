@@ -95,8 +95,10 @@ func (rc *runCtx) imageCheckout(ctx context.Context, st *imageState) error {
 	}
 	rc.commit = gitOut(ctx, rc.dir, "rev-parse", "HEAD")
 	msg := gitOut(ctx, rc.dir, "log", "-1", "--format=%s")
+	author := gitOut(ctx, rc.dir, "log", "-1", "--format=%an")
 	fmt.Fprintf(rc.log, "commit %s — %s\n", short(rc.commit), msg)
-	_ = rc.e.store.UpdateDeployment(rc.j.deployID, func(d *store.Deployment) { d.Commit = rc.commit; d.Message = msg })
+	_ = rc.e.store.UpdateDeployment(rc.j.deployID, func(d *store.Deployment) { d.Commit = rc.commit; d.Message = msg; d.Author = author })
+	rc.started()
 
 	sp, err := readSpec(rc.dir)
 	if err != nil {

@@ -94,11 +94,17 @@ func New(cfg *config.Config, keys *secure.Keys, st *store.Store, au *audit.Log, 
 	}
 	s.backups.OnEvent = func(action, target, detail string) {
 		au.Write(audit.Entry{User: "veronica", IP: "-", Action: action, Target: target, Detail: detail})
-		if action == "backup.failed" {
+		switch action {
+		case "backup.failed":
 			s.notify(notify.Event{Kind: "backup_failed", Name: target, Detail: detail, Title: "⚠️ Backup failed: " + target, Body: detail})
+		case "backup.success":
+			s.notify(notify.Event{Kind: "backup_ok", Name: target, Detail: detail, Title: "💾 Backup done: " + target, Body: detail})
 		}
 	}
 	s.pipeline.OnFailed = s.notifyDeployFailed
+	s.pipeline.OnStarted = s.notifyBuildStarted
+	s.pipeline.OnSucceeded = s.notifyDeploySucceeded
+	go s.watchCloud()
 	s.startMonitor()
 	return s
 }

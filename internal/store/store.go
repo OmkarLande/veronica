@@ -76,6 +76,7 @@ type Deployment struct {
 	Trigger    string    `json:"trigger"` // manual | webhook | rollback
 	Commit     string    `json:"commit"`
 	Message    string    `json:"message"`
+	Author     string    `json:"author,omitempty"` // last commit's author
 	Image      string    `json:"image"`
 	PrevCommit string    `json:"prevCommit,omitempty"` // compose mode: commit before this deploy
 	Status     string    `json:"status"`               // queued | running | success | failed
@@ -133,6 +134,8 @@ type Settings struct {
 	VercelToken      string `json:"-"`
 	GitToken         string `json:"-"` // fallback for projects without their own; github.com repos only
 	RenderToken      string `json:"-"`
+	// Notify holds the notification switches the user changed (kind -> on); see notify.Kinds.
+	Notify map[string]bool `json:"notify,omitempty"`
 }
 
 // Share is a Veronica-hosted download link to one storage object. A zero

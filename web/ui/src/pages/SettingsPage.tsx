@@ -54,7 +54,7 @@ const KINDS: { kind: AccountKind; title: string; blurb: string; icon: React.Reac
   {
     kind: "notify",
     title: "Notification channels",
-    blurb: "Alerts go to every channel here when a project, server or database stays down (and when it recovers), a deploy fails or a backup fails. Discord and generic webhooks are just a URL.",
+    blurb: "Alerts go to every channel here; pick which events under Notification events. Discord and generic webhooks are just a URL.",
     icon: <Bell className="w-4 h-4" />,
   },
 ];
@@ -64,6 +64,13 @@ const NOTIFY_TYPES: { id: NotifyType; label: string }[] = [
   { id: "webhook", label: "Generic webhook (JSON POST)" },
   { id: "telegram", label: "Telegram bot" },
   { id: "email", label: "Email (SMTP)" },
+];
+
+const NOTIFY_EVENTS: { group: string; items: [string, string][] }[] = [
+  { group: "Databases", items: [["backup_ok", "Backup succeeded"], ["backup_failed", "Backup failed"], ["db_write", "Write run on a database"]] },
+  { group: "Projects", items: [["build_started", "Build started (commit author, env names)"], ["deploy_ok", "Build succeeded"], ["deploy_failed", "Build failed"]] },
+  { group: "Services", items: [["down", "Down or unhealthy"], ["recovered", "Recovered"]] },
+  { group: "Vercel / Render", items: [["cloud_started", "Build started"], ["cloud_ok", "Build succeeded"], ["cloud_failed", "Build failed"]] },
 ];
 
 const msg = (ex: unknown) => (ex instanceof Error ? ex.message : String(ex));
@@ -81,6 +88,7 @@ export function SettingsPage({
 
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [hasGit, setHasGit] = useState(false);
+  const [notifyOn, setNotifyOn] = useState<Record<string, boolean>>({});
   const [mcp, setMcp] = useState<MCPAppsResp | null>(null);
   const [gitToken, setGitToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -91,12 +99,13 @@ export function SettingsPage({
   const load = useCallback(async (signal?: AbortSignal) => {
     const [a, s, m] = await Promise.all([
       api<Account[]>("GET", "/api/accounts", undefined, signal),
-      api<{ hasGitToken: boolean }>("GET", "/api/settings", undefined, signal),
+      api<{ hasGitToken: boolean; notify: Record<string, boolean> }>("GET", "/api/settings", undefined, signal),
       api<MCPAppsResp>("GET", "/api/mcp/apps", undefined, signal),
     ]);
     if (signal?.aborted) return;
     setAccounts(a);
     setHasGit(s.hasGitToken);
+    setNotifyOn(s.notify);
     setMcp(m);
   }, []);
 
@@ -170,6 +179,16 @@ export function SettingsPage({
       onToast(msg(ex), true);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const toggleNotify = async (kind: string, on: boolean) => {
+    setNotifyOn((m) => ({ ...m, [kind]: on }));
+    try {
+      await api("PUT", "/api/settings", { notify: { [kind]: on } });
+    } catch (ex) {
+      setNotifyOn((m) => ({ ...m, [kind]: !on }));
+      onToast(msg(ex), true);
     }
   };
 
@@ -339,6 +358,25 @@ export function SettingsPage({
             </Card>
           );
         })}
+
+        <Card>
+          <CardHeader>
+            <CardTitle><Bell className="w-4 h-4" />Notification events</CardTitle>
+          </CardHeader>
+          <p className="text-xs text-muted mb-3">Choose which events reach the notification channels. Env variable values are never sent, only names.</p>
+          <div className="space-y-3">
+            {NOTIFY_EVENTS.map((g) => (
+              <div key={g.group}>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">{g.group}</div>
+                <div className="space-y-1.5">
+                  {g.items.map(([kind, label]) => (
+                    <OgSwitch key={kind} checked={!!notifyOn[kind]} onChange={(e) => void toggleNotify(kind, e.target.checked)} label={label} />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
 
         <Card>
           <CardHeader>

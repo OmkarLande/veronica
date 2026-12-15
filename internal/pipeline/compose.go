@@ -198,10 +198,14 @@ func (rc *runCtx) composeCheckout(ctx context.Context, cs *composeState) error {
 		reset,
 		`echo "VERONICA_COMMIT=$(git rev-parse HEAD)"`,
 		`echo "VERONICA_MSG=$(git log -1 --format=%s)"`,
+		`echo "VERONICA_AUTHOR=$(git log -1 --format=%an)"`,
 	}, "\n")
 	var capture bytes.Buffer
 	err := rc.remote(ctx, script, io.MultiWriter(rc.log, &capture))
 	cs.prev, rc.commit = rc.recordMarkers(capture.String())
+	if err == nil {
+		rc.started()
+	}
 	if cs.prev != "" && rc.commit != "" && cs.prev != rc.commit {
 		cs.serverChanged = true
 	}
@@ -267,7 +271,7 @@ func (rc *runCtx) composeCheckout(ctx context.Context, cs *composeState) error {
 }
 
 func (rc *runCtx) recordMarkers(out string) (prev, commit string) {
-	var msg string
+	var msg, author string
 	for _, l := range strings.Split(out, "\n") {
 		switch {
 		case strings.HasPrefix(l, "VERONICA_PREV="):
@@ -276,6 +280,8 @@ func (rc *runCtx) recordMarkers(out string) (prev, commit string) {
 			commit = strings.TrimSpace(strings.TrimPrefix(l, "VERONICA_COMMIT="))
 		case strings.HasPrefix(l, "VERONICA_MSG="):
 			msg = strings.TrimSpace(strings.TrimPrefix(l, "VERONICA_MSG="))
+		case strings.HasPrefix(l, "VERONICA_AUTHOR="):
+			author = strings.TrimSpace(strings.TrimPrefix(l, "VERONICA_AUTHOR="))
 		}
 	}
 	if !shaRe.MatchString(prev) {
@@ -293,6 +299,9 @@ func (rc *runCtx) recordMarkers(out string) (prev, commit string) {
 		}
 		if msg != "" && d.Trigger != "rollback" {
 			d.Message = msg
+		}
+		if author != "" {
+			d.Author = author
 		}
 	})
 	return prev, commit

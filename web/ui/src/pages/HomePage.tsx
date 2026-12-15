@@ -315,7 +315,7 @@ export function HomePage({
     typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
 
-  const rootRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLElement | null>(null);
   const heroWrapRef = useRef<HTMLDivElement | null>(null);
   const heroFrameRef = useRef<HTMLDivElement | null>(null);
   const tourSectionRef = useRef<HTMLElement | null>(null);
@@ -474,7 +474,7 @@ export function HomePage({
   };
 
   return (
-    <div ref={rootRef} className="min-h-screen max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-24 flex flex-col gap-20 lg:gap-24">
+    <main ref={rootRef} className="min-h-screen max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-24 flex flex-col gap-20 lg:gap-24">
       {/* Top Navbar */}
       <header className="og-navbar og-navbar--sticky og-surface--overlay !rounded-[var(--og-radius-lg)] !px-4 sm:!px-5 !py-2.5 !gap-3 z-30">
         <a href="#/home" className="og-navbar__brand shrink-0">
@@ -1128,6 +1128,6 @@ export function HomePage({
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </main>
   );
 }

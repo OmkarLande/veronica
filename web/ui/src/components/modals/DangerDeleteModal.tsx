@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pause, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { OgAlert, OgButton, OgDialog, OgInput } from "@og-ui/react";
 
 export type LostStat = { label: string; value: string };
 
@@ -67,64 +65,70 @@ export function DangerDeleteModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
-      <DialogContent title={title} className="border-t-bad">
-        <div className="space-y-4 text-sm">
-          <p className="m-0 text-muted-fg">
-            {intro} It can&apos;t be undone.
-          </p>
+    <OgDialog
+      open={open}
+      onOpenChange={(o) => !busy && onOpenChange(o)}
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
+      title={title}
+      className="og-dialog--danger"
+    >
+      <div className="space-y-4 text-sm">
+        <p className="m-0 text-muted-fg">
+          {intro} It can&apos;t be undone.
+        </p>
 
-          {loadStats && (
-            <ul className="m-0 pl-0 list-none grid grid-cols-3 gap-2 text-xs">
-              {(stats || [{ label: "…", value: "…" }, { label: "…", value: "…" }, { label: "…", value: "…" }]).map((s, i) => (
-                <li key={i} className="rounded-xl border border-bad/20 bg-bad/[0.05] px-3 py-2">
-                  <span className="block text-[11px] text-muted">{s.label}</span>
-                  <span className="block text-base font-semibold text-foreground tabular-nums">{s.value}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {note && <div className="m-0 text-xs text-muted">{note}</div>}
+        {loadStats && (
+          <ul className="m-0 pl-0 list-none grid grid-cols-3 gap-2 text-xs">
+            {(stats || [{ label: "…", value: "…" }, { label: "…", value: "…" }, { label: "…", value: "…" }]).map((s, i) => (
+              <li key={i} className="rounded-xl border border-bad/20 bg-bad/[0.05] px-3 py-2">
+                <span className="block text-[11px] text-muted">{s.label}</span>
+                <span className="block text-base font-semibold text-foreground tabular-nums">{s.value}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {note && <div className="m-0 text-xs text-muted">{note}</div>}
 
-          {reversible && (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-gold/35 bg-gold/[0.07] px-3.5 py-2.5 text-xs">
-              <span className="text-muted-fg">
-                <strong className="text-gold">Not sure yet?</strong> {reversible.text}
-              </span>
-              <Button size="sm" variant="gold" onClick={reversible.onClick}>
-                <Pause className="w-3 h-3" />
-                {reversible.label}
-              </Button>
-            </div>
-          )}
+        {reversible && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-gold/35 bg-gold/[0.07] px-3.5 py-2.5 text-xs">
+            <span className="text-muted-fg">
+              <strong className="text-gold">Not sure yet?</strong> {reversible.text}
+            </span>
+            <OgButton size="sm" className="og-button--warning" onClick={reversible.onClick}>
+              <Pause className="w-3 h-3" aria-hidden="true" />
+              {reversible.label}
+            </OgButton>
+          </div>
+        )}
 
-          <label className="block text-xs text-muted space-y-1.5">
+        <OgInput
+          label={
             <span>
               Type <code className="font-mono text-foreground select-all">{name}</code> to confirm
             </span>
-            <Input
-              autoFocus
-              autoComplete="off"
-              spellCheck={false}
-              value={typed}
-              onChange={(e) => setTyped(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && del()}
-              className="font-mono"
-              aria-invalid={typed !== "" && !matches}
-            />
-          </label>
+          }
+          autoFocus
+          autoComplete="off"
+          spellCheck={false}
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && del()}
+          className="font-mono"
+          invalid={typed !== "" && !matches}
+        />
 
-          {err && <p className="m-0 text-bad text-xs">{err}</p>}
+        {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
 
-          <div className="flex justify-end gap-2">
-            <Button onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
-            <Button variant="danger" onClick={del} disabled={!matches} loading={busy} className="min-w-[150px]">
-              {!busy && <Trash2 className="w-3.5 h-3.5" />}
-              {busy ? "Deleting…" : "Delete"}
-            </Button>
-          </div>
+        <div className="flex justify-end gap-2">
+          <OgButton onClick={() => onOpenChange(false)} disabled={busy}>Cancel</OgButton>
+          <OgButton variant="danger" onClick={del} disabled={!matches} loading={busy} className="min-w-[150px]">
+            {!busy && <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
+            {busy ? "Deleting…" : "Delete"}
+          </OgButton>
         </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </OgDialog>
   );
 }

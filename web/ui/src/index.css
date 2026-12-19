@@ -140,6 +140,112 @@
     padding: 0 0.875rem;
     font-size: 0.75rem;
   }
+
+  /* Warning-emphasis secondary button reading the OG UI theme contract */
+  .og-button--warning {
+    border-color: color-mix(in oklab, var(--og-color-warning) 45%, transparent);
+    background: color-mix(in oklab, var(--og-color-warning) 12%, var(--og-surface-raised-fill));
+    color: color-mix(in oklab, var(--og-color-warning) 55%, var(--og-color-text));
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .og-button--warning:hover {
+      border-color: var(--og-color-warning);
+      background: color-mix(in oklab, var(--og-color-warning) 18%, var(--og-surface-raised-fill));
+    }
+  }
+
+  /* Dense table / toolbar compact button (WCAG 2.2 AA >=24px desktop, >=44px touch) */
+  .og-button--xs {
+    --_h: 1.75rem;
+    --_px: 0.625rem;
+    --_fs: 0.75rem;
+    gap: 0.35rem;
+  }
+  @media (pointer: coarse) {
+    .og-button--xs {
+      min-height: 2.75rem;
+    }
+  }
+
+  /* Dialog size & danger emphasis modifiers */
+  .og-dialog--lg {
+    width: min(46rem, calc(100vw - 2rem));
+  }
+  .og-dialog--wide {
+    width: min(62rem, calc(100vw - 2rem));
+  }
+  .og-dialog--danger {
+    border-top: 3px solid var(--og-color-danger);
+  }
+  .og-dialog__body:last-child {
+    padding-bottom: var(--_pad);
+  }
+
+  /* Card layout polish for equal-height grids & overflow safety */
+  .og-card {
+    min-width: 0;
+  }
+  .og-card__body {
+    min-width: 0;
+    flex: 1;
+  }
+  .og-card__head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.25rem;
+  }
+  .og-card__footer--divided {
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--og-color-divider);
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  /* Password input with visibility toggle */
+  .og-password {
+    position: relative;
+    width: 100%;
+  }
+  .og-password__toggle {
+    position: absolute;
+    right: 0.5rem;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--og-radius-full);
+    background: transparent;
+    color: var(--og-color-text-muted);
+    cursor: pointer;
+    transition:
+      color var(--og-motion-duration) var(--og-easing),
+      background-color var(--og-motion-duration) var(--og-easing);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .og-password__toggle:hover {
+      color: var(--og-color-text);
+      background: color-mix(in oklab, var(--og-color-text) 8%, transparent);
+    }
+  }
+  .og-password__toggle:focus-visible {
+    outline: 2px solid var(--og-color-focus-ring);
+    outline-offset: 2px;
+  }
+  @media (pointer: coarse) {
+    .og-password__toggle {
+      width: 2.25rem;
+      height: 2.25rem;
+      right: 0.25rem;
+    }
+  }
 }
 
 /* ==========================================================================

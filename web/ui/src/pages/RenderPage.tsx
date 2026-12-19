@@ -1,14 +1,9 @@
 import { useEffect, useState } from "react";
 import { Cloud, ExternalLink, RefreshCw, Search } from "lucide-react";
-import { OgEmptyState } from "@og-ui/react";
+import { OgBadge, OgButton, OgCard, OgEmptyState, OgInput, OgSegmented } from "@og-ui/react";
 import { FilterSummary } from "@/components/FilterSummary";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { SegmentedPills } from "@/components/TechIcon";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardFooter } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { AccountPicker } from "@/components/AccountPicker";
 import { api } from "@/lib/api";
 import { useStreamer } from "@/lib/streamer";
@@ -55,16 +50,16 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
     return (
       <div>
         <PageHeader title="Render" micro="CLOUD SERVICES" actions={<AccountPicker kind="render" onChange={onRefresh} />} />
-        <Card>
+        <OgCard>
           <h3 className="text-base font-semibold flex items-center gap-2 m-0 mb-2">
-            <Cloud className="w-4 h-4" />
+            <Cloud className="w-4 h-4" aria-hidden="true" />
             Connect Render
           </h3>
           <p className="text-sm text-muted mb-4">{err}</p>
           <a href="#/settings" className="og-button og-button--primary og-button--sm">
             Open Settings
           </a>
-        </Card>
+        </OgCard>
       </div>
     );
   }
@@ -90,29 +85,31 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
         actions={
           <>
           <AccountPicker kind="render" onChange={onRefresh} />
-          <Button onClick={onRefresh}>
-            <RefreshCw className="w-3.5 h-3.5" />
+          <OgButton onClick={onRefresh}>
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             Refresh
-          </Button>
+          </OgButton>
           </>
         }
       />
 
       <div className="space-y-2.5 mb-3">
         <div className="relative flex-1 min-w-[240px] max-w-[380px]">
-          <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
-          <Input
+          <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
+          <OgInput
             data-page-search="true"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Filter Render services… (Press F)"
+            aria-label="Filter Render services"
             className="!pl-10"
           />
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <SegmentedPills
+          <OgSegmented
+            size="sm"
             value={status}
-            onChange={setStatus}
+            onValueChange={setStatus}
             label="Service status"
             options={[
               { value: "live", label: "Live", count: liveCount },
@@ -120,9 +117,11 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
               { value: "all", label: "All", count: services.length },
             ]}
           />
-          <SegmentedPills
+          <OgSegmented
+            size="sm"
+            label="Filter by service type"
             value={type}
-            onChange={setType}
+            onValueChange={setType}
             options={types.map((t) => ({
               value: t,
               label: t === "all" ? "All" : RENDER_TYPE[t] || t,
@@ -158,9 +157,9 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
           }
           actions={
             services.length > 0 && status === "live" && !q && type === "all" ? (
-              <Button onClick={() => setStatus("all")}>Show all</Button>
+              <OgButton onClick={() => setStatus("all")}>Show all</OgButton>
             ) : hasActiveFilters ? (
-              <Button
+              <OgButton
                 onClick={() => {
                   setQ("");
                   setType("all");
@@ -168,64 +167,71 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
                 }}
               >
                 Clear filters
-              </Button>
+              </OgButton>
             ) : undefined
           }
         />
       ) : (
         <div className={balancedGridClass(filtered.length)}>
           {filtered.map((s, idx) => (
-            <Card key={s.id} className={cn("flex flex-col gap-3 hover:border-border-hi", balancedCardSpan(idx, filtered.length))}>
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <a href={`#/render/${s.id}`} className="font-bold text-[15.5px] text-foreground hover:text-arc truncate block">
-                    {s.name}
-                  </a>
-                  <div className="font-mono text-xs text-muted truncate">{s.repo ? st.repo(s.repo) : "No git repo"}</div>
-                </div>
-                <div className="flex gap-1.5 shrink-0">
-                  {s.suspended && <Badge variant="gold">Suspended</Badge>}
-                  <Badge>{RENDER_TYPE[s.type] || s.type}</Badge>
-                </div>
-              </div>
-              <div className="og-surface og-surface--inset grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
-                <div className="min-w-0">
-                  <span className="text-[11px] text-muted block">URL</span>
-                  {s.url ? (
-                    <a href={s.url} target="_blank" rel="noopener" className="text-arc hover:underline truncate block">
-                      {st.domain(s.url.replace(/^https?:\/\//, ""))}
-                    </a>
-                  ) : (
-                    <span className="text-muted">—</span>
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <span className="text-[11px] text-muted block">Runtime · region</span>
-                  <span className="text-muted-fg block truncate">{[s.runtime, s.region].filter(Boolean).join(" · ") || "—"}</span>
-                </div>
-              </div>
-              <CardFooter className="mt-auto">
-                <span className="text-xs text-muted">{s.updatedAt ? `updated ${ago(Date.parse(s.updatedAt))}` : ""}</span>
-                <div className="flex gap-1.5">
-                  {s.dashboardUrl && (
+            <OgCard
+              key={s.id}
+              className={cn("hover:border-border-hi", balancedCardSpan(idx, filtered.length))}
+              footer={
+                <div className="og-card__footer--divided flex items-center gap-2">
+                  <span className="text-xs text-muted">{s.updatedAt ? `updated ${ago(Date.parse(s.updatedAt))}` : ""}</span>
+                  <div className="flex gap-1.5">
+                    {s.dashboardUrl && (
+                      <a
+                        href={s.dashboardUrl}
+                        target="_blank"
+                        rel="noopener"
+                        className="og-button og-button--sm inline-flex items-center gap-1"
+                      >
+                        Render <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      </a>
+                    )}
                     <a
-                      href={s.dashboardUrl}
-                      target="_blank"
-                      rel="noopener"
-                      className="og-button og-button--sm inline-flex items-center gap-1"
+                      href={`#/render/${s.id}`}
+                      className="og-button og-button--primary og-button--sm inline-flex items-center"
                     >
-                      Render <ExternalLink className="w-3 h-3" />
+                      Deploys →
                     </a>
-                  )}
-                  <a
-                    href={`#/render/${s.id}`}
-                    className="og-button og-button--primary og-button--sm inline-flex items-center"
-                  >
-                    Deploys →
-                  </a>
+                  </div>
                 </div>
-              </CardFooter>
-            </Card>
+              }
+            >
+              <div className="flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <a href={`#/render/${s.id}`} className="font-bold text-[15.5px] text-foreground hover:text-arc truncate block">
+                      {s.name}
+                    </a>
+                    <div className="font-mono text-xs text-muted truncate">{s.repo ? st.repo(s.repo) : "No git repo"}</div>
+                  </div>
+                  <div className="flex gap-1.5 shrink-0">
+                    {s.suspended && <OgBadge variant="warning">Suspended</OgBadge>}
+                    <OgBadge>{RENDER_TYPE[s.type] || s.type}</OgBadge>
+                  </div>
+                </div>
+                <div className="og-surface og-surface--inset grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
+                  <div className="min-w-0">
+                    <span className="text-[11px] text-muted block">URL</span>
+                    {s.url ? (
+                      <a href={s.url} target="_blank" rel="noopener" className="text-arc hover:underline truncate block">
+                        {st.domain(s.url.replace(/^https?:\/\//, ""))}
+                      </a>
+                    ) : (
+                      <span className="text-muted">—</span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[11px] text-muted block">Runtime · region</span>
+                    <span className="text-muted-fg block truncate">{[s.runtime, s.region].filter(Boolean).join(" · ") || "—"}</span>
+                  </div>
+                </div>
+              </div>
+            </OgCard>
           ))}
         </div>
       )}

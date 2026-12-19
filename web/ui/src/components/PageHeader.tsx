@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Badge } from "@/components/ui/badge";
+import { OgBadge, OgBreadcrumb, type OgBreadcrumbItem } from "@og-ui/react";
 
 export function PageHeader({
   title,
@@ -12,14 +12,12 @@ export function PageHeader({
   micro?: string;
   sub?: React.ReactNode;
   actions?: React.ReactNode;
-  breadcrumbs?: React.ReactNode;
+  breadcrumbs?: OgBreadcrumbItem[];
 }) {
   return (
     <div className="mb-6">
-      {breadcrumbs && (
-        <nav aria-label="Breadcrumb" className="og-breadcrumb mb-2">
-          <div className="og-breadcrumb__list">{breadcrumbs}</div>
-        </nav>
+      {breadcrumbs && breadcrumbs.length > 0 && (
+        <OgBreadcrumb items={breadcrumbs} className="mb-2" />
       )}
       <div className="flex items-end justify-between gap-4 flex-wrap">
         <div>
@@ -30,9 +28,9 @@ export function PageHeader({
               <span>{title}</span>
             </h1>
             {micro && (
-              <Badge variant="outline" className="font-mono text-[10.5px] uppercase tracking-[0.12em]">
+              <OgBadge className="bg-transparent font-mono text-[10.5px] uppercase tracking-[0.12em]">
                 {micro}
-              </Badge>
+              </OgBadge>
             )}
           </div>
           {sub && <div className="mt-1.5 text-muted flex items-center gap-2 flex-wrap">{sub}</div>}

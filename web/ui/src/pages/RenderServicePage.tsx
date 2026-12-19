@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, Globe, Pause, Play, RefreshCw, Rocket, Trash2 } from "lucide-react";
-import { OgAlert, OgEmptyState } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton, OgEmptyState, OgTable } from "@og-ui/react";
 import { StatusDot } from "@/components/EntityChips";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { DangerDeleteModal } from "@/components/modals/DangerDeleteModal";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { useStreamer } from "@/lib/streamer";
@@ -93,7 +90,7 @@ export function RenderServicePage({
         title: `Suspend ${svc.name}?`,
         description: "It stops serving until you resume it. Nothing is deleted.",
         confirmLabel: "Suspend service",
-        variant: "gold",
+        variant: "warning",
       });
       if (!confirmed) return;
     }
@@ -135,7 +132,7 @@ export function RenderServicePage({
       title: "Roll back service?",
       description: "Roll back this Render service to the selected deploy.",
       confirmLabel: "Roll back",
-      variant: "gold",
+      variant: "warning",
     });
     if (!confirmed) return;
     try {
@@ -158,17 +155,10 @@ export function RenderServicePage({
       <PageHeader
         title={svc.name}
         micro={(RENDER_TYPE[svc.type] || svc.type).toUpperCase()}
-        breadcrumbs={
-          <>
-            <span className="og-breadcrumb__item">
-              <a href="#/render" className="og-breadcrumb__link">Render</a>
-            </span>
-            <span className="og-breadcrumb__sep" aria-hidden="true">/</span>
-            <span className="og-breadcrumb__item">
-              <span className="og-breadcrumb__link" aria-current="page">{svc.name}</span>
-            </span>
-          </>
-        }
+        breadcrumbs={[
+          { label: "Render", href: "#/render" },
+          { label: svc.name },
+        ]}
         sub={
           <>
             <span
@@ -194,17 +184,17 @@ export function RenderServicePage({
               </a>
             )}
             {svc.repo && (
-              <Badge>
+              <OgBadge>
                 <span className="font-mono">{stream.repo(svc.repo)}</span>
                 {svc.branch && <span className="text-muted">@{svc.branch}</span>}
-              </Badge>
+              </OgBadge>
             )}
           </>
         }
         actions={
           <>
-            <Button
-              variant={suspended ? "primary" : "default"}
+            <OgButton
+              variant={suspended ? "primary" : undefined}
               onClick={toggleSuspend}
               disabled={!!pending && !toggling}
               loading={toggling}
@@ -221,24 +211,24 @@ export function RenderServicePage({
                   pending === "suspend" ? "Suspending…" : "Resuming…"
                 ) : suspended ? (
                   <>
-                    <Play className="w-3.5 h-3.5" />
+                    <Play className="w-3.5 h-3.5" aria-hidden="true" />
                     Resume
                   </>
                 ) : (
                   <>
-                    <Pause className="w-3.5 h-3.5" />
+                    <Pause className="w-3.5 h-3.5" aria-hidden="true" />
                     Suspend
                   </>
                 )}
               </span>
-            </Button>
-            <Button variant={suspended ? "default" : "primary"} onClick={deploy} disabled={!!pending && pending !== "deploy"} loading={pending === "deploy"}>
-              {pending !== "deploy" && <Rocket className="w-3.5 h-3.5" />}
+            </OgButton>
+            <OgButton variant={suspended ? undefined : "primary"} onClick={deploy} disabled={!!pending && pending !== "deploy"} loading={pending === "deploy"}>
+              {pending !== "deploy" && <Rocket className="w-3.5 h-3.5" aria-hidden="true" />}
               Deploy
-            </Button>
-            <Button variant="ghost" size="icon" onClick={onRefresh} title="Refresh" aria-label="Refresh">
-              <RefreshCw className="w-3.5 h-3.5" />
-            </Button>
+            </OgButton>
+            <OgButton variant="ghost" icon onClick={onRefresh} title="Refresh" aria-label="Refresh">
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            </OgButton>
           </>
         }
       />
@@ -250,48 +240,48 @@ export function RenderServicePage({
       )}
 
       <div className={cn("transition-opacity duration-200 ease-snappy", suspended && "opacity-[0.55]")}>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Status</TableHead>
-              <TableHead>Commit</TableHead>
-              <TableHead>Trigger</TableHead>
-              <TableHead>When</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <OgTable>
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Commit</th>
+              <th>Trigger</th>
+              <th>When</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
             {deploys.length ? (
               deploys.map((d, i) => {
                 const st = rState(d.status);
                 return (
-                  <TableRow key={d.id}>
-                    <TableCell><StatusDot state={d.status} pulse={st === "running"} /></TableCell>
-                    <TableCell>
+                  <tr key={d.id}>
+                    <td className="align-middle"><StatusDot state={d.status} pulse={st === "running"} /></td>
+                    <td className="align-middle">
                       <span className="font-mono text-xs mr-1.5">{shortHash(d.commit)}</span>
                       <span>{d.message}</span>
-                    </TableCell>
-                    <TableCell><Badge>{d.trigger || "—"}</Badge></TableCell>
-                    <TableCell className="whitespace-nowrap">{d.createdAt ? ago(Date.parse(d.createdAt)) : "—"}</TableCell>
-                    <TableCell>
+                    </td>
+                    <td className="align-middle"><OgBadge>{d.trigger || "—"}</OgBadge></td>
+                    <td className="whitespace-nowrap align-middle">{d.createdAt ? ago(Date.parse(d.createdAt)) : "—"}</td>
+                    <td className="align-middle">
                       <div className="flex justify-end">
                         {i > 0 && (st === "success" || d.status === "deactivated") ? (
-                          <Button size="sm" variant="gold" onClick={() => rollback(d.id)}>Roll back here</Button>
+                          <OgButton size="sm" className="og-button--warning" onClick={() => rollback(d.id)}>Roll back here</OgButton>
                         ) : null}
                       </div>
-                    </TableCell>
-                  </TableRow>
+                    </td>
+                  </tr>
                 );
               })
             ) : (
-              <TableRow>
-                <TableCell colSpan={5}>
+              <tr>
+                <td colSpan={5} className="align-middle">
                   <OgEmptyState compact title="No deploys" description="Triggered deploys for this service will appear here." />
-                </TableCell>
-              </TableRow>
+                </td>
+              </tr>
             )}
-          </TableBody>
-        </Table>
+          </tbody>
+        </OgTable>
       </div>
 
       <section className="mt-10 flex items-center justify-between gap-4 flex-wrap rounded-2xl border border-bad/25 bg-bad/[0.03] px-5 py-4">
@@ -301,10 +291,10 @@ export function RenderServicePage({
             Permanently removes it from Render with its deploys, env variables and any attached disk. The GitHub repo stays.
           </p>
         </div>
-        <Button variant="danger" onClick={() => setDeleteOpen(true)}>
-          <Trash2 className="w-3.5 h-3.5" />
+        <OgButton variant="danger" onClick={() => setDeleteOpen(true)}>
+          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
           Delete service…
-        </Button>
+        </OgButton>
       </section>
       <DangerDeleteModal
         open={deleteOpen}

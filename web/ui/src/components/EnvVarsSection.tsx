@@ -1,11 +1,7 @@
 import { useState } from "react";
 import { Eye, EyeOff, KeyRound, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { OgEmptyState } from "@og-ui/react";
+import { OgAlert, OgButton, OgCard, OgDialog, OgEmptyState, OgInput, OgTextarea } from "@og-ui/react";
 import { SectionTitle } from "@/components/PageHeader";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Input, Textarea } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { parseEnv } from "@/lib/utils";
@@ -123,10 +119,10 @@ export function EnvVarsSection({
       <SectionTitle
         icon={<KeyRound className="w-3.5 h-3.5 text-gold" />}
         right={
-          <Button size="sm" variant="primary" onClick={() => { setErr(""); setAdding(true); }}>
-            <Plus className="w-3.5 h-3.5" />
+          <OgButton size="sm" variant="primary" onClick={() => { setErr(""); setAdding(true); }}>
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             Add variable
-          </Button>
+          </OgButton>
         }
       >
         Environment Variables
@@ -139,14 +135,15 @@ export function EnvVarsSection({
           description="Stored encrypted and passed to every build and container of this project."
         />
       ) : (
-        <Card className="!p-0 overflow-hidden">
+        <OgCard className="!p-0 overflow-hidden">
           {keys.length > 6 && (
             <div className="relative border-b border-[var(--og-color-divider)] p-2">
-              <Search className="w-3.5 h-3.5 absolute left-5 top-1/2 -translate-y-1/2 text-muted" />
-              <Input
+              <Search className="w-3.5 h-3.5 absolute left-5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
+              <OgInput
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search variables…"
+                aria-label="Search variables"
                 className="!pl-8 !h-8 text-xs"
               />
             </div>
@@ -166,15 +163,16 @@ export function EnvVarsSection({
                       saveEdit();
                     }}
                   >
-                    <Input
+                    <OgInput
                       autoFocus
+                      aria-label={`Value for ${k}`}
                       className="!h-8 flex-1 min-w-0 font-mono text-xs"
                       value={edit.value}
                       onChange={(e) => setEdit({ key: k, value: e.target.value })}
                       onKeyDown={(e) => e.key === "Escape" && setEdit(null)}
                     />
-                    <Button size="sm" variant="primary" type="submit">Save</Button>
-                    <Button size="sm" type="button" onClick={() => setEdit(null)}>Cancel</Button>
+                    <OgButton size="sm" variant="primary" type="submit">Save</OgButton>
+                    <OgButton size="sm" type="button" onClick={() => setEdit(null)}>Cancel</OgButton>
                   </form>
                 ) : (
                   <>
@@ -182,15 +180,36 @@ export function EnvVarsSection({
                       {shown.has(k) && values ? values[k] : "••••••••••••"}
                     </span>
                     <div className="flex items-center gap-1">
-                      <Button size="icon" variant="ghost" title={shown.has(k) ? "Hide" : "Reveal"} onClick={() => toggle(k)}>
-                        {shown.has(k) ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      </Button>
-                      <Button size="icon" variant="ghost" title="Edit" onClick={() => startEdit(k)}>
-                        <Pencil className="w-3.5 h-3.5" />
-                      </Button>
-                      <Button size="icon" variant="ghost" title="Delete" onClick={() => remove(k)}>
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
+                      <OgButton
+                        icon
+                        size="sm"
+                        variant="ghost"
+                        title={shown.has(k) ? "Hide" : "Reveal"}
+                        aria-label={shown.has(k) ? `Hide value for ${k}` : `Reveal value for ${k}`}
+                        onClick={() => toggle(k)}
+                      >
+                        {shown.has(k) ? <EyeOff className="w-3.5 h-3.5" aria-hidden="true" /> : <Eye className="w-3.5 h-3.5" aria-hidden="true" />}
+                      </OgButton>
+                      <OgButton
+                        icon
+                        size="sm"
+                        variant="ghost"
+                        title="Edit"
+                        aria-label={`Edit ${k}`}
+                        onClick={() => startEdit(k)}
+                      >
+                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                      </OgButton>
+                      <OgButton
+                        icon
+                        size="sm"
+                        variant="ghost"
+                        title="Delete"
+                        aria-label={`Delete ${k}`}
+                        onClick={() => remove(k)}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </OgButton>
                     </div>
                   </>
                 )}
@@ -198,33 +217,38 @@ export function EnvVarsSection({
             ))}
             {rows.length === 0 && <li className="px-4 py-3 text-xs text-muted">No variables match “{q}”.</li>}
           </ul>
-        </Card>
+        </OgCard>
       )}
 
-      <Dialog open={adding} onOpenChange={setAdding}>
-        <DialogContent title="Add environment variables">
-          <form onSubmit={add} className="space-y-3">
-            <label className="block text-xs text-muted">
-              One KEY=value per line — paste a whole .env to add many at once
-              <Textarea
-                autoFocus
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                placeholder={"DATABASE_URL=postgres://app:pass@pg:5432/app\nNODE_ENV=production"}
-                className="mt-1.5 font-mono"
-              />
-            </label>
-            <p className="text-xs text-muted m-0">
-              Existing variables are kept. A key that already exists is overwritten.
-            </p>
-            {err && <p className="text-xs text-bad m-0">{err}</p>}
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" type="button" onClick={() => setAdding(false)}>Cancel</Button>
-              <Button variant="primary" type="submit" loading={busy}>{busy ? "Saving…" : "Save"}</Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <OgDialog
+        open={adding}
+        onOpenChange={(o) => !busy && setAdding(o)}
+        onCancel={(e) => {
+          if (busy) e.preventDefault();
+        }}
+        title="Add environment variables"
+      >
+        <form onSubmit={add} className="space-y-3">
+          <OgTextarea
+            label="One KEY=value per line — paste a whole .env to add many at once"
+            autoFocus
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={"DATABASE_URL=postgres://app:pass@pg:5432/app\nNODE_ENV=production"}
+            className="font-mono text-[12.5px]"
+            hint="Existing variables are kept. A key that already exists is overwritten."
+          />
+          {err && (
+            <OgAlert variant="danger" role="alert">
+              {err}
+            </OgAlert>
+          )}
+          <div className="flex justify-end gap-2 pt-1">
+            <OgButton variant="ghost" type="button" disabled={busy} onClick={() => setAdding(false)}>Cancel</OgButton>
+            <OgButton variant="primary" type="submit" loading={busy}>{busy ? "Saving…" : "Save"}</OgButton>
+          </div>
+        </form>
+      </OgDialog>
     </>
   );
 }

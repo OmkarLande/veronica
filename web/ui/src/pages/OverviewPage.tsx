@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgEmptyState, OgStat, OgStatus, OgTicker } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton, OgCard, OgEmptyState, OgKbd, OgSegmented, OgStat, OgStatus, OgSurface, OgTable, OgTicker } from "@og-ui/react";
 import { Activity, Database, Layers, LayoutGrid, Network, Plus, RefreshCw, Server, Shield, Zap } from "lucide-react";
 import { BuildFlowChart } from "@/components/charts/BuildFlowChart";
 import { FleetTopology } from "@/components/charts/FleetTopology";
@@ -8,12 +8,7 @@ import { ReactorCore } from "@/components/charts/ReactorCore";
 import { ProjectChip, ServerChip, StatusDot } from "@/components/EntityChips";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { BrandIcon, SegmentedPills } from "@/components/TechIcon";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle } from "@/components/ui/card";
-import { Kbd } from "@/components/ui/kbd";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { BrandIcon } from "@/components/TechIcon";
 import { api, fetchServerContainers, loadTopology, serverNameOf } from "@/lib/api";
 import { ago, cn, duration, shortHash } from "@/lib/utils";
 import type { Container, Deployment, MeInfo, OverviewResp, TopologyGraph } from "@/types";
@@ -127,11 +122,11 @@ export function OverviewPage({
         sub="Real-time deployments, server topology, and container health across your infrastructure."
         actions={
           <>
-            <Button variant="primary" shine onClick={onNewProject}>
-              <Plus className="w-4 h-4" />
+            <OgButton variant="primary" shine onClick={onNewProject}>
+              <Plus className="w-4 h-4" aria-hidden="true" />
               New project
-              <Kbd>N</Kbd>
-            </Button>
+              <OgKbd>N</OgKbd>
+            </OgButton>
             <a href="#/services" className="og-button">
               <LayoutGrid className="w-3.5 h-3.5" />
               One-click services
@@ -149,12 +144,12 @@ export function OverviewPage({
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-stretch">
         <div className="flex flex-col gap-4 min-w-0">
           <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>
-                  <Activity className="w-4 h-4 text-primary" />
+            <OgCard>
+              <div className="og-card__head-row">
+                <h3 className="og-card__title flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-primary" aria-hidden="true" />
                   Deployment Velocity
-                </CardTitle>
+                </h3>
                 <div className="flex items-center gap-3 text-[11.5px] text-muted">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-xs bg-arc inline-block" />
@@ -165,50 +160,50 @@ export function OverviewPage({
                     Succeeded
                   </span>
                 </div>
-              </CardHeader>
+              </div>
               <BuildFlowChart deployments={deps} />
-            </Card>
+            </OgCard>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>
-                  <LayoutGrid className="w-4 h-4 text-arc" />
+            <OgCard>
+              <div className="og-card__head-row">
+                <h3 className="og-card__title flex items-center gap-2">
+                  <LayoutGrid className="w-4 h-4 text-arc" aria-hidden="true" />
                   Build Matrix
-                </CardTitle>
+                </h3>
                 <div className="flex items-center gap-2 text-[11px] text-muted">
                   <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-xs bg-ok" />OK</span>
                   <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-xs bg-bad" />Fail</span>
                   <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-xs bg-arc" />Run</span>
                 </div>
-              </CardHeader>
+              </div>
               <OutputMatrix projects={graph.projects} deployments={deps} />
-            </Card>
+            </OgCard>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.25fr] gap-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>
-                  <Network className="w-4 h-4 text-arc" />
+            <OgCard>
+              <div className="og-card__head-row">
+                <h3 className="og-card__title flex items-center gap-2">
+                  <Network className="w-4 h-4 text-arc" aria-hidden="true" />
                   Fleet Topology
-                </CardTitle>
+                </h3>
                 <a href="#/servers" className="font-mono text-[11px] uppercase tracking-wider text-muted hover:text-foreground">
                   Servers →
                 </a>
-              </CardHeader>
+              </div>
               <FleetTopology graph={graph} serverContainers={ctrMap} />
-            </Card>
+            </OgCard>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>
-                  <Layers className="w-4 h-4 text-gold" />
+            <OgCard>
+              <div className="og-card__head-row">
+                <h3 className="og-card__title flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-gold" aria-hidden="true" />
                   Project Units
-                </CardTitle>
+                </h3>
                 <a href="#/projects" className="font-mono text-[11px] uppercase tracking-wider text-muted hover:text-foreground">
                   All {graph.projects.length} →
                 </a>
-              </CardHeader>
+              </div>
               {graph.projects.length ? (
                 <div className={cn("grid gap-2.5", projectUnitsGrid)}>
                   {graph.projects.slice(0, 6).map((p) => {
@@ -235,7 +230,7 @@ export function OverviewPage({
                             <span className="truncate">{serverNameOf(p.serverId, graph.servers)}</span>
                           </div>
                         </div>
-                        <div className="og-surface og-surface--inset !rounded-[var(--og-radius-sm)] py-1.5 px-2 text-center font-mono text-[13px] font-bold">
+                        <OgSurface variant="inset" className="!rounded-[var(--og-radius-sm)] py-1.5 px-2 text-center font-mono text-[13px] font-bold">
                           <span
                             className={cn(
                               isFail
@@ -249,7 +244,7 @@ export function OverviewPage({
                           >
                             {ld ? `#${ld.number} ${isFail ? "FAIL" : isOk ? "OK" : st.toUpperCase()}` : "READY"}
                           </span>
-                        </div>
+                        </OgSurface>
                       </a>
                     );
                   })}
@@ -257,7 +252,7 @@ export function OverviewPage({
               ) : (
                 <OgEmptyState compact title="No projects yet" description="Create a project to populate your fleet." />
               )}
-            </Card>
+            </OgCard>
           </div>
         </div>
 
@@ -266,10 +261,10 @@ export function OverviewPage({
             <OgStatus variant={ov.dockerOk ? "success" : "danger"} pulse={ov.dockerOk} pill>
               {ov.dockerOk ? "LIVE FLEET" : "OFFLINE"}
             </OgStatus>
-            <Badge variant={me.routing ? "arc" : "default"}>
-              <Shield className="w-3 h-3" />
+            <OgBadge variant={me.routing ? 6 : undefined}>
+              <Shield className="w-3 h-3" aria-hidden="true" />
               <span>{me.routing ? "Caddy Active" : "Routing Off"}</span>
-            </Badge>
+            </OgBadge>
           </div>
 
           <div className="py-1">
@@ -342,10 +337,11 @@ export function OverviewPage({
       <SectionTitle icon={<Zap className="w-3.5 h-3.5 text-primary" />}>Recent deployments</SectionTitle>
       {recentBase.length > 0 && (
         <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
-          <SegmentedPills
+          <OgSegmented
             label="Filter deployment status"
+            size="sm"
             value={depStatus}
-            onChange={setDepStatus}
+            onValueChange={setDepStatus}
             options={[
               { value: "all", label: "All", count: recentBase.length },
               { value: "success", label: "Success", count: recentBase.filter((d) => d.status === "success").length },
@@ -353,10 +349,11 @@ export function OverviewPage({
               { value: "running", label: "Running" },
             ]}
           />
-          <SegmentedPills
+          <OgSegmented
             label="Filter deployment trigger"
+            size="sm"
             value={depTrigger}
-            onChange={setDepTrigger}
+            onValueChange={setDepTrigger}
             options={[
               { value: "all", label: "All triggers" },
               { value: "manual", label: "manual" },
@@ -368,47 +365,47 @@ export function OverviewPage({
       )}
 
       {filteredRecent.length ? (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Build</TableHead>
-              <TableHead>Project</TableHead>
-              <TableHead>Server</TableHead>
-              <TableHead>Commit</TableHead>
-              <TableHead>Trigger</TableHead>
-              <TableHead>When</TableHead>
-              <TableHead className="og-table__num">Duration</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <OgTable>
+          <thead>
+            <tr>
+              <th>Build</th>
+              <th>Project</th>
+              <th>Server</th>
+              <th>Commit</th>
+              <th>Trigger</th>
+              <th>When</th>
+              <th className="og-table__num">Duration</th>
+            </tr>
+          </thead>
+          <tbody>
             {filteredRecent.map((d) => {
               const p = projectMap[d.projectId];
               return (
-                <TableRow
+                <tr
                   key={d.id}
                   onClick={(e) => {
                     if (!(e.target as HTMLElement).closest("a")) location.hash = `#/deployments/${d.id}`;
                   }}
-                  className="cursor-pointer"
+                  className="cursor-pointer transition-colors"
                 >
-                  <TableCell className="whitespace-nowrap">
+                  <td className="whitespace-nowrap align-middle">
                     {d.number ? <b className="font-mono mr-1.5">#{d.number}</b> : null}
                     <StatusDot state={d.status} pulse />
-                  </TableCell>
-                  <TableCell>{p ? <ProjectChip project={p} /> : d.projectId}</TableCell>
-                  <TableCell><ServerChip serverId={d.serverId || p?.serverId} servers={graph.servers} /></TableCell>
-                  <TableCell>
+                  </td>
+                  <td className="align-middle">{p ? <ProjectChip project={p} /> : d.projectId}</td>
+                  <td className="align-middle"><ServerChip serverId={d.serverId || p?.serverId} servers={graph.servers} /></td>
+                  <td className="align-middle">
                     <span className="font-mono text-xs mr-1.5">{shortHash(d.commit)}</span>
                     <span className="text-muted">{d.message}</span>
-                  </TableCell>
-                  <TableCell><Badge>{d.trigger}</Badge></TableCell>
-                  <TableCell className="whitespace-nowrap">{ago(d.createdAt)}</TableCell>
-                  <TableCell className="og-table__num font-mono text-xs whitespace-nowrap">{duration(d) || "—"}</TableCell>
-                </TableRow>
+                  </td>
+                  <td className="align-middle"><OgBadge>{d.trigger}</OgBadge></td>
+                  <td className="whitespace-nowrap align-middle">{ago(d.createdAt)}</td>
+                  <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{duration(d) || "—"}</td>
+                </tr>
               );
             })}
-          </TableBody>
-        </Table>
+          </tbody>
+        </OgTable>
       ) : (
         <OgEmptyState
           title={recentBase.length ? "No matching deployments" : "No deployments yet"}

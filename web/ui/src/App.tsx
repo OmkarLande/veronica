@@ -1,8 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType } from "react";
-import { OgSkeleton, useOgToast } from "@og-ui/react";
+import { OgCard, OgKbd, OgSkeleton, OgSurface, useOgToast } from "@og-ui/react";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Topbar, type NavKey } from "@/components/Topbar";
-import { Kbd } from "@/components/ui/kbd";
 import { api, loadTopology, setUnauthorizedHandler } from "@/lib/api";
 import { isEditableTarget } from "@/lib/shortcuts";
 import { useRouteMotion } from "@/lib/motion";
@@ -358,11 +357,13 @@ export function App() {
   if (checkingAuth && !showPrerenderWhileChecking()) {
     return (
       <div className="min-h-screen grid place-items-center p-6">
-        <div className="og-card w-full max-w-[360px] items-center text-center gap-3" aria-busy="true">
-          <img src="/logo.svg" alt="" className="w-12 h-12 mx-auto" />
-          <div className="text-xs font-mono uppercase tracking-[0.18em] text-muted">Initializing Veronica</div>
-          <OgSkeleton shape="text" className="w-40 mx-auto" />
-        </div>
+        <OgCard className="w-full max-w-[360px] text-center" aria-busy="true">
+          <div className="flex flex-col items-center gap-3">
+            <img src="/logo.svg" alt="" className="w-12 h-12 mx-auto" />
+            <div className="text-xs font-mono uppercase tracking-[0.18em] text-muted">Initializing Veronica</div>
+            <OgSkeleton shape="text" className="w-40 mx-auto" />
+          </div>
+        </OgCard>
       </div>
     );
   }
@@ -615,14 +616,17 @@ export function App() {
       />
 
       {chord && (
-        <div className="og-surface og-surface--overlay fixed left-5 bottom-5 z-50 flex items-center gap-2 !rounded-full px-3.5 py-2 text-xs">
-          <Kbd>{chord}</Kbd>
+        <OgSurface
+          variant="overlay"
+          className="fixed left-5 bottom-5 z-50 flex items-center gap-2 !rounded-full px-3.5 py-2 text-xs"
+        >
+          <OgKbd>{chord}</OgKbd>
           <span className="text-muted-fg">
             {chord === "G"
               ? "O Overview · P Projects · V Services · D DBs · C Containers · S Servers · A Audit"
               : "P New Project · D Add DB · S Add Server"}
           </span>
-        </div>
+        </OgSurface>
       )}
     </div>
     </Suspense>

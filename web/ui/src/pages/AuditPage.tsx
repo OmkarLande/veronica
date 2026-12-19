@@ -1,15 +1,10 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgEmptyState } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton, OgEmptyState, OgInput, OgSegmented, OgTable, type OgBadgeProps } from "@og-ui/react";
 import { Search } from "lucide-react";
 import { DatabaseChip, ProjectChip, ServerChip, ServiceChip } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { SegmentedPills } from "@/components/TechIcon";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, loadTopology } from "@/lib/api";
 import { useStreamer } from "@/lib/streamer";
 import { ago } from "@/lib/utils";
@@ -60,8 +55,8 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
   const isAlertAction = (a = "") =>
     a.includes("fail") || a.includes("delete") || a.includes("revoke") || a.includes("cancel");
 
-  const actionVariant = (a = "") =>
-    isAlertAction(a) ? "bad" : a.includes("deploy") || a.includes("create") || a.includes("authorize") ? "ok" : "arc";
+  const actionVariant = (a = ""): OgBadgeProps["variant"] =>
+    isAlertAction(a) ? "danger" : a.includes("deploy") || a.includes("create") || a.includes("authorize") ? "success" : 6;
 
   const renderTarget = (e: AuditEntry) => {
     const action = e.action || "";
@@ -114,20 +109,22 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[240px] max-w-[380px]">
             <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
-            <Input
+            <OgInput
               data-page-search="true"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Filter user, action, target, or IP… (Press F)"
+              aria-label="Filter audit log"
               className="!pl-10"
             />
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <SegmentedPills
+            <OgSegmented
               label="Filter by actor"
+              size="sm"
               value={actorFilter}
-              onChange={setActorFilter}
+              onValueChange={setActorFilter}
               options={[
                 { value: "all", label: "All actors" },
                 { value: "human", label: "Human" },
@@ -135,10 +132,11 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
                 { value: "system", label: "System" },
               ]}
             />
-            <SegmentedPills
+            <OgSegmented
               label="Filter by outcome"
+              size="sm"
               value={outcomeFilter}
-              onChange={setOutcomeFilter}
+              onValueChange={setOutcomeFilter}
               options={[
                 { value: "all", label: "All events" },
                 { value: "alerts", label: "Failed / Destructive", count: entries.filter((e) => isAlertAction(e.action)).length },
@@ -147,10 +145,11 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
           </div>
         </div>
 
-        <SegmentedPills
+        <OgSegmented
           label="Filter by category"
+          size="sm"
           value={cat}
-          onChange={setCat}
+          onValueChange={setCat}
           options={[
             { value: "all", label: "All", count: entries.length },
             { value: "project", label: "Projects", count: entries.filter((e) => (e.action || "").startsWith("project")).length },
@@ -192,7 +191,7 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
           description="Try clearing your search or category filters."
           actions={
             hasActiveFilters ? (
-              <Button
+              <OgButton
                 size="sm"
                 onClick={() => {
                   setQ("");
@@ -202,23 +201,23 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
                 }}
               >
                 Clear filters
-              </Button>
+              </OgButton>
             ) : undefined
           }
         />
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>When</TableHead>
-              <TableHead>User</TableHead>
-              <TableHead>IP</TableHead>
-              <TableHead>Action</TableHead>
-              <TableHead>Target</TableHead>
-              <TableHead>Detail</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <OgTable>
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>User</th>
+              <th>IP</th>
+              <th>Action</th>
+              <th>Target</th>
+              <th>Detail</th>
+            </tr>
+          </thead>
+          <tbody>
             {filtered.map((e, i) => {
               const user = e.user || "";
               const ip = e.ip || "";
@@ -226,24 +225,24 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
               const detail = e.detail || "";
               const maskDetail = st.enabled && (detail.includes("@") || /\b\d{1,3}(\.\d{1,3}){3}\b/.test(detail));
               return (
-                <TableRow key={`${e.time}-${i}`}>
-                  <TableCell className="whitespace-nowrap" title={e.time}>{ago(e.time)}</TableCell>
-                  <TableCell className="whitespace-nowrap">
+                <tr key={`${e.time}-${i}`}>
+                  <td className="whitespace-nowrap align-middle" title={e.time}>{ago(e.time)}</td>
+                  <td className="whitespace-nowrap align-middle">
                     {user.startsWith("mcp:") ? (
-                      <Badge variant="gold">{st.user(user)}</Badge>
+                      <OgBadge variant="warning">{st.user(user)}</OgBadge>
                     ) : (
                       <strong>{st.user(user) || "—"}</strong>
                     )}
-                  </TableCell>
-                  <TableCell className="font-mono text-xs text-muted whitespace-nowrap">{ip ? st.ip(ip) : "—"}</TableCell>
-                  <TableCell><Badge variant={actionVariant(action)}>{action || "—"}</Badge></TableCell>
-                  <TableCell>{renderTarget(e)}</TableCell>
-                  <TableCell className="text-muted text-xs">{maskDetail ? "redacted" : detail || "—"}</TableCell>
-                </TableRow>
+                  </td>
+                  <td className="font-mono text-xs text-muted whitespace-nowrap align-middle">{ip ? st.ip(ip) : "—"}</td>
+                  <td className="align-middle"><OgBadge variant={actionVariant(action)}>{action || "—"}</OgBadge></td>
+                  <td className="align-middle">{renderTarget(e)}</td>
+                  <td className="text-muted text-xs align-middle">{maskDetail ? "redacted" : detail || "—"}</td>
+                </tr>
               );
             })}
-          </TableBody>
-        </Table>
+          </tbody>
+        </OgTable>
       )}
     </div>
   );

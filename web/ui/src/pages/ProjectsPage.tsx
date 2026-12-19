@@ -1,15 +1,11 @@
 import { useEffect, useState } from "react";
-import { OgEmptyState, OgSkeleton } from "@og-ui/react";
+import { OgButton, OgCard, OgEmptyState, OgInput, OgKbd, OgSegmented, OgSelect, OgSkeleton, OgSurface } from "@og-ui/react";
 import { ExternalLink, Plus, RefreshCw, Search, Zap } from "lucide-react";
 import { ContainerChip, DatabaseChip, ServerChip, StatusDot } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { BrandIcon, SegmentedPills } from "@/components/TechIcon";
-import { Button } from "@/components/ui/button";
-import { Card, CardFooter } from "@/components/ui/card";
-import { Input, Select } from "@/components/ui/input";
-import { Kbd } from "@/components/ui/kbd";
+import { BrandIcon } from "@/components/TechIcon";
 import { api, fetchServerContainers, loadTopology } from "@/lib/api";
 import { normServer, projectContainers, projectDatabases } from "@/lib/graph";
 import { useStreamer } from "@/lib/streamer";
@@ -117,27 +113,28 @@ export function ProjectsPage({
         micro="CI/CD FLEET"
         sub="Git repositories built, tested, and linked directly to server containers and databases."
         actions={
-          <Button variant="primary" shine onClick={onNewProject}>
-            <Plus className="w-4 h-4" />
+          <OgButton variant="primary" shine onClick={onNewProject}>
+            <Plus className="w-4 h-4" aria-hidden="true" />
             New project
-            <Kbd className="ml-1">N</Kbd>
-          </Button>
+            <OgKbd className="ml-1">N</OgKbd>
+          </OgButton>
         }
       />
 
       <div className="space-y-2.5 mb-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[240px] max-w-[380px]">
-            <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
-            <Input
+            <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
+            <OgInput
               data-page-search="true"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Filter name, repo, branch, domain, or path… (Press F)"
+              aria-label="Filter projects"
               className="!pl-10"
             />
           </div>
-          <Select
+          <OgSelect
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as "name" | "latest" | "builds")}
             className="w-auto text-xs"
@@ -146,14 +143,15 @@ export function ProjectsPage({
             <option value="name">Sort: Name A–Z</option>
             <option value="latest">Sort: Latest build</option>
             <option value="builds">Sort: Most builds</option>
-          </Select>
+          </OgSelect>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <SegmentedPills
+          <OgSegmented
             label="Filter by server"
+            size="sm"
             value={srvFilter}
-            onChange={setSrvFilter}
+            onValueChange={setSrvFilter}
             options={[
               { value: "all", label: "All servers", count: graph.projects.length },
               ...graph.servers.map((sv) => {
@@ -166,20 +164,22 @@ export function ProjectsPage({
               }),
             ]}
           />
-          <SegmentedPills
+          <OgSegmented
             label="Filter by mode"
+            size="sm"
             value={modeFilter}
-            onChange={setModeFilter}
+            onValueChange={setModeFilter}
             options={[
               { value: "all", label: "All modes" },
               { value: "image", label: "Dockerfile" },
               { value: "compose", label: "Compose" },
             ]}
           />
-          <SegmentedPills
+          <OgSegmented
             label="Filter by build status"
+            size="sm"
             value={buildFilter}
-            onChange={setBuildFilter}
+            onValueChange={setBuildFilter}
             options={[
               { value: "all", label: "Any build" },
               { value: "success", label: "Healthy" },
@@ -187,10 +187,11 @@ export function ProjectsPage({
               { value: "never", label: "Not built" },
             ]}
           />
-          <SegmentedPills
+          <OgSegmented
             label="Filter by trigger"
+            size="sm"
             value={autoFilter}
-            onChange={setAutoFilter}
+            onValueChange={setAutoFilter}
             options={[
               { value: "all", label: "Any trigger" },
               { value: "auto", label: "Auto-deploy" },
@@ -216,9 +217,9 @@ export function ProjectsPage({
           description="Create a project or clear your active filters."
           actions={
             hasActiveFilters ? (
-              <Button size="sm" onClick={resetFilters}>Clear filters</Button>
+              <OgButton size="sm" onClick={resetFilters}>Clear filters</OgButton>
             ) : (
-              <Button size="sm" variant="primary" onClick={onNewProject}>New project</Button>
+              <OgButton size="sm" variant="primary" onClick={onNewProject}>New project</OgButton>
             )
           }
         />
@@ -234,120 +235,126 @@ export function ProjectsPage({
             const shownDomain = st.domain(p.domain);
 
             return (
-              <Card key={p.id} className={cn("flex flex-col gap-3", balancedCardSpan(idx, filtered.length))}>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className={cn(
-                        "w-9 h-9 rounded-xl border flex items-center justify-center shrink-0",
-                        ld?.status === "failed"
-                          ? "border-[color-mix(in_oklab,var(--og-color-danger)_40%,transparent)] bg-[color-mix(in_oklab,var(--og-color-danger)_12%,transparent)] text-bad"
-                          : "border-[var(--og-surface-inset-border)] bg-[var(--og-surface-inset-fill)] text-arc"
-                      )}
-                    >
-                      <BrandIcon name={compose ? "compose" : "projects"} className="w-5 h-5" />
+              <OgCard
+                key={p.id}
+                className={balancedCardSpan(idx, filtered.length)}
+                footer={
+                  <div className="og-card__footer--divided flex items-center gap-2 flex-wrap">
+                    <span className="text-xs text-muted">
+                      {ld ? `Build #${ld.number} · ${ago(ld.createdAt)}` : "Never deployed"}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <a href={`#/projects/${p.id}`} className="og-button og-button--sm">
+                        Open
+                      </a>
+                      <OgButton size="sm" onClick={() => onBuildOptions(p)} title="Build a specific branch or commit">
+                        Options
+                      </OgButton>
+                      <OgButton size="sm" variant="primary" onClick={() => onBuildProject(p)}>
+                        <Zap className="w-3 h-3" aria-hidden="true" />
+                        Build
+                      </OgButton>
+                    </div>
+                  </div>
+                }
+              >
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={cn(
+                          "w-9 h-9 rounded-xl border flex items-center justify-center shrink-0",
+                          ld?.status === "failed"
+                            ? "border-[color-mix(in_oklab,var(--og-color-danger)_40%,transparent)] bg-[color-mix(in_oklab,var(--og-color-danger)_12%,transparent)] text-bad"
+                            : "border-[var(--og-surface-inset-border)] bg-[var(--og-surface-inset-fill)] text-arc"
+                        )}
+                      >
+                        <BrandIcon name={compose ? "compose" : "projects"} className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <a href={`#/projects/${p.id}`} className="font-bold text-[15.5px] text-foreground hover:text-primary truncate">
+                            {p.name}
+                          </a>
+                          {ld && <StatusDot state={ld.status} pulse />}
+                        </div>
+                        <div className="font-mono text-xs text-muted truncate">
+                          {compose ? st.path(p.remoteDir) : st.repo(p.repoUrl)}
+                        </div>
+                      </div>
+                    </div>
+                    <ServerChip serverId={p.serverId} servers={graph.servers} />
+                  </div>
+
+                  <OgSurface variant="inset" className="grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
+                    <div className="min-w-0">
+                      <span className="text-[11px] text-muted block">Mode &amp; Branch</span>
+                      <span className="font-medium text-muted-fg truncate block">
+                        {compose ? "Compose" : "Image"} · {p.branch || "main"}
+                      </span>
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <a href={`#/projects/${p.id}`} className="font-bold text-[15.5px] text-foreground hover:text-primary truncate">
-                          {p.name}
-                        </a>
-                        {ld && <StatusDot state={ld.status} pulse />}
-                      </div>
-                      <div className="font-mono text-xs text-muted truncate">
-                        {compose ? st.path(p.remoteDir) : st.repo(p.repoUrl)}
-                      </div>
+                      <span className="text-[11px] text-muted block">Domain / Auto</span>
+                      <span className="font-medium text-muted-fg truncate block">
+                        {p.domain ? (
+                          <a href={`https://${p.domain}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-arc hover:underline">
+                            {shownDomain}
+                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                          </a>
+                        ) : p.autoDeploy ? (
+                          "Auto-deploy on"
+                        ) : (
+                          "Manual deploy"
+                        )}
+                      </span>
+                    </div>
+                  </OgSurface>
+
+                  <div className="space-y-1.5">
+                    <span className="text-[10.5px] uppercase tracking-wider text-muted block">
+                      Connected Containers &amp; Data
+                    </span>
+                    <div className="flex flex-wrap gap-1.5 items-center">
+                      {ctrMap === null ? (
+                        p.current ? (
+                          <ContainerChip name={p.current} serverId={sid} />
+                        ) : (
+                          <OgSkeleton className="w-28 h-6 rounded-full" />
+                        )
+                      ) : serverCtrs === null ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCtrMap(null);
+                            setCtrEpoch((e) => e + 1);
+                          }}
+                          className="inline-flex items-center gap-1 text-xs text-gold hover:underline cursor-pointer"
+                          title="Remote container poll timed out or failed; click to retry"
+                        >
+                          <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                          <span>Remote poll failed · Retry</span>
+                        </button>
+                      ) : matchedCtrs && matchedCtrs.length ? (
+                        matchedCtrs.map(({ container: c, link }) => {
+                          const cname = c.name || c.id?.slice(0, 12) || "unnamed";
+                          return (
+                            <ContainerChip
+                              key={c.id || cname}
+                              name={cname}
+                              serverId={sid}
+                              state={c.state}
+                              label={link.composeService ? `${link.composeService} (${cname})` : cname}
+                            />
+                          );
+                        })
+                      ) : (
+                        <span className="text-xs text-muted">No containers matched</span>
+                      )}
+                      {linkedDbs.map((d) => <DatabaseChip key={d.id} db={d} />)}
                     </div>
                   </div>
-                  <ServerChip serverId={p.serverId} servers={graph.servers} />
                 </div>
-
-                <div className="og-surface og-surface--inset grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
-                  <div className="min-w-0">
-                    <span className="text-[11px] text-muted block">Mode &amp; Branch</span>
-                    <span className="font-medium text-muted-fg truncate block">
-                      {compose ? "Compose" : "Image"} · {p.branch || "main"}
-                    </span>
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[11px] text-muted block">Domain / Auto</span>
-                    <span className="font-medium text-muted-fg truncate block">
-                      {p.domain ? (
-                        <a href={`https://${p.domain}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-arc hover:underline">
-                          {shownDomain}
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      ) : p.autoDeploy ? (
-                        "Auto-deploy on"
-                      ) : (
-                        "Manual deploy"
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="text-[10.5px] uppercase tracking-wider text-muted block">
-                    Connected Containers &amp; Data
-                  </span>
-                  <div className="flex flex-wrap gap-1.5 items-center">
-                    {ctrMap === null ? (
-                      p.current ? (
-                        <ContainerChip name={p.current} serverId={sid} />
-                      ) : (
-                        <OgSkeleton className="w-28 h-6 rounded-full" />
-                      )
-                    ) : serverCtrs === null ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCtrMap(null);
-                          setCtrEpoch((e) => e + 1);
-                        }}
-                        className="inline-flex items-center gap-1 text-xs text-gold hover:underline cursor-pointer"
-                        title="Remote container poll timed out or failed; click to retry"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        <span>Remote poll failed · Retry</span>
-                      </button>
-                    ) : matchedCtrs && matchedCtrs.length ? (
-                      matchedCtrs.map(({ container: c, link }) => {
-                        const cname = c.name || c.id?.slice(0, 12) || "unnamed";
-                        return (
-                          <ContainerChip
-                            key={c.id || cname}
-                            name={cname}
-                            serverId={sid}
-                            state={c.state}
-                            label={link.composeService ? `${link.composeService} (${cname})` : cname}
-                          />
-                        );
-                      })
-                    ) : (
-                      <span className="text-xs text-muted">No containers matched</span>
-                    )}
-                    {linkedDbs.map((d) => <DatabaseChip key={d.id} db={d} />)}
-                  </div>
-                </div>
-
-                <CardFooter className="mt-auto">
-                  <span className="text-xs text-muted">
-                    {ld ? `Build #${ld.number} · ${ago(ld.createdAt)}` : "Never deployed"}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <a href={`#/projects/${p.id}`} className="og-button og-button--sm">
-                      Open
-                    </a>
-                    <Button size="sm" onClick={() => onBuildOptions(p)} title="Build a specific branch or commit">
-                      Options
-                    </Button>
-                    <Button size="sm" variant="primary" onClick={() => onBuildProject(p)}>
-                      <Zap className="w-3 h-3" />
-                      Build
-                    </Button>
-                  </div>
-                </CardFooter>
-              </Card>
+              </OgCard>
             );
           })}
         </div>

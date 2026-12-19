@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { OgAlert, OgButton, OgDialog, OgInput } from "@og-ui/react";
 import { api } from "@/lib/api";
 import type { Deployment, Project } from "@/types";
 
@@ -48,35 +46,34 @@ export function BuildModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={`Build · ${project.name}`}>
-        <form onSubmit={submit} className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block text-xs text-muted">
-              Branch
-              <Input value={branch} onChange={(e) => setBranch(e.target.value)} className="mt-1.5" />
-            </label>
-            <label className="block text-xs text-muted">
-              Exact commit (optional)
-              <Input
-                value={commit}
-                onChange={(e) => setCommit(e.target.value)}
-                placeholder="a1b2c3d"
-                pattern="[0-9a-f]{7,40}"
-                className="mt-1.5"
-              />
-            </label>
-          </div>
-          <p className="text-xs text-muted">Uses the project's saved env. Leave the commit empty to build the branch head.</p>
-          {err && <p className="text-xs text-bad">{err}</p>}
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button variant="primary" type="submit" loading={busy}>
-              {busy ? "Starting…" : "▸ Build"}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <OgDialog
+      open={open}
+      onOpenChange={(o) => !busy && onOpenChange(o)}
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
+      title={`Build · ${project.name}`}
+    >
+      <form onSubmit={submit} className="space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <OgInput label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)} />
+          <OgInput
+            label="Exact commit (optional)"
+            value={commit}
+            onChange={(e) => setCommit(e.target.value)}
+            placeholder="a1b2c3d"
+            pattern="[0-9a-f]{7,40}"
+          />
+        </div>
+        <p className="text-xs text-muted m-0">Uses the project's saved env. Leave the commit empty to build the branch head.</p>
+        {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
+        <div className="flex justify-end gap-2 pt-1">
+          <OgButton variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</OgButton>
+          <OgButton variant="primary" type="submit" loading={busy}>
+            {busy ? "Starting…" : "▸ Build"}
+          </OgButton>
+        </div>
+      </form>
+    </OgDialog>
   );
 }

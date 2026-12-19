@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Select } from "@/components/ui/input";
+import { OgSelect } from "@og-ui/react";
 import { api, getAccount, setAccount } from "@/lib/api";
 import { useStreamer } from "@/lib/streamer";
 import type { Account, AccountKind } from "@/types";
@@ -28,7 +28,7 @@ export function AccountPicker({ kind, onChange }: { kind: AccountKind; onChange:
   if (!accounts || accounts.length < 2) return null;
   const current = accounts.some((a) => a.id === stored) ? stored : accounts[0].id;
   return (
-    <Select
+    <OgSelect
       value={current}
       aria-label="Account"
       onChange={(e) => {
@@ -42,6 +42,6 @@ export function AccountPicker({ kind, onChange }: { kind: AccountKind; onChange:
           {st.account(a.name)}
         </option>
       ))}
-    </Select>
+    </OgSelect>
   );
 }

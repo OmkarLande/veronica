@@ -1,8 +1,5 @@
 import * as React from "react";
-import { OgCheckbox } from "@og-ui/react";
-import { Button, type ButtonProps } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { OgButton, OgCheckbox, OgDialog, OgInput, type OgButtonProps } from "@og-ui/react";
 
 export interface ConfirmOptions {
   title: string;
@@ -10,7 +7,7 @@ export interface ConfirmOptions {
   details?: React.ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
-  variant?: ButtonProps["variant"];
+  variant?: OgButtonProps["variant"] | "warning";
   /** If set, the user must type this exact string to enable the confirm button. */
   confirmText?: string;
   /** Optional checkbox (e.g. "Also delete data volumes"). */
@@ -66,68 +63,67 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   return (
     <ConfirmContext.Provider value={confirm}>
       {children}
-      <Dialog
-        open={Boolean(req)}
-        onOpenChange={(open) => {
-          if (!open) close(false);
-        }}
-      >
-        {opts && (
-          <DialogContent
-            title={opts.title}
-            className={opts.variant === "danger" ? "border-t-bad" : undefined}
-          >
-            <div className="space-y-4 text-sm">
-              {opts.description && <div className="text-muted-fg m-0">{opts.description}</div>}
-              {opts.details}
+      {opts && (
+        <OgDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) close(false);
+          }}
+          title={opts.title}
+          className={opts.variant === "danger" ? "og-dialog--danger" : undefined}
+          footer={
+            <>
+              <OgButton variant="ghost" onClick={() => close(false)}>
+                {opts.cancelLabel ?? "Cancel"}
+              </OgButton>
+              <OgButton
+                variant={opts.variant === "warning" ? undefined : opts.variant ?? "primary"}
+                className={opts.variant === "warning" ? "og-button--warning" : undefined}
+                disabled={!matches}
+                onClick={() => close(true)}
+              >
+                {opts.confirmLabel ?? "Confirm"}
+              </OgButton>
+            </>
+          }
+        >
+          <div className="space-y-4 text-sm">
+            {opts.description && <div className="text-muted-fg m-0">{opts.description}</div>}
+            {opts.details}
 
-              {opts.confirmText && (
-                <label className="block text-xs text-muted space-y-1.5">
+            {opts.confirmText && (
+              <OgInput
+                label={
                   <span>
                     Type <code className="font-mono text-foreground select-all">{opts.confirmText}</code> to confirm
                   </span>
-                  <Input
-                    autoFocus
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={typed}
-                    onChange={(e) => setTyped(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && matches) {
-                        e.preventDefault();
-                        close(true);
-                      }
-                    }}
-                    className="font-mono"
-                    aria-invalid={typed !== "" && !matches}
-                  />
-                </label>
-              )}
+                }
+                autoFocus
+                autoComplete="off"
+                spellCheck={false}
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && matches) {
+                    e.preventDefault();
+                    close(true);
+                  }
+                }}
+                className="font-mono"
+                invalid={typed !== "" && !matches}
+              />
+            )}
 
-              {opts.checkbox && (
-                <OgCheckbox
-                  checked={checked}
-                  onChange={(e) => setChecked(e.target.checked)}
-                  label={opts.checkbox.label}
-                />
-              )}
-
-              <div className="flex justify-end gap-2 pt-1">
-                <Button variant="ghost" onClick={() => close(false)}>
-                  {opts.cancelLabel ?? "Cancel"}
-                </Button>
-                <Button
-                  variant={opts.variant ?? "primary"}
-                  disabled={!matches}
-                  onClick={() => close(true)}
-                >
-                  {opts.confirmLabel ?? "Confirm"}
-                </Button>
-              </div>
-            </div>
-          </DialogContent>
-        )}
-      </Dialog>
+            {opts.checkbox && (
+              <OgCheckbox
+                checked={checked}
+                onChange={(e) => setChecked(e.target.checked)}
+                label={opts.checkbox.label}
+              />
+            )}
+          </div>
+        </OgDialog>
+      )}
     </ConfirmContext.Provider>
   );
 }

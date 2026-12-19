@@ -1,20 +1,15 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgEmptyState } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton, OgCard, OgEmptyState, OgInput, OgKbd, OgSegmented, OgSelect } from "@og-ui/react";
 import { HardDrive, Plus, Search, Sparkles, Terminal } from "lucide-react";
 import { ContainerChip, ServerChip, ServiceChip } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { BrandIcon, SegmentedPills } from "@/components/TechIcon";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardFooter } from "@/components/ui/card";
-import { Input, Select } from "@/components/ui/input";
-import { Kbd } from "@/components/ui/kbd";
+import { BrandIcon } from "@/components/TechIcon";
 import { api, loadTopology } from "@/lib/api";
 import { normServer } from "@/lib/graph";
 import { useStreamer } from "@/lib/streamer";
-import { ago, balancedCardSpan, balancedGridClass, cn } from "@/lib/utils";
+import { ago, balancedCardSpan, balancedGridClass } from "@/lib/utils";
 import type { DBConn, DBListResp, Service, TopologyGraph } from "@/types";
 
 export function DatabasesPage({
@@ -118,11 +113,11 @@ export function DatabasesPage({
         micro="SQL WORKBENCH & BACKUPS"
         sub="Browse schemas, run queries safely, and schedule encrypted S3 or local backups."
         actions={
-          <Button variant="primary" shine onClick={onNewDb}>
-            <Plus className="w-4 h-4" />
+          <OgButton variant="primary" shine onClick={onNewDb}>
+            <Plus className="w-4 h-4" aria-hidden="true" />
             Add connection
-            <Kbd className="ml-1">N</Kbd>
-          </Button>
+            <OgKbd className="ml-1">N</OgKbd>
+          </OgButton>
         }
       />
 
@@ -134,35 +129,36 @@ export function DatabasesPage({
       )}
 
       {candidates.length > 0 && (
-        <Card className="mb-4">
+        <OgCard className="mb-4">
           <h3 className="text-sm font-semibold flex items-center gap-2 m-0 mb-1">
-            <Sparkles className="w-4 h-4 text-gold" />
+            <Sparkles className="w-4 h-4 text-gold" aria-hidden="true" />
             Found databases installed by Veronica
           </h3>
           <p className="text-xs text-muted m-0 mb-3">Add them in one click — credentials are read directly from the service.</p>
           <div className="flex flex-wrap gap-2">
             {candidates.map((c) => (
-              <Button key={c.id} size="sm" variant="gold" onClick={() => addFromService(c)}>
+              <OgButton key={c.id} size="sm" className="og-button--warning" onClick={() => addFromService(c)}>
                 + {c.name} ({c.template})
-              </Button>
+              </OgButton>
             ))}
           </div>
-        </Card>
+        </OgCard>
       )}
 
       <div className="space-y-2.5 mb-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[240px] max-w-[380px]">
-            <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
-            <Input
+            <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
+            <OgInput
               data-page-search="true"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Filter name, host, database, or network… (Press F)"
+              aria-label="Filter databases"
               className="!pl-10"
             />
           </div>
-          <Select
+          <OgSelect
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as "name" | "host" | "backup")}
             className="w-auto text-xs"
@@ -171,24 +167,26 @@ export function DatabasesPage({
             <option value="name">Sort: Name A–Z</option>
             <option value="host">Sort: Host container</option>
             <option value="backup">Sort: Last backup</option>
-          </Select>
+          </OgSelect>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <SegmentedPills
+          <OgSegmented
             label="Filter by engine"
+            size="sm"
             value={kindFilter}
-            onChange={setKindFilter}
+            onValueChange={setKindFilter}
             options={[
               { value: "all", label: "All engines", count: graph.databases.length },
               { value: "postgres", label: "Postgres", count: graph.databases.filter((d) => d.kind === "postgres").length },
               { value: "mysql", label: "MySQL", count: graph.databases.filter((d) => d.kind === "mysql").length },
             ]}
           />
-          <SegmentedPills
+          <OgSegmented
             label="Filter by server"
+            size="sm"
             value={srvFilter}
-            onChange={setSrvFilter}
+            onValueChange={setSrvFilter}
             options={[
               { value: "all", label: "All servers" },
               ...graph.servers.map((sv) => ({
@@ -197,20 +195,22 @@ export function DatabasesPage({
               })),
             ]}
           />
-          <SegmentedPills
+          <OgSegmented
             label="Filter by access"
+            size="sm"
             value={accessFilter}
-            onChange={setAccessFilter}
+            onValueChange={setAccessFilter}
             options={[
               { value: "all", label: "Any access" },
               { value: "ro", label: "Read-only" },
               { value: "rw", label: "Read/Write" },
             ]}
           />
-          <SegmentedPills
+          <OgSegmented
             label="Filter by backups"
+            size="sm"
             value={backupFilter}
-            onChange={setBackupFilter}
+            onValueChange={setBackupFilter}
             options={[
               { value: "all", label: "All backups" },
               { value: "scheduled", label: "Scheduled" },
@@ -240,7 +240,7 @@ export function DatabasesPage({
         <OgEmptyState
           title="No matching database connections"
           description="Add a hosted database, connect a running DB container, or clear active filters."
-          actions={<Button size="sm" variant="primary" onClick={onNewDb}>Add connection</Button>}
+          actions={<OgButton size="sm" variant="primary" onClick={onNewDb}>Add connection</OgButton>}
         />
       ) : (
         <div className={balancedGridClass(filtered.length)}>
@@ -250,59 +250,65 @@ export function DatabasesPage({
               (s) => normServer(s.serverId) === sid && s.container === d.host
             );
             return (
-              <Card key={d.id} className={cn("flex flex-col gap-3", balancedCardSpan(idx, filtered.length))}>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-xl border border-[color-mix(in_oklab,var(--og-color-success)_35%,transparent)] bg-[color-mix(in_oklab,var(--og-color-success)_12%,transparent)] text-ok flex items-center justify-center shrink-0">
-                      <BrandIcon name={d.kind} className="w-5 h-5" />
+              <OgCard
+                key={d.id}
+                className={balancedCardSpan(idx, filtered.length)}
+                footer={
+                  <div className="og-card__footer--divided flex items-center gap-2">
+                    <OgButton size="sm" className="og-button--warning" onClick={() => triggerBackup(d)}>
+                      <HardDrive className="w-3 h-3" aria-hidden="true" />
+                      Backup
+                    </OgButton>
+                    <a href={`#/databases/${d.id}`} className="og-button og-button--primary og-button--sm">
+                      <Terminal className="w-3 h-3" aria-hidden="true" />
+                      Open SQL
+                    </a>
+                  </div>
+                }
+              >
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl border border-[color-mix(in_oklab,var(--og-color-success)_35%,transparent)] bg-[color-mix(in_oklab,var(--og-color-success)_12%,transparent)] text-ok flex items-center justify-center shrink-0">
+                        <BrandIcon name={d.kind} className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <a href={`#/databases/${d.id}`} className="font-bold text-[15.5px] text-foreground hover:text-primary truncate">
+                            {d.name}
+                          </a>
+                          {d.readOnly ? <OgBadge variant="warning">read-only</OgBadge> : <OgBadge variant="success">rw</OgBadge>}
+                        </div>
+                        <div className="font-mono text-xs text-muted truncate">
+                          {st.host(d.host)}:{d.port || (d.kind === "postgres" ? 5432 : 3306)}/{d.database}
+                        </div>
+                      </div>
+                    </div>
+                    <ServerChip serverId={d.serverId} servers={graph.servers} />
+                  </div>
+
+                  <div className="og-surface og-surface--inset grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
+                    <div className="min-w-0">
+                      <span className="text-[11px] text-muted block">Backups</span>
+                      <span className="font-medium text-muted-fg truncate block">
+                        {d.backupSchedule === "off"
+                          ? "Off"
+                          : `${d.backupSchedule} @ ${String(d.backupHour).padStart(2, "0")}:00 · keep ${d.backupKeep || 7}`}
+                      </span>
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <a href={`#/databases/${d.id}`} className="font-bold text-[15.5px] text-foreground hover:text-primary truncate">
-                          {d.name}
-                        </a>
-                        {d.readOnly ? <Badge variant="gold">read-only</Badge> : <Badge variant="ok">rw</Badge>}
-                      </div>
-                      <div className="font-mono text-xs text-muted truncate">
-                        {st.host(d.host)}:{d.port || (d.kind === "postgres" ? 5432 : 3306)}/{d.database}
-                      </div>
+                      <span className="text-[11px] text-muted block">Last Backup</span>
+                      <span className="font-medium text-muted-fg truncate block">{ago(d.lastBackupAt)}</span>
                     </div>
                   </div>
-                  <ServerChip serverId={d.serverId} servers={graph.servers} />
-                </div>
 
-                <div className="og-surface og-surface--inset grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
-                  <div className="min-w-0">
-                    <span className="text-[11px] text-muted block">Backups</span>
-                    <span className="font-medium text-muted-fg truncate block">
-                      {d.backupSchedule === "off"
-                        ? "Off"
-                        : `${d.backupSchedule} @ ${String(d.backupHour).padStart(2, "0")}:00 · keep ${d.backupKeep || 7}`}
-                    </span>
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[11px] text-muted block">Last Backup</span>
-                    <span className="font-medium text-muted-fg truncate block">{ago(d.lastBackupAt)}</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {matchingSvc && <ServiceChip service={matchingSvc} />}
+                    <ContainerChip name={st.host(d.host)} serverId={sid} />
+                    {d.network && <OgBadge>{d.network}</OgBadge>}
                   </div>
                 </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {matchingSvc && <ServiceChip service={matchingSvc} />}
-                  <ContainerChip name={st.host(d.host)} serverId={sid} />
-                  {d.network && <Badge>{d.network}</Badge>}
-                </div>
-
-                <CardFooter className="mt-auto">
-                  <Button size="sm" variant="gold" onClick={() => triggerBackup(d)}>
-                    <HardDrive className="w-3 h-3" />
-                    Backup
-                  </Button>
-                  <a href={`#/databases/${d.id}`} className="og-button og-button--primary og-button--sm">
-                    <Terminal className="w-3 h-3" />
-                    Open SQL
-                  </a>
-                </CardFooter>
-              </Card>
+              </OgCard>
             );
           })}
         </div>

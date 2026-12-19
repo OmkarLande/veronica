@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
-import { OgAlert, OgButton, useOgTheme } from "@og-ui/react";
+import { OgAlert, OgButton, OgInput, useOgTheme } from "@og-ui/react";
 import { Moon, Sun } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { OgPasswordInput } from "@/components/OgPasswordInput";
 import { api } from "@/lib/api";
 import { storage } from "@/lib/utils";
 
@@ -99,32 +98,27 @@ export function LoginPage({ onSuccess, onBackHome }: { onSuccess: () => void; on
         </p>
 
         <div className="space-y-3.5 text-left">
-          <label className="og-field">
-            <span className="og-label">Username</span>
-            <Input
-              name="username"
-              autoComplete="username"
-              required
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-            />
-          </label>
-          <label className="og-field">
-            <span className="og-label">Password</span>
-            <Input
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
+          <OgInput
+            label="Username"
+            name="username"
+            autoComplete="username"
+            required
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+          />
+          <OgPasswordInput
+            label="Password"
+            name="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
         </div>
 
-        <Button type="submit" variant="primary" shine block loading={busy} className="mt-5">
+        <OgButton type="submit" variant="primary" shine block loading={busy} className="mt-5">
           {busy ? "Authenticating…" : "Authenticate"}
-        </Button>
+        </OgButton>
 
         {err && (
           <OgAlert variant="danger" role="alert" className="mt-4 text-left">

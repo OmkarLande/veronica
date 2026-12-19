@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Copy } from "lucide-react";
-import { OgAlert } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton, OgCard } from "@og-ui/react";
 import { ServerChip, StatusDot } from "@/components/EntityChips";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { PipelineBar } from "@/components/StageView";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { api } from "@/lib/api";
 import { useStreamer } from "@/lib/streamer";
 import { ago, cn, duration, shortHash } from "@/lib/utils";
@@ -136,26 +133,16 @@ export function DeploymentDetailPage({
           </span>
         }
         micro="PIPELINE RUN"
-        breadcrumbs={
-          <>
-            <span className="og-breadcrumb__item">
-              <a href="#/projects" className="og-breadcrumb__link">Projects</a>
-            </span>
-            <span className="og-breadcrumb__sep" aria-hidden="true">/</span>
-            <span className="og-breadcrumb__item">
-              <a href={`#/projects/${dep.projectId}`} className="og-breadcrumb__link">{projectName}</a>
-            </span>
-            <span className="og-breadcrumb__sep" aria-hidden="true">/</span>
-            <span className="og-breadcrumb__item">
-              <span className="og-breadcrumb__link font-mono" aria-current="page">#{dep.number || "?"}</span>
-            </span>
-          </>
-        }
+        breadcrumbs={[
+          { label: "Projects", href: "#/projects" },
+          { label: projectName, href: `#/projects/${dep.projectId}` },
+          { label: <span className="font-mono">#{dep.number || "?"}</span> },
+        ]}
         sub={
           <>
             <ServerChip serverId={dep.serverId} servers={servers} />
-            <Badge>{dep.mode || "image"}</Badge>
-            <Badge>{dep.pipeline || (done ? "default" : "…")} pipeline</Badge>
+            <OgBadge>{dep.mode || "image"}</OgBadge>
+            <OgBadge>{dep.pipeline || (done ? "default" : "…")} pipeline</OgBadge>
             <span>
               {dep.trigger}
               {dep.by ? ` by ${st.user(dep.by)}` : ""} · started {ago(dep.createdAt)}
@@ -165,7 +152,7 @@ export function DeploymentDetailPage({
         actions={
           <>
             {!done && (
-              <Button
+              <OgButton
                 variant="danger"
                 onClick={async () => {
                   await api("POST", `/api/deployments/${dep.id}/cancel`);
@@ -173,22 +160,22 @@ export function DeploymentDetailPage({
                 }}
               >
                 Cancel
-              </Button>
+              </OgButton>
             )}
-            <Button
+            <OgButton
               onClick={async () => {
                 await navigator.clipboard.writeText(logText);
                 onToast("Logs copied");
               }}
             >
-              <Copy className="w-3.5 h-3.5" />
+              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
               Copy logs
-            </Button>
+            </OgButton>
           </>
         }
       />
 
-      <Card>
+      <OgCard>
         <dl className="grid grid-cols-[130px_1fr] gap-y-2 gap-x-3 text-[13px] m-0">
           <dt className="text-muted">Status</dt>
           <dd className="m-0 flex items-center gap-2 flex-wrap">
@@ -218,7 +205,7 @@ export function DeploymentDetailPage({
           <dt className="text-muted">Duration</dt>
           <dd className="m-0 font-mono text-xs">{duration(dep) || "…"}</dd>
         </dl>
-      </Card>
+      </OgCard>
 
       <PipelineBar deployment={dep} activeStage={activeStage} onSelect={selectStage} />
 

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { OgButton, useOgTheme } from "@og-ui/react";
+import { OgButton, OgDialog, OgKbd, useOgTheme } from "@og-ui/react";
 import {
   Box,
   Cloud,
@@ -21,8 +21,6 @@ import {
   Settings,
   Sun,
 } from "lucide-react";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Kbd } from "@/components/ui/kbd";
 import { pulseElement } from "@/lib/motion";
 import { useStreamer } from "@/lib/streamer";
 import { cn, storage } from "@/lib/utils";
@@ -136,8 +134,8 @@ export function Topbar({
           >
             <Search className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline-flex items-center gap-1">
-              <Kbd className="!font-sans">⌘</Kbd>
-              <Kbd>K</Kbd>
+              <OgKbd className="!font-sans">⌘</OgKbd>
+              <OgKbd>K</OgKbd>
             </span>
           </OgButton>
 
@@ -252,74 +250,72 @@ export function Topbar({
         </div>
       </header>
 
-      <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
-        <DialogContent title="Navigation" drawer="left">
-          <nav className="flex flex-col gap-1" aria-label="Mobile navigation">
-            {PRIMARY_NAV.map((item) => (
-              <a
-                key={item.key}
-                href={item.href}
-                aria-current={activeNav === item.key ? "page" : undefined}
-                onClick={() => setDrawerOpen(false)}
-                className="og-navbar__link inline-flex items-center gap-2.5"
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </a>
-            ))}
-            <hr className="my-2 border-[var(--og-color-divider)]" />
+      <OgDialog open={drawerOpen} onOpenChange={setDrawerOpen} title="Navigation" drawer="left">
+        <nav className="flex flex-col gap-1" aria-label="Mobile navigation">
+          {PRIMARY_NAV.map((item) => (
             <a
-              href="#/home"
-              aria-current={activeNav === "home" ? "page" : undefined}
+              key={item.key}
+              href={item.href}
+              aria-current={activeNav === item.key ? "page" : undefined}
               onClick={() => setDrawerOpen(false)}
               className="og-navbar__link inline-flex items-center gap-2.5"
             >
-              <Home className="w-3.5 h-3.5" />
-              <span>Home</span>
+              {item.icon}
+              <span>{item.label}</span>
             </a>
-            <a
-              href="#/audit"
-              aria-current={activeNav === "audit" ? "page" : undefined}
-              onClick={() => setDrawerOpen(false)}
-              className="og-navbar__link inline-flex items-center gap-2.5"
-            >
-              <History className="w-3.5 h-3.5" />
-              <span>Audit log</span>
-            </a>
-            <a
-              href="#/settings"
-              aria-current={activeNav === "settings" ? "page" : undefined}
-              onClick={() => setDrawerOpen(false)}
-              className="og-navbar__link inline-flex items-center gap-2.5"
-            >
-              <Settings className="w-3.5 h-3.5" />
-              <span>Settings</span>
-            </a>
-            <button
-              type="button"
-              onClick={() => {
-                setDrawerOpen(false);
-                onOpenShortcuts();
-              }}
-              className="og-navbar__link inline-flex items-center gap-2.5 text-left cursor-pointer"
-            >
-              <Keyboard className="w-3.5 h-3.5" />
-              <span>Keyboard shortcuts</span>
-            </button>
-            <OgButton
-              variant="danger"
-              onClick={() => {
-                setDrawerOpen(false);
-                onLogout();
-              }}
-              className="mt-3"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Log out ({st.user(user)})
-            </OgButton>
-          </nav>
-        </DialogContent>
-      </Dialog>
+          ))}
+          <hr className="my-2 border-[var(--og-color-divider)]" />
+          <a
+            href="#/home"
+            aria-current={activeNav === "home" ? "page" : undefined}
+            onClick={() => setDrawerOpen(false)}
+            className="og-navbar__link inline-flex items-center gap-2.5"
+          >
+            <Home className="w-3.5 h-3.5" />
+            <span>Home</span>
+          </a>
+          <a
+            href="#/audit"
+            aria-current={activeNav === "audit" ? "page" : undefined}
+            onClick={() => setDrawerOpen(false)}
+            className="og-navbar__link inline-flex items-center gap-2.5"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>Audit log</span>
+          </a>
+          <a
+            href="#/settings"
+            aria-current={activeNav === "settings" ? "page" : undefined}
+            onClick={() => setDrawerOpen(false)}
+            className="og-navbar__link inline-flex items-center gap-2.5"
+          >
+            <Settings className="w-3.5 h-3.5" />
+            <span>Settings</span>
+          </a>
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerOpen(false);
+              onOpenShortcuts();
+            }}
+            className="og-navbar__link inline-flex items-center gap-2.5 text-left cursor-pointer"
+          >
+            <Keyboard className="w-3.5 h-3.5" />
+            <span>Keyboard shortcuts</span>
+          </button>
+          <OgButton
+            variant="danger"
+            onClick={() => {
+              setDrawerOpen(false);
+              onLogout();
+            }}
+            className="mt-3"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Log out ({st.user(user)})
+          </OgButton>
+        </nav>
+      </OgDialog>
     </>
   );
 }

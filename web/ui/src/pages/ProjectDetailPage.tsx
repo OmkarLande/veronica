@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { OgAlert, OgEmptyState } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton, OgCard, OgEmptyState, OgInput, OgSelect, OgTable } from "@og-ui/react";
 import {
   Box,
   Database,
@@ -24,11 +24,6 @@ import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { StageMatrix } from "@/components/StageView";
 import { BrandIcon } from "@/components/TechIcon";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input, Select } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, loadTopology, serverNameOf } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { matchContainer, normServer, projectContainers, projectDatabases } from "@/lib/graph";
@@ -174,7 +169,7 @@ export function ProjectDetailPage({
         </>
       ),
       confirmLabel: "Roll back",
-      variant: "gold",
+      variant: "warning",
     });
     if (!confirmed) return;
     const d = await api<Deployment>(
@@ -224,17 +219,10 @@ export function ProjectDetailPage({
       <PageHeader
         title={p.name}
         micro={compose ? "COMPOSE" : "IMAGE"}
-        breadcrumbs={
-          <>
-            <span className="og-breadcrumb__item">
-              <a href="#/projects" className="og-breadcrumb__link">Projects</a>
-            </span>
-            <span className="og-breadcrumb__sep" aria-hidden="true">/</span>
-            <span className="og-breadcrumb__item">
-              <span className="og-breadcrumb__link" aria-current="page">{p.name}</span>
-            </span>
-          </>
-        }
+        breadcrumbs={[
+          { label: "Projects", href: "#/projects" },
+          { label: p.name },
+        ]}
         sub={
           <>
             <ServerChip serverId={p.serverId} servers={graph.servers} />
@@ -267,35 +255,38 @@ export function ProjectDetailPage({
         }
         actions={
           <>
-            <Button variant="primary" shine onClick={() => onBuildProject(p)}>
-              <Zap className="w-3.5 h-3.5" />
+            <OgButton variant="primary" shine onClick={() => onBuildProject(p)}>
+              <Zap className="w-3.5 h-3.5" aria-hidden="true" />
               Build
-            </Button>
-            <Button onClick={() => onBuildOptions(p)} title="Build a specific branch or commit">
+            </OgButton>
+            <OgButton onClick={() => onBuildOptions(p)} title="Build a specific branch or commit">
               Options
-            </Button>
-            <Button variant="gold" onClick={() => onOpenWebhook(p.id)}>
-              <Webhook className="w-3.5 h-3.5" />
+            </OgButton>
+            <OgButton className="og-button--warning" onClick={() => onOpenWebhook(p.id)}>
+              <Webhook className="w-3.5 h-3.5" aria-hidden="true" />
               Webhook
-            </Button>
-            <Button onClick={() => onEditProject(p)}>
-              <Settings className="w-3.5 h-3.5" />
+            </OgButton>
+            <OgButton onClick={() => onEditProject(p)}>
+              <Settings className="w-3.5 h-3.5" aria-hidden="true" />
               Settings
-            </Button>
-            <Button variant="danger" onClick={handleDelete}>
-              <Trash2 className="w-3.5 h-3.5" />
+            </OgButton>
+            <OgButton variant="danger" onClick={handleDelete}>
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
               Delete
-            </Button>
+            </OgButton>
           </>
         }
       />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {compose ? (
-          <Card>
-            <CardHeader>
-              <CardTitle><Server className="w-4 h-4 text-arc" />On {serverNameOf(p.serverId, graph.servers)}</CardTitle>
-            </CardHeader>
+          <OgCard>
+            <div className="og-card__head-row">
+              <h3 className="og-card__title flex items-center gap-2">
+                <Server className="w-4 h-4 text-arc" aria-hidden="true" />
+                On {serverNameOf(p.serverId, graph.servers)}
+              </h3>
+            </div>
             <dl className="grid grid-cols-[120px_1fr] gap-y-2 gap-x-3 text-[13px] m-0">
               <dt className="text-muted">Directory</dt>
               <dd className="m-0 font-mono text-xs break-all">{st.path(p.remoteDir)}</dd>
@@ -306,12 +297,15 @@ export function ProjectDetailPage({
               <dt className="text-muted">Last commit</dt>
               <dd className="m-0 font-mono text-xs">{commits.length ? commits[0].commit.slice(0, 7) : "—"}</dd>
             </dl>
-          </Card>
+          </OgCard>
         ) : (
-          <Card>
-            <CardHeader>
-              <CardTitle><Box className="w-4 h-4 text-arc" />Live Runtime</CardTitle>
-            </CardHeader>
+          <OgCard>
+            <div className="og-card__head-row">
+              <h3 className="og-card__title flex items-center gap-2">
+                <Box className="w-4 h-4 text-arc" aria-hidden="true" />
+                Live Runtime
+              </h3>
+            </div>
             <dl className="grid grid-cols-[110px_1fr] gap-y-2 gap-x-3 text-[13px] m-0">
               <dt className="text-muted">Container</dt>
               <dd className="m-0 font-mono text-xs break-all">{p.current || "—"}</dd>
@@ -320,13 +314,16 @@ export function ProjectDetailPage({
               <dt className="text-muted">Port</dt>
               <dd className="m-0">{p.port || "—"}</dd>
             </dl>
-          </Card>
+          </OgCard>
         )}
 
-        <Card>
-          <CardHeader>
-            <CardTitle><GitBranch className="w-4 h-4 text-gold" />Pipeline Config</CardTitle>
-          </CardHeader>
+        <OgCard>
+          <div className="og-card__head-row">
+            <h3 className="og-card__title flex items-center gap-2">
+              <GitBranch className="w-4 h-4 text-gold" aria-hidden="true" />
+              Pipeline Config
+            </h3>
+          </div>
           <dl className="grid grid-cols-[100px_1fr] gap-y-2 gap-x-3 text-[13px] m-0">
             <dt className="text-muted">Branch</dt>
             <dd className="m-0 font-mono text-xs">{p.branch}</dd>
@@ -335,59 +332,62 @@ export function ProjectDetailPage({
               {p.testCommand ? `${p.testImage} → ${p.testCommand}` : "skipped"}
             </dd>
             <dt className="text-muted">Auto-deploy</dt>
-            <dd className="m-0">{p.autoDeploy ? <Badge variant="ok">on push</Badge> : <Badge>manual only</Badge>}</dd>
+            <dd className="m-0">{p.autoDeploy ? <OgBadge variant="success">on push</OgBadge> : <OgBadge>manual only</OgBadge>}</dd>
             <dt className="text-muted">Health</dt>
             <dd className="m-0 flex flex-wrap gap-1.5">
               {health.length === 0 ? (
                 <span className="text-xs text-muted">{p.healthUrl ? "waiting for first check" : "no URL set"}</span>
               ) : (
                 health.map((c) => (
-                  <Badge key={c.key} variant={c.status === "ok" ? "ok" : c.status === "down" ? "bad" : "default"} title={c.detail}>
+                  <OgBadge key={c.key} variant={c.status === "ok" ? "success" : c.status === "down" ? "danger" : undefined} title={c.detail}>
                     {c.kind === "url" ? "URL" : "container"} · {c.status}
-                  </Badge>
+                  </OgBadge>
                 ))
               )}
             </dd>
             <dt className="text-muted">Env vars</dt>
             <dd className="m-0 text-xs">{p.envKeys?.length || "none"}</dd>
           </dl>
-        </Card>
+        </OgCard>
 
-        <Card>
-          <CardHeader>
-            <CardTitle><RotateCcw className="w-4 h-4 text-primary" />Rollback</CardTitle>
-          </CardHeader>
+        <OgCard>
+          <div className="og-card__head-row">
+            <h3 className="og-card__title flex items-center gap-2">
+              <RotateCcw className="w-4 h-4 text-primary" aria-hidden="true" />
+              Rollback
+            </h3>
+          </div>
           <p className="text-xs text-muted mb-3">
             {compose ? "Reset checkout to an earlier deployed commit and rebuild." : "Redeploy a previous build without rebuilding."}
           </p>
           {compose ? (
             commits.length > 1 ? (
               <div className="space-y-3">
-                <Select value={rollbackVal} onChange={(e) => setRollbackVal(e.target.value)}>
+                <OgSelect aria-label="Rollback commit" value={rollbackVal} onChange={(e) => setRollbackVal(e.target.value)}>
                   {commits.slice(1).map((c) => (
                     <option key={c.commit} value={c.commit}>
                       {c.commit.slice(0, 7)} · {c.message}
                     </option>
                   ))}
-                </Select>
-                <Button size="sm" onClick={handleRollback}>Roll back</Button>
+                </OgSelect>
+                <OgButton size="sm" onClick={handleRollback}>Roll back</OgButton>
               </div>
             ) : (
               <p className="text-xs text-muted m-0">Deploy at least one more revision to enable rollback.</p>
             )
           ) : images.length ? (
             <div className="space-y-3">
-              <Select value={rollbackVal} onChange={(e) => setRollbackVal(e.target.value)}>
+              <OgSelect aria-label="Rollback image" value={rollbackVal} onChange={(e) => setRollbackVal(e.target.value)}>
                 {images.map((img) => (
                   <option key={img} value={img}>{img}</option>
                 ))}
-              </Select>
-              <Button size="sm" onClick={handleRollback}>Roll back</Button>
+              </OgSelect>
+              <OgButton size="sm" onClick={handleRollback}>Roll back</OgButton>
             </div>
           ) : (
             <p className="text-xs text-muted m-0">No previous images yet.</p>
           )}
-        </Card>
+        </OgCard>
       </div>
 
       <EnvVarsSection
@@ -404,10 +404,10 @@ export function ProjectDetailPage({
         <OgAlert variant="warning" title={`Could not reach ${serverNameOf(p.serverId, graph.servers)}`}>
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <span>{ctrErr}</span>
-            <Button size="xs" onClick={() => load().catch(() => {})}>
-              <RefreshCw className="w-3 h-3" />
+            <OgButton className="og-button--xs" onClick={() => load().catch(() => {})}>
+              <RefreshCw className="w-3 h-3" aria-hidden="true" />
               Retry
-            </Button>
+            </OgButton>
           </div>
         </OgAlert>
       ) : containers === null ? (
@@ -420,33 +420,33 @@ export function ProjectDetailPage({
           actions={<a href={`#/containers/${sid}`} className="og-button og-button--sm">Browse all containers →</a>}
         />
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Container</TableHead>
-              <TableHead>Service</TableHead>
-              <TableHead>Domain</TableHead>
-              <TableHead>Image</TableHead>
-              <TableHead>State</TableHead>
-              <TableHead className="og-table__num">CPU</TableHead>
-              <TableHead className="og-table__num">Memory</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <OgTable>
+          <thead>
+            <tr>
+              <th>Container</th>
+              <th>Service</th>
+              <th>Domain</th>
+              <th>Image</th>
+              <th>State</th>
+              <th className="og-table__num">CPU</th>
+              <th className="og-table__num">Memory</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
             {matched.map(({ container: c, link }) => {
               const full = matchContainer(c, sid, graph);
               const svcDom = link.composeService ? p.domains?.[link.composeService] : undefined;
               return (
-                <TableRow key={c.id}>
-                  <TableCell>
+                <tr key={c.id}>
+                  <td className="align-middle">
                     <strong>{c.name || c.id?.slice(0, 12) || "unnamed"}</strong>
                     <div className="text-xs text-muted">{c.status}</div>
-                  </TableCell>
-                  <TableCell>
-                    {link.composeService ? <Badge variant="arc">{link.composeService}</Badge> : <span className="text-muted">—</span>}
-                  </TableCell>
-                  <TableCell>
+                  </td>
+                  <td className="align-middle">
+                    {link.composeService ? <OgBadge variant={6}>{link.composeService}</OgBadge> : <span className="text-muted">—</span>}
+                  </td>
+                  <td className="align-middle">
                     {!link.composeService ? (
                       <span className="text-muted">—</span>
                     ) : domEdit?.svc === link.composeService ? (
@@ -457,16 +457,17 @@ export function ProjectDetailPage({
                           saveDomain(domEdit.svc, domEdit.value);
                         }}
                       >
-                        <Input
+                        <OgInput
                           autoFocus
+                          aria-label={`Domain for ${link.composeService}`}
                           className="!h-8 w-44 text-xs"
                           placeholder="api.example.com"
                           value={domEdit.value}
                           onChange={(e) => setDomEdit({ svc: domEdit.svc, value: e.target.value })}
                           onKeyDown={(e) => e.key === "Escape" && setDomEdit(null)}
                         />
-                        <Button size="sm" type="submit">Save</Button>
-                        <Button size="sm" type="button" onClick={() => setDomEdit(null)}>Cancel</Button>
+                        <OgButton size="sm" type="submit">Save</OgButton>
+                        <OgButton size="sm" type="button" onClick={() => setDomEdit(null)}>Cancel</OgButton>
                       </form>
                     ) : (
                       <div className="flex items-center gap-1.5">
@@ -478,60 +479,62 @@ export function ProjectDetailPage({
                             rel="noopener noreferrer"
                           >
                             {st.domain(svcDom)}
-                            <ExternalLink className="w-3 h-3" />
+                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
                           </a>
                         ) : null}
-                        <Button
+                        <OgButton
                           size="sm"
+                          icon={!!svcDom}
                           title={svcDom ? "Edit domain" : "Add domain"}
+                          aria-label={svcDom ? `Edit domain for ${link.composeService}` : `Add domain for ${link.composeService}`}
                           onClick={() => setDomEdit({ svc: link.composeService!, value: svcDom || "" })}
                         >
-                          {svcDom ? <Pencil className="w-3 h-3" /> : "+ Domain"}
-                        </Button>
+                          {svcDom ? <Pencil className="w-3 h-3" aria-hidden="true" /> : "+ Domain"}
+                        </OgButton>
                       </div>
                     )}
-                  </TableCell>
-                  <TableCell className="font-mono text-xs">{c.image}</TableCell>
-                  <TableCell><StatusDot state={c.state} /></TableCell>
-                  <TableCell className="og-table__num font-mono text-xs whitespace-nowrap">{c.cpu || "—"}</TableCell>
-                  <TableCell className="og-table__num font-mono text-xs whitespace-nowrap">{c.mem || "—"}</TableCell>
-                  <TableCell>
+                  </td>
+                  <td className="font-mono text-xs align-middle">{c.image}</td>
+                  <td className="align-middle"><StatusDot state={c.state} /></td>
+                  <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.cpu || "—"}</td>
+                  <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.mem || "—"}</td>
+                  <td className="align-middle">
                     <div className="flex items-center justify-end gap-1.5 flex-wrap">
                       {full.databases.map((d) => <DatabaseChip key={d.id} db={d} />)}
                       {full.databases.length === 0 && full.dbCandidate && (
-                        <Button
+                        <OgButton
                           size="sm"
-                          variant="gold"
+                          className="og-button--warning"
                           onClick={() => onConnectDbContainer({ container: c.name, serverId: sid, kind: full.dbCandidate! })}
                         >
                           + Connect DB
-                        </Button>
+                        </OgButton>
                       )}
-                      <Button size="sm" onClick={() => openCtrLogs(c.name)}>
-                        <Terminal className="w-3 h-3" />
+                      <OgButton size="sm" onClick={() => openCtrLogs(c.name)}>
+                        <Terminal className="w-3 h-3" aria-hidden="true" />
                         Logs
-                      </Button>
+                      </OgButton>
                       {c.state === "running" ? (
                         <>
-                          <Button size="sm" onClick={() => ctrAction(c.name, "restart")} title="Restart">
-                            <RotateCcw className="w-3 h-3" />
-                          </Button>
-                          <Button size="sm" variant="danger" onClick={() => ctrAction(c.name, "stop")} title="Stop">
-                            <Square className="w-3 h-3" />
-                          </Button>
+                          <OgButton size="sm" icon title="Restart" aria-label={`Restart ${c.name}`} onClick={() => ctrAction(c.name, "restart")}>
+                            <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                          </OgButton>
+                          <OgButton size="sm" icon variant="danger" title="Stop" aria-label={`Stop ${c.name}`} onClick={() => ctrAction(c.name, "stop")}>
+                            <Square className="w-3 h-3" aria-hidden="true" />
+                          </OgButton>
                         </>
                       ) : (
-                        <Button size="sm" onClick={() => ctrAction(c.name, "start")} title="Start">
-                          <Play className="w-3 h-3" />
-                        </Button>
+                        <OgButton size="sm" icon title="Start" aria-label={`Start ${c.name}`} onClick={() => ctrAction(c.name, "start")}>
+                          <Play className="w-3 h-3" aria-hidden="true" />
+                        </OgButton>
                       )}
                     </div>
-                  </TableCell>
-                </TableRow>
+                  </td>
+                </tr>
               );
             })}
-          </TableBody>
-        </Table>
+          </tbody>
+        </OgTable>
       )}
 
       {linkedDbs.length > 0 && (

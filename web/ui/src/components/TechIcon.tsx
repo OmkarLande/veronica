@@ -1,4 +1,3 @@
-import * as React from "react";
 import {
   Activity,
   Box,
@@ -105,33 +104,4 @@ export function BrandIcon({
   if (k === "settings") return <Settings className={cls} />;
 
   return <Box className={cls} />;
-}
-
-import { OgSegmented } from "@og-ui/react";
-
-export function SegmentedPills<T extends string>({
-  options,
-  value,
-  onChange,
-  label = "Filter",
-}: {
-  options: Array<{ value: T; label: string; count?: number; icon?: React.ReactNode }>;
-  value: T;
-  onChange: (v: T) => void;
-  label?: string;
-}) {
-  return (
-    <OgSegmented
-      label={label}
-      size="sm"
-      value={value}
-      onValueChange={onChange}
-      options={options.map((o) => ({
-        value: o.value,
-        label: o.label,
-        count: o.count,
-        icon: o.icon,
-      }))}
-    />
-  );
 }

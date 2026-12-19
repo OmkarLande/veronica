@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, Globe, Pause, Play, RefreshCw, RotateCcw, Server, Terminal, Trash2, X } from "lucide-react";
-import { OgAlert, OgEmptyState } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton, OgEmptyState, OgTable } from "@og-ui/react";
 import { StatusDot } from "@/components/EntityChips";
 import { DangerDeleteModal } from "@/components/modals/DangerDeleteModal";
 import { MigrateVercelModal } from "@/components/modals/MigrateVercelModal";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { useStreamer } from "@/lib/streamer";
@@ -125,7 +122,7 @@ export function VercelProjectPage({
       title: "Roll back production?",
       description: "Point production traffic at this deployment immediately (instant, no rebuild).",
       confirmLabel: "Roll back",
-      variant: "gold",
+      variant: "warning",
     });
     if (!confirmed) return;
     try {
@@ -164,7 +161,7 @@ export function VercelProjectPage({
         title: `Pause ${proj.name}?`,
         description: "Vercel stops serving this project until you resume it. Nothing is deleted.",
         confirmLabel: "Pause project",
-        variant: "gold",
+        variant: "warning",
       });
       if (!confirmed) return;
     }
@@ -207,17 +204,10 @@ export function VercelProjectPage({
       <PageHeader
         title={proj.name}
         micro={(proj.framework || "VERCEL").toUpperCase()}
-        breadcrumbs={
-          <>
-            <span className="og-breadcrumb__item">
-              <a href="#/vercel" className="og-breadcrumb__link">Vercel</a>
-            </span>
-            <span className="og-breadcrumb__sep" aria-hidden="true">/</span>
-            <span className="og-breadcrumb__item">
-              <span className="og-breadcrumb__link" aria-current="page">{proj.name}</span>
-            </span>
-          </>
-        }
+        breadcrumbs={[
+          { label: "Vercel", href: "#/vercel" },
+          { label: proj.name },
+        ]}
         sub={
           <>
             <span
@@ -243,17 +233,17 @@ export function VercelProjectPage({
               </a>
             )}
             {proj.repo && (
-              <Badge>
+              <OgBadge>
                 <BrandIcon name="github" className="w-3 h-3" />
                 <span>{stream.repo(proj.repo)}</span>
-              </Badge>
+              </OgBadge>
             )}
           </>
         }
         actions={
           <>
-            <Button
-              variant={paused ? "primary" : "default"}
+            <OgButton
+              variant={paused ? "primary" : undefined}
               onClick={togglePause}
               loading={!!pending}
               aria-pressed={paused}
@@ -269,24 +259,24 @@ export function VercelProjectPage({
                   pending === "pause" ? "Pausing…" : "Resuming…"
                 ) : paused ? (
                   <>
-                    <Play className="w-3.5 h-3.5" />
+                    <Play className="w-3.5 h-3.5" aria-hidden="true" />
                     Resume
                   </>
                 ) : (
                   <>
-                    <Pause className="w-3.5 h-3.5" />
+                    <Pause className="w-3.5 h-3.5" aria-hidden="true" />
                     Pause
                   </>
                 )}
               </span>
-            </Button>
-            <Button variant="outline" onClick={() => setMigrateOpen(true)}>
-              <Server className="w-3.5 h-3.5" />
+            </OgButton>
+            <OgButton onClick={() => setMigrateOpen(true)}>
+              <Server className="w-3.5 h-3.5" aria-hidden="true" />
               Migrate to VPS
-            </Button>
-            <Button variant="ghost" size="icon" onClick={onRefresh} title="Refresh" aria-label="Refresh">
-              <RefreshCw className="w-3.5 h-3.5" />
-            </Button>
+            </OgButton>
+            <OgButton variant="ghost" icon onClick={onRefresh} title="Refresh" aria-label="Refresh">
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            </OgButton>
           </>
         }
       />
@@ -299,56 +289,56 @@ export function VercelProjectPage({
       )}
 
       <div className={cn("transition-opacity duration-200 ease-snappy", paused && "opacity-[0.55]")}>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>State</TableHead>
-            <TableHead>Env</TableHead>
-            <TableHead>Commit</TableHead>
-            <TableHead>When</TableHead>
-            <TableHead />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
+      <OgTable>
+        <thead>
+          <tr>
+            <th>State</th>
+            <th>Env</th>
+            <th>Commit</th>
+            <th>When</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
           {deps.length ? (
             deps.map((d) => {
               const st = vState(d.state);
               return (
-                <TableRow key={d.id}>
-                  <TableCell><StatusDot state={st === "running" ? d.state : d.state} pulse={st === "running"} /></TableCell>
-                  <TableCell>
-                    <Badge variant={d.target === "production" ? "arc" : "default"}>{d.target || "preview"}</Badge>
-                  </TableCell>
-                  <TableCell>
+                <tr key={d.id}>
+                  <td className="align-middle"><StatusDot state={st === "running" ? d.state : d.state} pulse={st === "running"} /></td>
+                  <td className="align-middle">
+                    <OgBadge variant={d.target === "production" ? 6 : undefined}>{d.target || "preview"}</OgBadge>
+                  </td>
+                  <td className="align-middle">
                     <div>
                       <span className="font-mono text-xs mr-1.5">{shortHash(d.commit)}</span>
                       <span>{d.message}</span>
                     </div>
                     {d.branch && <div className="font-mono text-xs text-muted">{d.branch}</div>}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">{ago(d.created)}</TableCell>
-                  <TableCell>
+                  </td>
+                  <td className="whitespace-nowrap align-middle">{ago(d.created)}</td>
+                  <td className="align-middle">
                     <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                      <Button size="sm" onClick={() => viewLogs(d.id)}>
-                        <Terminal className="w-3 h-3" />
+                      <OgButton size="sm" onClick={() => viewLogs(d.id)}>
+                        <Terminal className="w-3 h-3" aria-hidden="true" />
                         Logs
-                      </Button>
+                      </OgButton>
                       {["running", "queued"].includes(st) ? (
-                        <Button size="sm" variant="danger" onClick={() => cancelDeploy(d.id)}>
-                          <X className="w-3 h-3" />
+                        <OgButton size="sm" variant="danger" onClick={() => cancelDeploy(d.id)}>
+                          <X className="w-3 h-3" aria-hidden="true" />
                           Cancel
-                        </Button>
+                        </OgButton>
                       ) : (
-                        <Button size="sm" onClick={() => redeploy(d)}>
-                          <RotateCcw className="w-3 h-3" />
+                        <OgButton size="sm" onClick={() => redeploy(d)}>
+                          <RotateCcw className="w-3 h-3" aria-hidden="true" />
                           Redeploy
-                        </Button>
+                        </OgButton>
                       )}
                       {d.target === "production" && d.state === "READY" && (
-                        <Button size="sm" variant="gold" onClick={() => rollback(d.id)}>Roll back here</Button>
+                        <OgButton size="sm" className="og-button--warning" onClick={() => rollback(d.id)}>Roll back here</OgButton>
                       )}
                       {d.target !== "production" && d.state === "READY" && (
-                        <Button size="sm" variant="gold" onClick={() => promote(d.id)}>Promote</Button>
+                        <OgButton size="sm" className="og-button--warning" onClick={() => promote(d.id)}>Promote</OgButton>
                       )}
                       {d.inspectorUrl && (
                         <a
@@ -357,23 +347,23 @@ export function VercelProjectPage({
                           rel="noopener"
                           className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-xs text-muted hover:text-foreground hover:bg-card-2"
                         >
-                          Open <ExternalLink className="w-3 h-3" />
+                          Open <ExternalLink className="w-3 h-3" aria-hidden="true" />
                         </a>
                       )}
                     </div>
-                  </TableCell>
-                </TableRow>
+                  </td>
+                </tr>
               );
             })
           ) : (
-            <TableRow>
-              <TableCell colSpan={5}>
+            <tr>
+              <td colSpan={5} className="align-middle">
                 <OgEmptyState compact title="No deployments" description="Deployments from Vercel will appear here." />
-              </TableCell>
-            </TableRow>
+              </td>
+            </tr>
           )}
-        </TableBody>
-      </Table>
+        </tbody>
+      </OgTable>
       </div>
 
       <section className="mt-10 flex items-center justify-between gap-4 flex-wrap rounded-2xl border border-bad/25 bg-bad/[0.03] px-5 py-4">
@@ -383,10 +373,10 @@ export function VercelProjectPage({
             Permanently removes it from Vercel with all deployments, domains and env variables. The GitHub repo stays.
           </p>
         </div>
-        <Button variant="danger" onClick={() => setDeleteOpen(true)}>
-          <Trash2 className="w-3.5 h-3.5" />
+        <OgButton variant="danger" onClick={() => setDeleteOpen(true)}>
+          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
           Delete project…
-        </Button>
+        </OgButton>
       </section>
       <DangerDeleteModal
         open={deleteOpen}

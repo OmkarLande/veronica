@@ -1,20 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { OgAlert, OgChip, OgEmptyState, OgSkeleton } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton, OgCard, OgChip, OgEmptyState, OgInput, OgSegmented, OgSkeleton } from "@og-ui/react";
 import { Copy, Database, ExternalLink, LayoutGrid, Play, Plus, RefreshCw, RotateCcw, Search, Sparkles, Square, Terminal, Trash2 } from "lucide-react";
 import { ContainerChip, DatabaseChip, ServerChip, StatusDot } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { BrandIcon, SegmentedPills } from "@/components/TechIcon";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardFooter } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { BrandIcon } from "@/components/TechIcon";
 import { api, fetchServerContainers, loadTopology } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { normServer, parseLabels, serviceDatabase } from "@/lib/graph";
 import { useStreamer } from "@/lib/streamer";
-import { balancedCardSpan, balancedGridClass, cn } from "@/lib/utils";
+import { balancedCardSpan, balancedGridClass } from "@/lib/utils";
 import type { Container, DBConn, Service, Template, TopologyGraph } from "@/types";
 
 export function ServicesPage({
@@ -170,7 +166,7 @@ export function ServicesPage({
       <OgAlert variant="danger" role="alert" title="Failed to load services">
         <div className="flex items-center justify-between gap-4">
           <span>{err}</span>
-          <Button size="sm" onClick={() => load()}>Retry</Button>
+          <OgButton size="sm" onClick={() => load()}>Retry</OgButton>
         </div>
       </OgAlert>
     );
@@ -193,18 +189,20 @@ export function ServicesPage({
           <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
             <div className="relative flex-1 min-w-[220px] max-w-[340px]">
               <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
-              <Input
+              <OgInput
                 value={instQ}
                 onChange={(e) => setInstQ(e.target.value)}
                 placeholder="Filter installed services…"
+                aria-label="Filter installed services"
                 className="!pl-10"
               />
             </div>
             <div className="flex items-center gap-2 flex-wrap">
-              <SegmentedPills
+              <OgSegmented
                 label="Filter installed by server"
+                size="sm"
                 value={instSrv}
-                onChange={setInstSrv}
+                onValueChange={setInstSrv}
                 options={[
                   { value: "all", label: "All servers" },
                   ...graph.servers.map((sv) => ({
@@ -213,10 +211,11 @@ export function ServicesPage({
                   })),
                 ]}
               />
-              <SegmentedPills
+              <OgSegmented
                 label="Filter installed by state"
+                size="sm"
                 value={instState}
-                onChange={setInstState}
+                onValueChange={setInstState}
                 options={[
                   { value: "all", label: "All" },
                   { value: "running", label: "Running" },
@@ -256,116 +255,122 @@ export function ServicesPage({
             const addr = `${s.container}:${s.port}`;
 
             return (
-              <Card key={s.id} className={cn("flex flex-col gap-3", balancedCardSpan(idx, filteredInstalled.length))}>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-xl border border-[color-mix(in_oklab,var(--og-color-warning)_35%,transparent)] bg-[color-mix(in_oklab,var(--og-color-warning)_12%,transparent)] text-gold flex items-center justify-center shrink-0">
-                      <BrandIcon name={s.template} className="w-5 h-5" />
+              <OgCard
+                key={s.id}
+                className={balancedCardSpan(idx, filteredInstalled.length)}
+                footer={
+                  <div className="og-card__footer--divided flex items-center gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <OgButton size="sm" onClick={() => svcLogs(s)}>
+                        <Terminal className="w-3 h-3" aria-hidden="true" />
+                        Logs
+                      </OgButton>
+                      <OgButton size="sm" onClick={() => svcOp(s, "update")}>Update</OgButton>
+                      {liveCtr?.state === "running" ? (
+                        <>
+                          <OgButton size="sm" icon onClick={() => svcOp(s, "restart")} title="Restart" aria-label={`Restart ${s.name}`}>
+                            <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                          </OgButton>
+                          <OgButton size="sm" icon variant="danger" onClick={() => svcOp(s, "stop")} title="Stop" aria-label={`Stop ${s.name}`}>
+                            <Square className="w-3 h-3" aria-hidden="true" />
+                          </OgButton>
+                        </>
+                      ) : ctrs !== undefined && ctrs !== null ? (
+                        <OgButton size="sm" icon onClick={() => svcOp(s, "start")} title="Start" aria-label={`Start ${s.name}`}>
+                          <Play className="w-3 h-3" aria-hidden="true" />
+                        </OgButton>
+                      ) : null}
+                    </div>
+                    <OgButton size="sm" icon variant="danger" onClick={() => svcDelete(s)} title="Delete service" aria-label={`Delete ${s.name}`}>
+                      <Trash2 className="w-3 h-3" aria-hidden="true" />
+                    </OgButton>
+                  </div>
+                }
+              >
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl border border-[color-mix(in_oklab,var(--og-color-warning)_35%,transparent)] bg-[color-mix(in_oklab,var(--og-color-warning)_12%,transparent)] text-gold flex items-center justify-center shrink-0">
+                        <BrandIcon name={s.template} className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <strong className="text-[15.5px] truncate">{s.name}</strong>
+                          <OgBadge>{s.template}</OgBadge>
+                        </div>
+                        <div className="font-mono text-xs text-muted truncate">{addr}</div>
+                      </div>
+                    </div>
+                    <ServerChip serverId={s.serverId} servers={graph.servers} />
+                  </div>
+
+                  <div className="og-surface og-surface--inset grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
+                    <div className="min-w-0">
+                      <span className="text-[11px] text-muted block">Live Container</span>
+                      {liveCtr ? (
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <StatusDot state={liveCtr.state} />
+                          {liveCtr.cpu && <span className="font-mono text-muted">· {liveCtr.cpu}</span>}
+                        </div>
+                      ) : ctrs === undefined ? (
+                        <OgSkeleton shape="text" className="w-20 mt-1" />
+                      ) : ctrs === null ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCtrMap(new Map());
+                            setCtrEpoch((e) => e + 1);
+                          }}
+                          className="inline-flex items-center gap-1 text-gold hover:underline cursor-pointer mt-0.5"
+                          title="Remote server unreachable; click to retry"
+                        >
+                          <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                          <span>server unreachable · Retry</span>
+                        </button>
+                      ) : (
+                        <span className="text-muted">stopped</span>
+                      )}
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <strong className="text-[15.5px] truncate">{s.name}</strong>
-                        <Badge>{s.template}</Badge>
-                      </div>
-                      <div className="font-mono text-xs text-muted truncate">{addr}</div>
+                      <span className="text-[11px] text-muted block">Public Domain</span>
+                      <span className="truncate block mt-0.5">
+                        {s.domain ? (
+                          <a href={`https://${s.domain}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-arc hover:underline">
+                            {st.domain(s.domain)}
+                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                          </a>
+                        ) : (
+                          <span className="text-muted">Internal only</span>
+                        )}
+                      </span>
                     </div>
                   </div>
-                  <ServerChip serverId={s.serverId} servers={graph.servers} />
-                </div>
 
-                <div className="og-surface og-surface--inset grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
-                  <div className="min-w-0">
-                    <span className="text-[11px] text-muted block">Live Container</span>
-                    {liveCtr ? (
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <StatusDot state={liveCtr.state} />
-                        {liveCtr.cpu && <span className="font-mono text-muted">· {liveCtr.cpu}</span>}
-                      </div>
-                    ) : ctrs === undefined ? (
-                      <OgSkeleton shape="text" className="w-20 mt-1" />
-                    ) : ctrs === null ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCtrMap(new Map());
-                          setCtrEpoch((e) => e + 1);
-                        }}
-                        className="inline-flex items-center gap-1 text-gold hover:underline cursor-pointer mt-0.5"
-                        title="Remote server unreachable; click to retry"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        <span>server unreachable · Retry</span>
-                      </button>
-                    ) : (
-                      <span className="text-muted">stopped</span>
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[11px] text-muted block">Public Domain</span>
-                    <span className="truncate block mt-0.5">
-                      {s.domain ? (
-                        <a href={`https://${s.domain}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-arc hover:underline">
-                          {st.domain(s.domain)}
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      ) : (
-                        <span className="text-muted">Internal only</span>
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  <OgChip
-                    icon={<Copy className="w-3 h-3" />}
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(addr);
-                      onToast("Internal address copied");
-                    }}
-                  >
-                    Copy addr
-                  </OgChip>
-                  <ContainerChip name={s.container} serverId={sid} state={liveCtr?.state} />
-                  {linkedDb ? (
-                    <DatabaseChip db={linkedDb} />
-                  ) : isDbTpl ? (
+                  <div className="flex flex-wrap gap-1.5">
                     <OgChip
-                      variant="success"
-                      icon={<Database className="w-3 h-3" />}
-                      onClick={() => addDbFromSvc(s)}
+                      icon={<Copy className="w-3 h-3" />}
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(addr);
+                        onToast("Internal address copied");
+                      }}
                     >
-                      + Add to Databases
+                      Copy addr
                     </OgChip>
-                  ) : null}
-                </div>
-
-                <CardFooter className="mt-auto">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <Button size="sm" onClick={() => svcLogs(s)}>
-                      <Terminal className="w-3 h-3" />
-                      Logs
-                    </Button>
-                    <Button size="sm" onClick={() => svcOp(s, "update")}>Update</Button>
-                    {liveCtr?.state === "running" ? (
-                      <>
-                        <Button size="sm" onClick={() => svcOp(s, "restart")} title="Restart">
-                          <RotateCcw className="w-3 h-3" />
-                        </Button>
-                        <Button size="sm" variant="danger" onClick={() => svcOp(s, "stop")} title="Stop">
-                          <Square className="w-3 h-3" />
-                        </Button>
-                      </>
-                    ) : ctrs !== undefined && ctrs !== null ? (
-                      <Button size="sm" onClick={() => svcOp(s, "start")} title="Start">
-                        <Play className="w-3 h-3" />
-                      </Button>
+                    <ContainerChip name={s.container} serverId={sid} state={liveCtr?.state} />
+                    {linkedDb ? (
+                      <DatabaseChip db={linkedDb} />
+                    ) : isDbTpl ? (
+                      <OgChip
+                        variant="success"
+                        icon={<Database className="w-3 h-3" />}
+                        onClick={() => addDbFromSvc(s)}
+                      >
+                        + Add to Databases
+                      </OgChip>
                     ) : null}
                   </div>
-                  <Button size="sm" variant="danger" onClick={() => svcDelete(s)} title="Delete service">
-                    <Trash2 className="w-3 h-3" />
-                  </Button>
-                </CardFooter>
-              </Card>
+                </div>
+              </OgCard>
             );
           })}
         </div>
@@ -379,18 +384,20 @@ export function ServicesPage({
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[240px] max-w-[380px]">
             <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
-            <Input
+            <OgInput
               data-page-search="true"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search catalog templates… (Press F)"
+              aria-label="Search catalog templates"
               className="!pl-10"
             />
           </div>
-          <SegmentedPills
+          <OgSegmented
             label="Filter catalog exposure"
+            size="sm"
             value={exposureFilter}
-            onChange={setExposureFilter}
+            onValueChange={setExposureFilter}
             options={[
               { value: "all", label: "All types" },
               { value: "public", label: "Domain-ready" },
@@ -398,10 +405,11 @@ export function ServicesPage({
             ]}
           />
         </div>
-        <SegmentedPills
+        <OgSegmented
           label="Filter catalog category"
+          size="sm"
           value={catFilter}
-          onChange={setCatFilter}
+          onValueChange={setCatFilter}
           options={cats.map((c) => ({
             value: c,
             label: c === "all" ? "All" : c,
@@ -424,28 +432,34 @@ export function ServicesPage({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
         {filteredCatalog.map((t) => (
-          <Card key={t.id} className="flex flex-col gap-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl border border-[var(--og-surface-inset-border)] bg-[var(--og-surface-inset-fill)] text-arc flex items-center justify-center shrink-0">
-                  <BrandIcon name={t.id} className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="font-bold text-[15px] truncate">{t.name}</div>
-                  <Badge className="mt-0.5">{t.category}</Badge>
-                </div>
+          <OgCard
+            key={t.id}
+            footer={
+              <div className="og-card__footer--divided flex items-center gap-2">
+                <span className="text-[11.5px] text-muted">{t.public ? "Domain-ready" : "Internal network"}</span>
+                <OgButton size="sm" variant="primary" onClick={() => onInstallTemplate(t)}>
+                  <Plus className="w-3 h-3" aria-hidden="true" />
+                  Install
+                </OgButton>
               </div>
-              <span className="font-mono text-xs text-muted">:{t.port}</span>
+            }
+          >
+            <div className="flex flex-col gap-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl border border-[var(--og-surface-inset-border)] bg-[var(--og-surface-inset-fill)] text-arc flex items-center justify-center shrink-0">
+                    <BrandIcon name={t.id} className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-bold text-[15px] truncate">{t.name}</div>
+                    <OgBadge className="mt-0.5">{t.category}</OgBadge>
+                  </div>
+                </div>
+                <span className="font-mono text-xs text-muted">:{t.port}</span>
+              </div>
+              <p className="text-xs text-muted m-0">{t.description}</p>
             </div>
-            <p className="text-xs text-muted m-0 flex-1">{t.description}</p>
-            <CardFooter className="mt-auto">
-              <span className="text-[11.5px] text-muted">{t.public ? "Domain-ready" : "Internal network"}</span>
-              <Button size="sm" variant="primary" onClick={() => onInstallTemplate(t)}>
-                <Plus className="w-3 h-3" />
-                Install
-              </Button>
-            </CardFooter>
-          </Card>
+          </OgCard>
         ))}
       </div>
     </div>

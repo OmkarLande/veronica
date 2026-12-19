@@ -1,7 +1,5 @@
-import { OgEmptyState } from "@og-ui/react";
+import { OgBadge, OgEmptyState, OgTable } from "@og-ui/react";
 import { StatusDot } from "@/components/EntityChips";
-import { Badge } from "@/components/ui/badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ago, cn, shortHash, stageDuration } from "@/lib/utils";
 import type { Deployment, Stage } from "@/types";
 
@@ -48,25 +46,25 @@ export function StageMatrix({
   }
 
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead className="min-w-[220px]">Build</TableHead>
-          <TableHead>Trigger</TableHead>
+    <OgTable>
+      <thead>
+        <tr>
+          <th className="min-w-[220px]">Build</th>
+          <th>Trigger</th>
           {cols.map((c) => (
-            <TableHead key={c} className="text-center min-w-[92px]">
+            <th key={c} className="text-center min-w-[92px]">
               {c}
-            </TableHead>
+            </th>
           ))}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
+        </tr>
+      </thead>
+      <tbody>
         {deployments.map((d) => {
           const byName = new Map<string, [Stage, number]>();
           (d.stages || []).forEach((st, i) => byName.set(st.name, [st, i]));
           return (
-            <TableRow key={d.id}>
-              <TableCell className="min-w-[220px]">
+            <tr key={d.id}>
+              <td className="min-w-[220px] align-middle">
                 <div className="flex items-center gap-2">
                   <a href={`#/deployments/${d.id}`} className="font-mono font-bold text-arc hover:underline">
                     #{d.number || "?"}
@@ -78,36 +76,36 @@ export function StageMatrix({
                   {d.commit ? ` · ${shortHash(d.commit)}` : ""}
                 </div>
                 {d.message && <div className="text-xs text-muted truncate max-w-[260px]">{d.message}</div>}
-              </TableCell>
-              <TableCell className="text-xs whitespace-nowrap">
-                <Badge>{d.trigger}</Badge>
+              </td>
+              <td className="text-xs whitespace-nowrap align-middle">
+                <OgBadge>{d.trigger}</OgBadge>
                 {d.by && <div className="text-muted mt-1">{d.by}</div>}
                 <div className="text-muted">{ago(d.createdAt)}</div>
-              </TableCell>
+              </td>
               {cols.map((c) => {
                 const hit = byName.get(c);
-                if (!hit) return <TableCell key={c} className="border-l border-border bg-transparent" />;
+                if (!hit) return <td key={c} className="border-l border-border bg-transparent align-middle" />;
                 const [st, idx] = hit;
                 return (
-                  <TableCell
+                  <td
                     key={c}
                     onClick={() => onSelectStage(d.id, idx)}
                     title={st.error || st.status}
                     className={cn(
-                      "border-l border-border text-center cursor-pointer px-2 py-2 hover:outline-2 hover:outline-arc hover:-outline-offset-2",
+                      "border-l border-border text-center align-middle cursor-pointer px-2 py-2 hover:outline-2 hover:outline-arc hover:-outline-offset-2",
                       stageCellCls[st.status] || "bg-muted/10 text-muted"
                     )}
                   >
                     <span className="block text-[13px]">{stageIcon[st.status] || ""}</span>
                     <span className="font-mono text-[11px] opacity-85">{stageDuration(st)}</span>
-                  </TableCell>
+                  </td>
                 );
               })}
-            </TableRow>
+            </tr>
           );
         })}
-      </TableBody>
-    </Table>
+      </tbody>
+    </OgTable>
   );
 }
 

@@ -1,15 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
-import { OgSegmented, OgSwitch, useOgTheme } from "@og-ui/react";
+import {
+  OgAlert,
+  OgBadge,
+  OgButton,
+  OgCard,
+  OgDialog,
+  OgEmptyState,
+  OgInput,
+  OgSegmented,
+  OgSelect,
+  OgSwitch,
+  OgTextarea,
+  useOgTheme,
+} from "@og-ui/react";
 import { Bell, Cloud, Cpu, EyeOff, HardDrive, Pencil, Plus, Shield, SunMoon, Trash2 } from "lucide-react";
 import { SecretCopyBox } from "@/components/EntityChips";
+import { OgPasswordInput } from "@/components/OgPasswordInput";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Input, Select, Textarea } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { useStreamer } from "@/lib/streamer";
@@ -217,11 +226,11 @@ export function SettingsPage({
 
       <SectionTitle icon={<SunMoon className="w-3.5 h-3.5 text-arc" />}>Appearance &amp; Streamer Mode</SectionTitle>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle><SunMoon className="w-4 h-4 text-arc" />Theme, Mode &amp; Density</CardTitle>
-            <Badge variant="arc">{OG_THEMES.find((t) => t.id === theme)?.label || theme}</Badge>
-          </CardHeader>
+        <OgCard>
+          <div className="og-card__head-row">
+            <h3 className="og-card__title flex items-center gap-2"><SunMoon className="w-4 h-4 text-arc" aria-hidden="true" />Theme, Mode &amp; Density</h3>
+            <OgBadge variant={6}>{OG_THEMES.find((t) => t.id === theme)?.label || theme}</OgBadge>
+          </div>
           <div className="space-y-4">
             <div>
               <div className="text-sm font-medium mb-1">Design theme</div>
@@ -306,13 +315,13 @@ export function SettingsPage({
               />
             </div>
           </div>
-        </Card>
+        </OgCard>
 
-        <Card>
-          <CardHeader>
-            <CardTitle><EyeOff className="w-4 h-4 text-gold" />Streamer Mode</CardTitle>
-            <Badge variant={st.enabled ? "gold" : "default"}>{st.enabled ? "Active" : "Off"}</Badge>
-          </CardHeader>
+        <OgCard>
+          <div className="og-card__head-row">
+            <h3 className="og-card__title flex items-center gap-2"><EyeOff className="w-4 h-4 text-gold" aria-hidden="true" />Streamer Mode</h3>
+            <OgBadge variant={st.enabled ? "warning" : undefined}>{st.enabled ? "Active" : "Off"}</OgBadge>
+          </div>
           <p className="text-xs text-muted mb-4">
             Mask server IPs, domains, SSH host keys, repository owners, S3 buckets, audit IPs, and MCP URLs across the UI for safe screenshots and demos. Toggle anytime with <span className="font-mono">Shift+S</span>.
           </p>
@@ -321,7 +330,7 @@ export function SettingsPage({
             onChange={(e) => st.setEnabled(e.target.checked)}
             label={st.enabled ? "Streamer mode enabled (sensitive values masked)" : "Enable Streamer mode"}
           />
-        </Card>
+        </OgCard>
       </div>
 
       <SectionTitle icon={<Cloud className="w-3.5 h-3.5 text-arc" />}>Connected accounts</SectionTitle>
@@ -329,14 +338,14 @@ export function SettingsPage({
         {KINDS.map((k) => {
           const mine = accounts.filter((a) => a.kind === k.kind);
           return (
-            <Card key={k.kind}>
-              <CardHeader>
-                <CardTitle>{k.icon}{k.title}<Badge>{mine.length}</Badge></CardTitle>
-                <Button size="sm" onClick={() => setEditing({ kind: k.kind, account: null })}><Plus className="w-3.5 h-3.5" />Add</Button>
-              </CardHeader>
+            <OgCard key={k.kind}>
+              <div className="og-card__head-row">
+                <h3 className="og-card__title flex items-center gap-2">{k.icon}{k.title}<OgBadge>{mine.length}</OgBadge></h3>
+                <OgButton size="sm" onClick={() => setEditing({ kind: k.kind, account: null })}><Plus className="w-3.5 h-3.5" aria-hidden="true" />Add</OgButton>
+              </div>
               <p className="text-xs text-muted mb-3">{k.blurb}</p>
               {mine.length === 0 ? (
-                <p className="text-xs text-muted m-0 rounded-[var(--og-radius-md)] border border-dashed border-[var(--og-color-divider)] px-3 py-4 text-center">Nothing connected yet.</p>
+                <OgEmptyState compact title="Nothing connected yet." />
               ) : (
                 <div className="og-surface og-surface--inset divide-y divide-[var(--og-color-divider)] !rounded-[var(--og-radius-md)]">
                   {mine.map((a, i) => (
@@ -348,21 +357,39 @@ export function SettingsPage({
                         </div>
                         <div className="text-xs text-muted truncate">{summary(a)}</div>
                       </div>
-                      <Button size="xs" disabled={testing === a.id} onClick={() => test(a)}>{testing === a.id ? "Testing…" : "Test"}</Button>
-                      <Button size="xs" variant="ghost" title="Edit" onClick={() => setEditing({ kind: a.kind, account: a })}><Pencil className="w-3 h-3" /></Button>
-                      <Button size="xs" variant="ghost" title="Remove" className="hover:!text-bad" onClick={() => setDeleting(a)}><Trash2 className="w-3 h-3" /></Button>
+                      <OgButton className="og-button--xs" disabled={testing === a.id} onClick={() => test(a)}>{testing === a.id ? "Testing…" : "Test"}</OgButton>
+                      <OgButton
+                        className="og-button--xs"
+                        icon
+                        variant="ghost"
+                        title="Edit"
+                        aria-label={`Edit ${a.name}`}
+                        onClick={() => setEditing({ kind: a.kind, account: a })}
+                      >
+                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                      </OgButton>
+                      <OgButton
+                        className="og-button--xs hover:!text-bad"
+                        icon
+                        variant="ghost"
+                        title="Remove"
+                        aria-label={`Remove ${a.name}`}
+                        onClick={() => setDeleting(a)}
+                      >
+                        <Trash2 className="w-3 h-3" aria-hidden="true" />
+                      </OgButton>
                     </div>
                   ))}
                 </div>
               )}
-            </Card>
+            </OgCard>
           );
         })}
 
-        <Card>
-          <CardHeader>
-            <CardTitle><Bell className="w-4 h-4" />Notification events</CardTitle>
-          </CardHeader>
+        <OgCard>
+          <div className="og-card__head-row">
+            <h3 className="og-card__title flex items-center gap-2"><Bell className="w-4 h-4" aria-hidden="true" />Notification events</h3>
+          </div>
           <p className="text-xs text-muted mb-3">Choose which events reach the notification channels. Env variable values are never sent, only names.</p>
           <div className="space-y-3">
             {NOTIFY_EVENTS.map((g) => (
@@ -376,36 +403,35 @@ export function SettingsPage({
               </div>
             ))}
           </div>
-        </Card>
+        </OgCard>
 
-        <Card>
-          <CardHeader>
-            <CardTitle><BrandIcon name="github" className="w-4 h-4 text-foreground" />GitHub (all repos)</CardTitle>
-            <Badge variant={hasGit ? "ok" : "default"}>{hasGit ? "Configured" : "Not set"}</Badge>
-          </CardHeader>
+        <OgCard>
+          <div className="og-card__head-row">
+            <h3 className="og-card__title flex items-center gap-2"><BrandIcon name="github" className="w-4 h-4 text-foreground" />GitHub (all repos)</h3>
+            <OgBadge variant={hasGit ? "success" : undefined}>{hasGit ? "Configured" : "Not set"}</OgBadge>
+          </div>
           <p className="text-xs text-muted mb-3">
             Fallback for projects without their own token, used only for github.com repos. Create a fine-grained token with read-only <b>Contents</b>.
           </p>
           <form onSubmit={(e) => { e.preventDefault(); void saveGit(); }} className="space-y-3">
-            <label className="og-field">
-              <span className="og-label">Access token</span>
-              <Input
-                type="password"
-                autoComplete="new-password"
-                value={gitToken}
-                onChange={(e) => setGitToken(e.target.value)}
-                placeholder={hasGit ? "•••••• saved — type a new one to replace" : "github_pat_…"}
-              />
-            </label>
-            <Button size="sm" type="submit" disabled={!gitToken} loading={busy}>{busy ? "Saving…" : "Save token"}</Button>
+            <OgPasswordInput
+              label="Access token"
+              autoComplete="new-password"
+              value={gitToken}
+              onChange={(e) => setGitToken(e.target.value)}
+              placeholder={hasGit ? "•••••• saved — type a new one to replace" : "github_pat_…"}
+            />
+            <OgButton size="sm" type="submit" disabled={!gitToken} loading={busy}>{busy ? "Saving…" : "Save token"}</OgButton>
           </form>
-        </Card>
+        </OgCard>
       </div>
 
       <SectionTitle icon={<Cpu className="w-3.5 h-3.5 text-arc" />}>Claude &amp; AI apps (MCP)</SectionTitle>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader><CardTitle><Cpu className="w-4 h-4 text-arc" />Connect Claude</CardTitle></CardHeader>
+        <OgCard>
+          <div className="og-card__head-row">
+            <h3 className="og-card__title flex items-center gap-2"><Cpu className="w-4 h-4 text-arc" aria-hidden="true" />Connect Claude</h3>
+          </div>
           <p className="text-xs text-muted mb-3">
             Claude.ai / Desktop / mobile: <b>Settings → Connectors → Add custom connector</b>, paste the URL, then approve on Veronica's sign-in page.
           </p>
@@ -416,10 +442,12 @@ export function SettingsPage({
             value={`claude mcp add --transport http veronica ${mcp.mcpUrl}`}
             onCopied={() => onToast("Command copied")}
           />
-        </Card>
+        </OgCard>
 
-        <Card>
-          <CardHeader><CardTitle><Shield className="w-4 h-4 text-arc" />Connected apps</CardTitle></CardHeader>
+        <OgCard>
+          <div className="og-card__head-row">
+            <h3 className="og-card__title flex items-center gap-2"><Shield className="w-4 h-4 text-arc" aria-hidden="true" />Connected apps</h3>
+          </div>
           {mcp.apps.length ? (
             <div className="divide-y divide-[var(--og-color-divider)]">
               {mcp.apps.map((a) => (
@@ -430,16 +458,16 @@ export function SettingsPage({
                       since {ago(a.since)} · {a.scope.includes("write") ? "read + changes" : "read-only"}
                     </div>
                   </div>
-                  <Button size="sm" variant="danger" onClick={() => revokeApp(a.clientId, a.name)}>
+                  <OgButton size="sm" variant="danger" onClick={() => revokeApp(a.clientId, a.name)}>
                     Revoke
-                  </Button>
+                  </OgButton>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-xs text-muted m-0">Nothing connected yet.</p>
+            <OgEmptyState compact title="Nothing connected yet." />
           )}
-        </Card>
+        </OgCard>
       </div>
 
       {editing && (
@@ -455,29 +483,18 @@ export function SettingsPage({
         />
       )}
       {deleting && (
-        <Dialog open onOpenChange={(o) => !o && setDeleting(null)}>
-          <DialogContent title="Remove account">
-            <p className="text-sm m-0 mb-2">
-              Remove <b>{deleting.name}</b>? Only the saved key is deleted from Veronica, nothing in the bucket or account is touched.
-              {" "}Removal is refused while share links or databases still use it.
-            </p>
-            <div className="flex justify-end gap-2 mt-4">
-              <Button variant="danger" onClick={() => remove(deleting)}>Remove</Button>
-              <Button onClick={() => setDeleting(null)}>Cancel</Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <OgDialog open onOpenChange={(o) => !o && setDeleting(null)} title="Remove account" className="og-dialog--danger">
+          <p className="text-sm m-0 mb-2">
+            Remove <b>{deleting.name}</b>? Only the saved key is deleted from Veronica, nothing in the bucket or account is touched.
+            {" "}Removal is refused while share links or databases still use it.
+          </p>
+          <div className="flex justify-end gap-2 mt-4">
+            <OgButton variant="danger" onClick={() => remove(deleting)}>Remove</OgButton>
+            <OgButton onClick={() => setDeleting(null)}>Cancel</OgButton>
+          </div>
+        </OgDialog>
       )}
     </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="og-field">
-      <span className="og-label">{label}</span>
-      {children}
-    </label>
   );
 }
 
@@ -524,67 +541,78 @@ function AccountDialog({ kind, account, onClose, onSaved }: { kind: AccountKind;
     ? nt === "telegram" ? "Bot token" : nt === "email" ? "SMTP password" : "Bearer token (optional)"
     : "API key";
   return (
-    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent title={`${account ? "Edit" : "Add"} ${meta.title.replace(/s$/, "")}`}>
-        <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="space-y-3">
-          <Field label="Name"><Input autoFocus value={f.name} onChange={set("name")} placeholder={isS3 ? "e.g. assets" : "e.g. personal"} /></Field>
-          {isS3 && (
-            <>
-              <Field label="Endpoint (empty = AWS S3)"><Input value={f.endpoint} onChange={set("endpoint")} placeholder="https://<account>.r2.cloudflarestorage.com" /></Field>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Region"><Input value={f.region} onChange={set("region")} placeholder="ap-south-1" /></Field>
-                <Field label="Bucket"><Input value={f.bucket} onChange={set("bucket")} /></Field>
-              </div>
-              {kind === "backup" && <Field label="Prefix (folder, optional)"><Input value={f.prefix} onChange={set("prefix")} placeholder="vps-backups" /></Field>}
-              <Field label="Access key ID"><Input value={f.accessKey} onChange={set("accessKey")} autoComplete="off" /></Field>
-            </>
-          )}
-          {kind === "notify" && (
-            <>
-              <Field label="Type">
-                <Select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as NotifyType })}>
-                  {NOTIFY_TYPES.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
-                </Select>
-              </Field>
-              {(nt === "discord" || nt === "webhook") && (
-                <Field label={nt === "discord" ? "Discord webhook URL" : "Webhook URL"}>
-                  <Input value={f.endpoint} onChange={set("endpoint")} placeholder={nt === "discord" ? "https://discord.com/api/webhooks/…" : "https://example.com/hooks/veronica"} />
-                </Field>
-              )}
-              {nt === "telegram" && <Field label="Chat ID"><Input value={f.target} onChange={set("target")} placeholder="123456789" /></Field>}
-              {nt === "email" && (
-                <>
-                  <Field label="SMTP server (host:port)"><Input value={f.endpoint} onChange={set("endpoint")} placeholder="smtp.resend.com:587" /></Field>
-                  <Field label="SMTP username"><Input value={f.accessKey} onChange={set("accessKey")} autoComplete="off" placeholder="resend" /></Field>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label="From"><Input value={f.from} onChange={set("from")} placeholder="veronica@example.com" /></Field>
-                    <Field label="To"><Input value={f.target} onChange={set("target")} placeholder="you@example.com" /></Field>
-                  </div>
-                </>
-              )}
-              <Field label="Message template (optional)">
-                <Textarea rows={3} value={f.template} onChange={set("template")} placeholder={"{{kind}}: {{name}}\n{{detail}}"} />
-                <p className="text-xs text-muted m-0 mt-1">Replaces the default message. Placeholders: {"{{kind}}"} (down, recovered, deploy_failed, backup_failed), {"{{name}}"}, {"{{detail}}"}, {"{{title}}"}, {"{{body}}"}. Empty keeps the default.</p>
-              </Field>
-            </>
-          )}
-          {kind === "vercel" && <Field label="Team ID (optional)"><Input value={f.teamId} onChange={set("teamId")} placeholder="team_…" /></Field>}
-          {(kind !== "notify" || nt === "telegram" || nt === "email" || nt === "webhook") && <Field label={secretLabel}>
-            <Input
-              type="password"
-              autoComplete="new-password"
-              value={f.secret}
-              onChange={set("secret")}
-              placeholder={account ? "•••••• saved — leave empty to keep" : kind === "render" ? "rnd_…" : ""}
+    <OgDialog
+      open
+      onOpenChange={(o) => !o && !busy && onClose()}
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
+      title={`${account ? "Edit" : "Add"} ${meta.title.replace(/s$/, "")}`}
+    >
+      <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="space-y-3">
+        <OgInput label="Name" autoFocus value={f.name} onChange={set("name")} placeholder={isS3 ? "e.g. assets" : "e.g. personal"} />
+        {isS3 && (
+          <>
+            <OgInput label="Endpoint (empty = AWS S3)" value={f.endpoint} onChange={set("endpoint")} placeholder="https://<account>.r2.cloudflarestorage.com" />
+            <div className="grid grid-cols-2 gap-3">
+              <OgInput label="Region" value={f.region} onChange={set("region")} placeholder="ap-south-1" />
+              <OgInput label="Bucket" value={f.bucket} onChange={set("bucket")} />
+            </div>
+            {kind === "backup" && <OgInput label="Prefix (folder, optional)" value={f.prefix} onChange={set("prefix")} placeholder="vps-backups" />}
+            <OgInput label="Access key ID" value={f.accessKey} onChange={set("accessKey")} autoComplete="off" />
+          </>
+        )}
+        {kind === "notify" && (
+          <>
+            <OgSelect label="Type" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as NotifyType })}>
+              {NOTIFY_TYPES.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
+            </OgSelect>
+            {(nt === "discord" || nt === "webhook") && (
+              <OgInput
+                label={nt === "discord" ? "Discord webhook URL" : "Webhook URL"}
+                value={f.endpoint}
+                onChange={set("endpoint")}
+                placeholder={nt === "discord" ? "https://discord.com/api/webhooks/…" : "https://example.com/hooks/veronica"}
+              />
+            )}
+            {nt === "telegram" && <OgInput label="Chat ID" value={f.target} onChange={set("target")} placeholder="123456789" />}
+            {nt === "email" && (
+              <>
+                <OgInput label="SMTP server (host:port)" value={f.endpoint} onChange={set("endpoint")} placeholder="smtp.resend.com:587" />
+                <OgInput label="SMTP username" value={f.accessKey} onChange={set("accessKey")} autoComplete="off" placeholder="resend" />
+                <div className="grid grid-cols-2 gap-3">
+                  <OgInput label="From" value={f.from} onChange={set("from")} placeholder="veronica@example.com" />
+                  <OgInput label="To" value={f.target} onChange={set("target")} placeholder="you@example.com" />
+                </div>
+              </>
+            )}
+            <OgTextarea
+              label="Message template (optional)"
+              rows={3}
+              value={f.template}
+              onChange={set("template")}
+              placeholder={"{{kind}}: {{name}}\n{{detail}}"}
+              className="font-mono text-[12.5px]"
+              hint="Replaces the default message. Placeholders: {{kind}} (down, recovered, deploy_failed, backup_failed), {{name}}, {{detail}}, {{title}}, {{body}}. Empty keeps the default."
             />
-          </Field>}
-          {err && <p className="text-xs text-bad m-0">{err}</p>}
-          <div className="flex justify-end gap-2 pt-1">
-            <Button onClick={onClose} disabled={busy}>Cancel</Button>
-            <Button variant="primary" type="submit" loading={busy}>{busy ? "Saving…" : "Save"}</Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+          </>
+        )}
+        {kind === "vercel" && <OgInput label="Team ID (optional)" value={f.teamId} onChange={set("teamId")} placeholder="team_…" />}
+        {(kind !== "notify" || nt === "telegram" || nt === "email" || nt === "webhook") && (
+          <OgPasswordInput
+            label={secretLabel}
+            autoComplete="new-password"
+            value={f.secret}
+            onChange={set("secret")}
+            placeholder={account ? "•••••• saved — leave empty to keep" : kind === "render" ? "rnd_…" : ""}
+          />
+        )}
+        {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
+        <div className="flex justify-end gap-2 pt-1">
+          <OgButton onClick={onClose} disabled={busy}>Cancel</OgButton>
+          <OgButton variant="primary" type="submit" loading={busy}>{busy ? "Saving…" : "Save"}</OgButton>
+        </div>
+      </form>
+    </OgDialog>
   );
 }

@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgCheckbox } from "@og-ui/react";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Input, Select, Textarea } from "@/components/ui/input";
+import { OgAlert, OgButton, OgCheckbox, OgDialog, OgInput, OgSelect, OgTextarea } from "@og-ui/react";
+import { OgPasswordInput } from "@/components/OgPasswordInput";
 import { api } from "@/lib/api";
 import { parseEnv } from "@/lib/utils";
 import type { Project, ServerItem } from "@/types";
@@ -115,189 +113,152 @@ export function ProjectFormModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={editing ? `Settings · ${project?.name}` : "New project"} size="lg">
-        <form onSubmit={submit} className="space-y-3">
-          {!editing && (
-            <label className="block text-xs text-muted">
-              Name
-              <Input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="expense-api"
-                required
-                pattern="[a-z][a-z0-9-]{1,30}[a-z0-9]"
-                className="mt-1.5"
-              />
-            </label>
-          )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block text-xs text-muted">
-              Server
-              <Select value={serverId} onChange={(e) => setServerId(e.target.value)} className="mt-1.5">
-                {servers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.local ? "local (this server)" : `${s.name} · ${s.user}@${s.host}`}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <label className="block text-xs text-muted">
-              How to deploy
-              <Select value={mode} onChange={(e) => setMode(e.target.value as "image" | "compose")} className="mt-1.5">
-                <option value="image">Veronica builds &amp; runs it (Dockerfile)</option>
-                <option value="compose">git pull + docker compose (existing app)</option>
-              </Select>
-            </label>
-          </div>
-
-          {mode === "compose" && (
-            <div className="space-y-3">
-              <OgAlert variant="warning">
-                On deploy, Veronica runs on the server: <span className="font-mono">cd &lt;dir&gt; &amp;&amp; git fetch &amp;&amp; git reset --hard origin/&lt;branch&gt; &amp;&amp; docker compose up -d --build</span>.
-              </OgAlert>
-              <label className="block text-xs text-muted">
-                App directory on the server
-                <Input
-                  value={remoteDir}
-                  onChange={(e) => setRemoteDir(e.target.value)}
-                  placeholder="/home/deploy/myapp"
-                  className="mt-1.5"
-                />
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="block text-xs text-muted">
-                  Compose file
-                  <Input
-                    value={composeFile}
-                    onChange={(e) => setComposeFile(e.target.value)}
-                    placeholder="docker-compose.yml"
-                    className="mt-1.5"
-                  />
-                </label>
-                <label className="block text-xs text-muted">
-                  Only these services (optional)
-                  <Input
-                    value={services}
-                    onChange={(e) => setServices(e.target.value)}
-                    placeholder="api worker"
-                    className="mt-1.5"
-                  />
-                </label>
-              </div>
-              <OgCheckbox
-                checked={hostSteps}
-                onChange={(e) => setHostSteps(e.target.checked)}
-                label={<span>Allow <span className="font-mono">on: server</span> pipeline steps (host shell on the server)</span>}
-              />
-            </div>
-          )}
-
-          <label className="block text-xs text-muted">
-            Repository URL
-            <Input
-              value={repoUrl}
-              onChange={(e) => setRepoUrl(e.target.value)}
-              placeholder="https://github.com/you/app"
-              className="mt-1.5"
-            />
-          </label>
-          {mode === "compose" && (
-            <p className="text-xs text-muted -mt-1">Optional for compose projects: only needed to run tests here before deploying.</p>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block text-xs text-muted">
-              Branch
-              <Input value={branch} onChange={(e) => setBranch(e.target.value)} className="mt-1.5" />
-            </label>
-            {mode === "image" && (
-              <label className="block text-xs text-muted">
-                App port
-                <Input type="number" value={port} onChange={(e) => setPort(e.target.value)} placeholder="8080" className="mt-1.5" />
-              </label>
-            )}
-          </div>
-
-          {mode === "image" && (
-            <div className="space-y-3">
-              <label className="block text-xs text-muted">
-                Domain (optional, local server only)
-                <Input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="api.example.com" className="mt-1.5" />
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="block text-xs text-muted">
-                  Dockerfile
-                  <Input value={dockerfile} onChange={(e) => setDockerfile(e.target.value)} className="mt-1.5" />
-                </label>
-                <label className="block text-xs text-muted">
-                  Build context
-                  <Input value={context} onChange={(e) => setContext(e.target.value)} className="mt-1.5" />
-                </label>
-              </div>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block text-xs text-muted">
-              Test image
-              <Input value={testImage} onChange={(e) => setTestImage(e.target.value)} placeholder="golang:1.24" className="mt-1.5" />
-            </label>
-            <label className="block text-xs text-muted">
-              Test command
-              <Input value={testCommand} onChange={(e) => setTestCommand(e.target.value)} placeholder="go test ./..." className="mt-1.5" />
-            </label>
-          </div>
-
-          <label className="block text-xs text-muted">
-            GitHub token (private repos)
-            <Input
-              type="password"
-              autoComplete="off"
-              value={gitToken}
-              onChange={(e) => setGitToken(e.target.value)}
-              placeholder={project?.hasGitToken ? "•••••• saved — leave empty to keep" : "fine-grained token, read-only Contents"}
-              className="mt-1.5"
-            />
-          </label>
-
-          {editing ? (
-            <p className="text-xs text-muted m-0">
-              Environment variables are managed one by one on the project page.
-            </p>
-          ) : (
-            <label className="block text-xs text-muted">
-              Environment variables
-              <Textarea
-                value={envText}
-                onChange={(e) => setEnvText(e.target.value)}
-                placeholder={"DATABASE_URL=postgres://app:pass@pg:5432/app\nNODE_ENV=production"}
-                className="mt-1.5"
-              />
-            </label>
-          )}
-
-          <label className="block text-xs text-muted">
-            Health check URL (optional)
-            <Input value={healthUrl} onChange={(e) => setHealthUrl(e.target.value)} placeholder="https://app.example.com/healthz" className="mt-1.5" />
-            <span className="block mt-1">Checked every minute; you are notified after 3 failures in a row.</span>
-          </label>
-
-          <OgCheckbox
-            checked={autoDeploy}
-            onChange={(e) => setAutoDeploy(e.target.checked)}
-            label="Auto-deploy on push (GitHub webhook)"
+    <OgDialog
+      open={open}
+      onOpenChange={(o) => !busy && onOpenChange(o)}
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
+      title={editing ? `Settings · ${project?.name}` : "New project"}
+      className="og-dialog--lg"
+    >
+      <form onSubmit={submit} className="space-y-3">
+        {!editing && (
+          <OgInput
+            label="Name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="expense-api"
+            required
+            pattern="[a-z][a-z0-9-]{1,30}[a-z0-9]"
           />
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <OgSelect label="Server" value={serverId} onChange={(e) => setServerId(e.target.value)}>
+            {servers.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.local ? "local (this server)" : `${s.name} · ${s.user}@${s.host}`}
+              </option>
+            ))}
+          </OgSelect>
+          <OgSelect label="How to deploy" value={mode} onChange={(e) => setMode(e.target.value as "image" | "compose")}>
+            <option value="image">Veronica builds &amp; runs it (Dockerfile)</option>
+            <option value="compose">git pull + docker compose (existing app)</option>
+          </OgSelect>
+        </div>
 
-          {err && <p className="text-xs text-bad m-0">{err}</p>}
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button variant="primary" type="submit" loading={busy}>
-              {busy ? "Saving…" : editing ? "Save" : "Create project"}
-            </Button>
+        {mode === "compose" && (
+          <div className="space-y-3">
+            <OgAlert variant="warning">
+              On deploy, Veronica runs on the server: <span className="font-mono">cd &lt;dir&gt; &amp;&amp; git fetch &amp;&amp; git reset --hard origin/&lt;branch&gt; &amp;&amp; docker compose up -d --build</span>.
+            </OgAlert>
+            <OgInput
+              label="App directory on the server"
+              value={remoteDir}
+              onChange={(e) => setRemoteDir(e.target.value)}
+              placeholder="/home/deploy/myapp"
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <OgInput
+                label="Compose file"
+                value={composeFile}
+                onChange={(e) => setComposeFile(e.target.value)}
+                placeholder="docker-compose.yml"
+              />
+              <OgInput
+                label="Only these services (optional)"
+                value={services}
+                onChange={(e) => setServices(e.target.value)}
+                placeholder="api worker"
+              />
+            </div>
+            <OgCheckbox
+              checked={hostSteps}
+              onChange={(e) => setHostSteps(e.target.checked)}
+              label={<span>Allow <span className="font-mono">on: server</span> pipeline steps (host shell on the server)</span>}
+            />
           </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+        )}
+
+        <OgInput
+          label="Repository URL"
+          value={repoUrl}
+          onChange={(e) => setRepoUrl(e.target.value)}
+          placeholder="https://github.com/you/app"
+          hint={mode === "compose" ? "Optional for compose projects: only needed to run tests here before deploying." : undefined}
+        />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <OgInput label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)} />
+          {mode === "image" && (
+            <OgInput label="App port" type="number" value={port} onChange={(e) => setPort(e.target.value)} placeholder="8080" />
+          )}
+        </div>
+
+        {mode === "image" && (
+          <div className="space-y-3">
+            <OgInput
+              label="Domain (optional, local server only)"
+              value={domain}
+              onChange={(e) => setDomain(e.target.value)}
+              placeholder="api.example.com"
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <OgInput label="Dockerfile" value={dockerfile} onChange={(e) => setDockerfile(e.target.value)} />
+              <OgInput label="Build context" value={context} onChange={(e) => setContext(e.target.value)} />
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <OgInput label="Test image" value={testImage} onChange={(e) => setTestImage(e.target.value)} placeholder="golang:1.24" />
+          <OgInput label="Test command" value={testCommand} onChange={(e) => setTestCommand(e.target.value)} placeholder="go test ./..." />
+        </div>
+
+        <OgPasswordInput
+          label="GitHub token (private repos)"
+          autoComplete="off"
+          value={gitToken}
+          onChange={(e) => setGitToken(e.target.value)}
+          placeholder={project?.hasGitToken ? "•••••• saved — leave empty to keep" : "fine-grained token, read-only Contents"}
+        />
+
+        {editing ? (
+          <p className="text-xs text-muted m-0">
+            Environment variables are managed one by one on the project page.
+          </p>
+        ) : (
+          <OgTextarea
+            label="Environment variables"
+            value={envText}
+            onChange={(e) => setEnvText(e.target.value)}
+            placeholder={"DATABASE_URL=postgres://app:pass@pg:5432/app\nNODE_ENV=production"}
+            className="font-mono text-[12.5px]"
+          />
+        )}
+
+        <OgInput
+          label="Health check URL (optional)"
+          value={healthUrl}
+          onChange={(e) => setHealthUrl(e.target.value)}
+          placeholder="https://app.example.com/healthz"
+          hint="Checked every minute; you are notified after 3 failures in a row."
+        />
+
+        <OgCheckbox
+          checked={autoDeploy}
+          onChange={(e) => setAutoDeploy(e.target.checked)}
+          label="Auto-deploy on push (GitHub webhook)"
+        />
+
+        {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
+        <div className="flex justify-end gap-2 pt-2">
+          <OgButton variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</OgButton>
+          <OgButton variant="primary" type="submit" loading={busy}>
+            {busy ? "Saving…" : editing ? "Save" : "Create project"}
+          </OgButton>
+        </div>
+      </form>
+    </OgDialog>
   );
 }

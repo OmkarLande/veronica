@@ -1,16 +1,10 @@
 import { useEffect, useState } from "react";
-import { OgChip, OgCopyField, OgEmptyState, OgSkeleton } from "@og-ui/react";
+import { OgBadge, OgButton, OgCard, OgChip, OgCopyField, OgEmptyState, OgInput, OgKbd, OgSegmented, OgSkeleton } from "@og-ui/react";
 import { Box, Key, Plus, Search, Server, Trash2 } from "lucide-react";
 import { DatabaseChip, ProjectChip, SecretCopyBox, ServiceChip } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { SegmentedPills } from "@/components/TechIcon";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardFooter } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Kbd } from "@/components/ui/kbd";
 import { api, fetchServerContainers, loadTopology } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { normServer } from "@/lib/graph";
@@ -118,40 +112,43 @@ export function ServersPage({
         micro="SSH DOCKER NODES"
         sub="Machines Veronica manages over SSH, linked directly to the projects, services, and databases running on each."
         actions={
-          <Button variant="primary" shine onClick={onAddServer}>
-            <Plus className="w-4 h-4" />
+          <OgButton variant="primary" shine onClick={onAddServer}>
+            <Plus className="w-4 h-4" aria-hidden="true" />
             Add server
-            <Kbd className="ml-1">N</Kbd>
-          </Button>
+            <OgKbd className="ml-1">N</OgKbd>
+          </OgButton>
         }
       />
 
       <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
         <div className="relative flex-1 min-w-[240px] max-w-[380px]">
-          <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
-          <Input
+          <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
+          <OgInput
             data-page-search="true"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Filter name, host, network, or connected app… (Press F)"
+            aria-label="Filter servers"
             className="!pl-10"
           />
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <SegmentedPills
+          <OgSegmented
             label="Filter by node kind"
+            size="sm"
             value={kindFilter}
-            onChange={setKindFilter}
+            onValueChange={setKindFilter}
             options={[
               { value: "all", label: "All nodes", count: graph.servers.length },
               { value: "local", label: "Local" },
               { value: "remote", label: "Remote SSH" },
             ]}
           />
-          <SegmentedPills
+          <OgSegmented
             label="Filter by node health"
+            size="sm"
             value={healthFilter}
-            onChange={setHealthFilter}
+            onValueChange={setHealthFilter}
             options={[
               { value: "all", label: "Any status" },
               { value: "online", label: "Online" },
@@ -179,7 +176,7 @@ export function ServersPage({
         <OgEmptyState
           title="No matching servers"
           description="Clear your filters or add a new SSH Docker host."
-          actions={<Button size="sm" variant="primary" onClick={onAddServer}>Add server</Button>}
+          actions={<OgButton size="sm" variant="primary" onClick={onAddServer}>Add server</OgButton>}
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -195,102 +192,107 @@ export function ServersPage({
             const fp = sv.fingerprints?.[0];
 
             return (
-              <Card key={sv.id} className="flex flex-col gap-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className={cn(
-                        "w-9 h-9 rounded-xl border flex items-center justify-center shrink-0",
-                        sv.local
-                          ? "border-[color-mix(in_oklab,var(--og-color-accent)_40%,transparent)] bg-[color-mix(in_oklab,var(--og-color-accent)_12%,transparent)] text-primary"
-                          : "border-[var(--og-surface-inset-border)] bg-[var(--og-surface-inset-fill)] text-arc"
-                      )}
-                    >
-                      <Server className="w-5 h-5" />
+              <OgCard
+                key={sv.id}
+                footer={
+                  <div className="og-card__footer--divided flex items-center gap-2">
+                    <a href={`#/containers/${sid}`} className="og-button og-button--sm">
+                      <Box className="w-3 h-3" aria-hidden="true" />
+                      Containers →
+                    </a>
+                    {!sv.local && (
+                      <div className="flex items-center gap-1.5">
+                        <OgButton size="sm" onClick={() => testServer(sv)} disabled={testingId === sv.id}>
+                          {testingId === sv.id ? "Testing…" : "Test SSH"}
+                        </OgButton>
+                        <OgButton size="sm" icon variant="danger" onClick={() => removeServer(sv)} title="Remove server" aria-label={`Remove ${sv.name}`}>
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                        </OgButton>
+                      </div>
+                    )}
+                  </div>
+                }
+              >
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={cn(
+                          "w-9 h-9 rounded-xl border flex items-center justify-center shrink-0",
+                          sv.local
+                            ? "border-[color-mix(in_oklab,var(--og-color-accent)_40%,transparent)] bg-[color-mix(in_oklab,var(--og-color-accent)_12%,transparent)] text-primary"
+                            : "border-[var(--og-surface-inset-border)] bg-[var(--og-surface-inset-fill)] text-arc"
+                        )}
+                      >
+                        <Server className="w-5 h-5" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <strong className="text-[15.5px]">{sv.local ? "local" : sv.name}</strong>
+                          {sv.local && <OgBadge variant={6}>control host</OgBadge>}
+                        </div>
+                        <div className="font-mono text-xs text-muted truncate">
+                          {sv.local
+                            ? "this server · Veronica runs here"
+                            : `${st.user(sv.user)}@${st.host(sv.host)}:${sv.port}`}
+                        </div>
+                      </div>
+                    </div>
+                    {totalCount !== null ? (
+                      <OgChip href={`#/containers/${sid}`} variant="success" dot className="font-mono">
+                        {`${upCount}/${totalCount} up`}
+                      </OgChip>
+                    ) : ctrs === null ? (
+                      <OgChip href={`#/containers/${sid}`} variant="danger" dot className="font-mono">
+                        unreachable
+                      </OgChip>
+                    ) : (
+                      <OgSkeleton className="w-16 h-6 rounded-full" />
+                    )}
+                  </div>
+
+                  <div className="og-surface og-surface--inset grid grid-cols-1 sm:grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
+                    <div className="min-w-0">
+                      <span className="text-[11px] text-muted block">Default Network</span>
+                      <span className="font-mono text-muted-fg truncate block mt-0.5">{sv.network || "default"}</span>
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <strong className="text-[15.5px]">{sv.local ? "local" : sv.name}</strong>
-                        {sv.local && <Badge variant="arc">control host</Badge>}
-                      </div>
-                      <div className="font-mono text-xs text-muted truncate">
-                        {sv.local
-                          ? "this server · Veronica runs here"
-                          : `${st.user(sv.user)}@${st.host(sv.host)}:${sv.port}`}
-                      </div>
+                      <span className="text-[11px] text-muted block mb-1">Host Key</span>
+                      {sv.local ? (
+                        <span className="font-mono text-muted-fg block">Local socket</span>
+                      ) : fp ? (
+                        <div title={st.enabled ? undefined : fp}>
+                          <OgCopyField
+                            value={fp}
+                            secret={st.enabled}
+                            onCopy={() => onToast("Host key fingerprint copied")}
+                            className="!min-h-7 !py-0.5 !pl-2.5 !pr-1"
+                          />
+                        </div>
+                      ) : (
+                        <span className="font-mono text-muted-fg block">Pinned</span>
+                      )}
                     </div>
                   </div>
-                  {totalCount !== null ? (
-                    <OgChip href={`#/containers/${sid}`} variant="success" dot className="font-mono">
-                      {`${upCount}/${totalCount} up`}
-                    </OgChip>
-                  ) : ctrs === null ? (
-                    <OgChip href={`#/containers/${sid}`} variant="danger" dot className="font-mono">
-                      unreachable
-                    </OgChip>
-                  ) : (
-                    <OgSkeleton className="w-16 h-6 rounded-full" />
-                  )}
-                </div>
 
-                <div className="og-surface og-surface--inset grid grid-cols-1 sm:grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
-                  <div className="min-w-0">
-                    <span className="text-[11px] text-muted block">Default Network</span>
-                    <span className="font-mono text-muted-fg truncate block mt-0.5">{sv.network || "default"}</span>
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[11px] text-muted block mb-1">Host Key</span>
-                    {sv.local ? (
-                      <span className="font-mono text-muted-fg block">Local socket</span>
-                    ) : fp ? (
-                      <div title={st.enabled ? undefined : fp}>
-                        <OgCopyField
-                          value={fp}
-                          secret={st.enabled}
-                          onCopy={() => onToast("Host key fingerprint copied")}
-                          className="!min-h-7 !py-0.5 !pl-2.5 !pr-1"
-                        />
-                      </div>
-                    ) : (
-                      <span className="font-mono text-muted-fg block">Pinned</span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="text-[10.5px] uppercase tracking-wider text-muted block">
-                    Connected Resources ({totalConnected})
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {totalConnected ? (
-                      <>
-                        {sProjects.map((p) => <ProjectChip key={p.id} project={p} />)}
-                        {sServices.map((s) => <ServiceChip key={s.id} service={s} />)}
-                        {sDbs.map((d) => <DatabaseChip key={d.id} db={d} />)}
-                      </>
-                    ) : (
-                      <span className="text-xs text-muted">No projects, services, or databases assigned</span>
-                    )}
-                  </div>
-                </div>
-
-                <CardFooter className="mt-auto">
-                  <a href={`#/containers/${sid}`} className="og-button og-button--sm">
-                    <Box className="w-3 h-3" />
-                    Containers →
-                  </a>
-                  {!sv.local && (
-                    <div className="flex items-center gap-1.5">
-                      <Button size="sm" onClick={() => testServer(sv)} disabled={testingId === sv.id}>
-                        {testingId === sv.id ? "Testing…" : "Test SSH"}
-                      </Button>
-                      <Button size="sm" variant="danger" onClick={() => removeServer(sv)} title="Remove server">
-                        <Trash2 className="w-3 h-3" />
-                      </Button>
+                  <div className="space-y-1.5">
+                    <span className="text-[10.5px] uppercase tracking-wider text-muted block">
+                      Connected Resources ({totalConnected})
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {totalConnected ? (
+                        <>
+                          {sProjects.map((p) => <ProjectChip key={p.id} project={p} />)}
+                          {sServices.map((s) => <ServiceChip key={s.id} service={s} />)}
+                          {sDbs.map((d) => <DatabaseChip key={d.id} db={d} />)}
+                        </>
+                      ) : (
+                        <span className="text-xs text-muted">No projects, services, or databases assigned</span>
+                      )}
                     </div>
-                  )}
-                </CardFooter>
-              </Card>
+                  </div>
+                </div>
+              </OgCard>
             );
           })}
         </div>
@@ -299,7 +301,7 @@ export function ServersPage({
       {meta && (
         <>
           <SectionTitle icon={<Key className="w-3.5 h-3.5 text-gold" />}>Veronica's SSH key</SectionTitle>
-          <Card>
+          <OgCard>
             <p className="text-xs text-muted mb-3">
               Authorize this key on each server you add (as the user Veronica will log in as; that user must be in the{" "}
               <span className="font-mono">docker</span> group).
@@ -307,7 +309,7 @@ export function ServersPage({
             <SecretCopyBox value={meta.publicKey} onCopied={() => onToast("Public key copied")} />
             <p className="text-xs text-muted mb-1.5">Run on the server:</p>
             <SecretCopyBox value={meta.authorize} onCopied={() => onToast("Command copied")} />
-          </Card>
+          </OgCard>
         </>
       )}
     </div>

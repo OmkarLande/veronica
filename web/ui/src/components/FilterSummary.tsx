@@ -1,5 +1,5 @@
+import { OgButton } from "@og-ui/react";
 import { RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
 
 export function FilterSummary({
   shown,
@@ -22,10 +22,10 @@ export function FilterSummary({
         <strong className="text-foreground font-mono">{total}</strong> {label}
       </span>
       {hasActiveFilters && (
-        <Button size="xs" variant="ghost" onClick={onReset} className="text-arc hover:text-foreground">
+        <OgButton variant="ghost" onClick={onReset} className="og-button--xs text-arc hover:text-foreground">
           <RotateCcw className="w-3 h-3" />
           Clear filters
-        </Button>
+        </OgButton>
       )}
     </div>
   );

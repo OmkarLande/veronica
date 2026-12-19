@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { OgEmptyState, OgSwitch } from "@og-ui/react";
+import { OgBadge, OgButton, OgDialog, OgEmptyState, OgInput, OgSwitch, OgTable } from "@og-ui/react";
 import { StatusDot } from "@/components/EntityChips";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { ago, cn, fmtBytes, storage } from "@/lib/utils";
@@ -315,15 +311,24 @@ export function SqlWorkbench({
       <div className="grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)] gap-4 items-stretch">
         <aside className="og-surface overflow-hidden flex flex-col min-h-0 max-h-[280px] lg:max-h-[78vh]">
           <div className="flex items-center gap-2 px-3.5 py-3 border-b border-border bg-card-2/40">
-            <input
+            <OgInput
               value={schemaFilter}
               onChange={(e) => setSchemaFilter(e.target.value)}
               placeholder="Filter tables & columns"
-              className="og-input og-input--sm w-full"
+              aria-label="Filter tables and columns"
+              className="og-input--sm w-full"
             />
-            <Button size="icon" variant="ghost" onClick={loadSchema} title="Refresh schema" className="h-8 w-8 shrink-0">
-              <RefreshCw className={cn("w-3.5 h-3.5", schemaLoading && "animate-spin")} />
-            </Button>
+            <OgButton
+              icon
+              size="sm"
+              variant="ghost"
+              onClick={loadSchema}
+              title="Refresh schema"
+              aria-label="Refresh schema"
+              className="shrink-0"
+            >
+              <RefreshCw className={cn("w-3.5 h-3.5", schemaLoading && "animate-spin")} aria-hidden="true" />
+            </OgButton>
           </div>
 
           <div className="overflow-y-auto flex-1 text-xs py-1.5">
@@ -390,14 +395,14 @@ export function SqlWorkbench({
 
         <section className="og-surface overflow-hidden flex flex-col min-w-0">
           <div className="flex items-center gap-2.5 border-b border-border bg-card-2/40 px-4 py-2.5 flex-wrap">
-            <Button size="sm" variant="primary" onClick={() => editorRef.current?.runCurrent()}>
+            <OgButton size="sm" variant="primary" onClick={() => editorRef.current?.runCurrent()}>
               ▶ Run
-            </Button>
-            <Button size="sm" onClick={() => editorRef.current?.runAll()}>
+            </OgButton>
+            <OgButton size="sm" onClick={() => editorRef.current?.runAll()}>
               ▶▶ Run all
-            </Button>
+            </OgButton>
             {db.readOnly ? (
-              <Badge>read-only</Badge>
+              <OgBadge>read-only</OgBadge>
             ) : (
               <OgSwitch
                 checked={allowWrite}
@@ -406,9 +411,9 @@ export function SqlWorkbench({
               />
             )}
             <span className="flex-1" />
-            <Button size="sm" variant="ghost" onClick={() => setHistOpen(true)}>
+            <OgButton size="sm" variant="ghost" onClick={() => setHistOpen(true)}>
               History
-            </Button>
+            </OgButton>
             <span className="hidden xl:inline text-[11px] text-muted">
               Ctrl+Enter run · Ctrl+Shift+Enter run all · Ctrl+Space complete
             </span>
@@ -525,11 +530,12 @@ export function SqlWorkbench({
                     return (
                       <>
                         <div className="flex items-center gap-2.5 px-4 py-2.5 border-b border-border flex-wrap">
-                          <input
+                          <OgInput
                             value={gridFilter}
                             onChange={(e) => setGridFilter(e.target.value)}
                             placeholder="Filter rows…"
-                            className="og-input og-input--sm w-60"
+                            aria-label="Filter result rows"
+                            className="og-input--sm w-60"
                           />
                           <span className="text-xs text-muted">
                             {gridFilter
@@ -537,13 +543,13 @@ export function SqlWorkbench({
                               : `${activeResult.rows.length.toLocaleString()} rows`}
                           </span>
                           {activeResult.truncated && (
-                            <Badge variant="gold">
+                            <OgBadge variant="warning">
                               first {activeResult.rows.length.toLocaleString()} of {activeResult.rowCount.toLocaleString()} rows
-                            </Badge>
+                            </OgBadge>
                           )}
                           <span className="flex-1" />
-                          <Button
-                            size="xs"
+                          <OgButton
+                            className="og-button--xs"
                             onClick={async () => {
                               const tsv = [
                                 activeResult.columns.map((c) => c.name).join("\t"),
@@ -556,9 +562,9 @@ export function SqlWorkbench({
                             }}
                           >
                             Copy
-                          </Button>
-                          <Button
-                            size="xs"
+                          </OgButton>
+                          <OgButton
+                            className="og-button--xs"
                             onClick={() => {
                               const base = `${db.name}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}`;
                               downloadBlob(
@@ -572,9 +578,9 @@ export function SqlWorkbench({
                             }}
                           >
                             CSV
-                          </Button>
-                          <Button
-                            size="xs"
+                          </OgButton>
+                          <OgButton
+                            className="og-button--xs"
                             onClick={() => {
                               const base = `${db.name}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}`;
                               downloadBlob(
@@ -591,7 +597,7 @@ export function SqlWorkbench({
                             }}
                           >
                             JSON
-                          </Button>
+                          </OgButton>
                         </div>
 
                         <div className="overflow-auto max-h-[55vh]">
@@ -668,9 +674,9 @@ export function SqlWorkbench({
                           </table>
                           {rows.length > rowLimit && (
                             <div className="p-2.5 text-center">
-                              <Button size="xs" onClick={() => setRowLimit(Infinity)}>
+                              <OgButton className="og-button--xs" onClick={() => setRowLimit(Infinity)}>
                                 Show all {rows.length.toLocaleString()} rows
-                              </Button>
+                              </OgButton>
                             </div>
                           )}
                           {rows.length === 0 && (
@@ -689,18 +695,23 @@ export function SqlWorkbench({
                                 {selectedCell.val !== null ? ` · ${selectedCell.val.length.toLocaleString()} chars` : ""}
                               </span>
                               <span className="flex-1" />
-                              <Button
-                                size="xs"
+                              <OgButton
+                                className="og-button--xs"
                                 onClick={async () => {
                                   await navigator.clipboard.writeText(selectedCell.val ?? "");
                                   onToast("Copied");
                                 }}
                               >
                                 Copy
-                              </Button>
-                              <Button size="xs" variant="ghost" onClick={() => setSelectedCell(null)}>
+                              </OgButton>
+                              <OgButton
+                                className="og-button--xs"
+                                variant="ghost"
+                                aria-label="Close cell inspector"
+                                onClick={() => setSelectedCell(null)}
+                              >
                                 ✕
-                              </Button>
+                              </OgButton>
                             </div>
                             <pre
                               className={cn(
@@ -738,37 +749,37 @@ export function SqlWorkbench({
         <span className="h-px flex-1 bg-border" />
       </div>
       {backups.length ? (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Status</TableHead>
-              <TableHead>When</TableHead>
-              <TableHead>Trigger</TableHead>
-              <TableHead>Where</TableHead>
-              <TableHead>Size</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <OgTable>
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>When</th>
+              <th>Trigger</th>
+              <th>Where</th>
+              <th>Size</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
             {backups.map((b) => (
-              <TableRow key={b.id}>
-                <TableCell>
+              <tr key={b.id}>
+                <td>
                   <StatusDot state={b.status} pulse />
                   {b.error && <span className="ml-2 text-xs text-bad">{b.error}</span>}
-                </TableCell>
-                <TableCell className="whitespace-nowrap">{ago(b.createdAt)}</TableCell>
-                <TableCell><Badge>{b.trigger}</Badge></TableCell>
-                <TableCell className="font-mono text-xs">
+                </td>
+                <td className="whitespace-nowrap">{ago(b.createdAt)}</td>
+                <td><OgBadge>{b.trigger}</OgBadge></td>
+                <td className="font-mono text-xs">
                   {b.location === "s3"
                     ? `s3://…/${b.key.split("/").slice(-1)[0]}`
                     : b.location === "local"
                     ? "this server"
                     : "—"}
-                </TableCell>
-                <TableCell className="whitespace-nowrap font-mono text-xs">
+                </td>
+                <td className="whitespace-nowrap font-mono text-xs">
                   {b.size ? fmtBytes(b.size) : "—"}
-                </TableCell>
-                <TableCell className="text-right">
+                </td>
+                <td className="text-right">
                   {b.location === "local" && b.status === "success" && (
                     <a
                       href={`/api/backups/${b.id}/download`}
@@ -777,11 +788,11 @@ export function SqlWorkbench({
                       Download
                     </a>
                   )}
-                </TableCell>
-              </TableRow>
+                </td>
+              </tr>
             ))}
-          </TableBody>
-        </Table>
+          </tbody>
+        </OgTable>
       ) : (
         <OgEmptyState
           compact
@@ -790,49 +801,47 @@ export function SqlWorkbench({
         />
       )}
 
-      <Dialog open={histOpen} onOpenChange={setHistOpen}>
-        <DialogContent title="Query history" drawer>
-          {hist.length ? (
-            <>
-              <div className="max-h-[75vh] overflow-y-auto space-y-2 mb-3">
-                {hist.map((h, i) => (
-                  <div
-                    key={i}
-                    onClick={() => {
-                      editorRef.current?.setValue(h.sql);
-                      setHistOpen(false);
-                      editorRef.current?.focus();
-                    }}
-                    className="og-surface og-surface--inset rounded-xl border border-border p-2.5 cursor-pointer hover:border-arc"
-                  >
-                    <div className="text-xs text-muted mb-1">
-                      <span className={h.ok ? "text-ok" : "text-bad"}>{h.ok ? "✔" : "✖"}</span>{" "}
-                      {ago(new Date(h.at).toISOString())} · {h.ms} ms
-                    </div>
-                    <pre className="m-0 font-mono text-xs whitespace-pre-wrap text-foreground">
-                      {h.sql.length > 400 ? h.sql.slice(0, 400) + "…" : h.sql}
-                    </pre>
+      <OgDialog open={histOpen} onOpenChange={setHistOpen} title="Query history" drawer>
+        {hist.length ? (
+          <>
+            <div className="max-h-[75vh] overflow-y-auto space-y-2 mb-3">
+              {hist.map((h, i) => (
+                <div
+                  key={i}
+                  onClick={() => {
+                    editorRef.current?.setValue(h.sql);
+                    setHistOpen(false);
+                    editorRef.current?.focus();
+                  }}
+                  className="og-surface og-surface--inset rounded-xl border border-border p-2.5 cursor-pointer hover:border-arc"
+                >
+                  <div className="text-xs text-muted mb-1">
+                    <span className={h.ok ? "text-ok" : "text-bad"}>{h.ok ? "✔" : "✖"}</span>{" "}
+                    {ago(new Date(h.at).toISOString())} · {h.ms} ms
                   </div>
-                ))}
-              </div>
-              <Button
-                size="sm"
-                variant="danger"
-                onClick={() => {
-                  storage.set(`vero.hist.${db.id}`, []);
-                  setHistTick((n) => n + 1);
-                  setHistOpen(false);
-                  onToast("History cleared");
-                }}
-              >
-                Clear history
-              </Button>
-            </>
-          ) : (
-            <OgEmptyState compact title="No queries yet" description="Executed SQL queries will appear here." />
-          )}
-        </DialogContent>
-      </Dialog>
+                  <pre className="m-0 font-mono text-xs whitespace-pre-wrap text-foreground">
+                    {h.sql.length > 400 ? h.sql.slice(0, 400) + "…" : h.sql}
+                  </pre>
+                </div>
+              ))}
+            </div>
+            <OgButton
+              size="sm"
+              variant="danger"
+              onClick={() => {
+                storage.set(`vero.hist.${db.id}`, []);
+                setHistTick((n) => n + 1);
+                setHistOpen(false);
+                onToast("History cleared");
+              }}
+            >
+              Clear history
+            </OgButton>
+          </>
+        ) : (
+          <OgEmptyState compact title="No queries yet" description="Executed SQL queries will appear here." />
+        )}
+      </OgDialog>
     </>
   );
 }

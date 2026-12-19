@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
-import { OgButton, OgCodeBlock, OgSegmented, OgStatus, useOgTheme } from "@og-ui/react";
+import { OgBadge, OgButton, OgCodeBlock, OgDialog, OgSegmented, OgStatus, useOgTheme } from "@og-ui/react";
 import {
   Activity,
   ArrowRight,
@@ -28,9 +28,6 @@ import {
 import { ArchitectureDiagram } from "@/components/ArchitectureDiagram";
 import { prerendered } from "@/lib/prerender";
 import { ReactorCore } from "@/components/charts/ReactorCore";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { useStreamer } from "@/lib/streamer";
 import { cn, storage } from "@/lib/utils";
 
@@ -550,10 +547,10 @@ export function HomePage({
           >
             {isDark ? <Sun className="w-4 h-4" aria-hidden="true" /> : <Moon className="w-4 h-4" aria-hidden="true" />}
           </OgButton>
-          <Button variant="primary" size="sm" shine onClick={primaryCta} className="vero-arrow-link">
+          <OgButton variant="primary" size="sm" shine onClick={primaryCta} className="vero-arrow-link">
             {isAuthenticated ? (user ? `Open Dashboard (${st.user(user)})` : "Open Dashboard") : "Sign in"}
             <ArrowRight className="w-3.5 h-3.5 vero-arrow-head" aria-hidden="true" />
-          </Button>
+          </OgButton>
         </div>
       </header>
 
@@ -564,9 +561,9 @@ export function HomePage({
             <OgStatus variant="success" pulse pill>
               SELF-HOSTED PAAS
             </OgStatus>
-            <Badge variant="outline" className="font-mono text-[11px]">
+            <OgBadge className="bg-transparent font-mono text-[11px]">
               SINGLE GO BINARY · MIT OPEN SOURCE
-            </Badge>
+            </OgBadge>
           </div>
 
           <h1 className="m-0 font-[var(--og-font-display)] text-4xl sm:text-5xl font-bold tracking-tight leading-[1.06] text-foreground">
@@ -580,17 +577,17 @@ export function HomePage({
           </p>
 
           <div className="flex items-center gap-3.5 flex-wrap pt-1">
-            <Button variant="primary" size="lg" shine onClick={primaryCta} className="vero-arrow-link">
+            <OgButton variant="primary" size="lg" shine onClick={primaryCta} className="vero-arrow-link">
               {isAuthenticated ? "Open Mission Control" : "Sign in to Control Panel"}
               <ArrowRight className="w-4 h-4 vero-arrow-head" aria-hidden="true" />
-            </Button>
-            <Button
+            </OgButton>
+            <OgButton
               size="lg"
               onClick={() => scrollToSection("home-quickstart")}
             >
               <Terminal className="w-4 h-4" aria-hidden="true" />
               Run with Docker
-            </Button>
+            </OgButton>
           </div>
 
           {/* Red Hat inspired crimson accent bar metric callout strip */}
@@ -768,10 +765,10 @@ export function HomePage({
             </h2>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <Badge variant="outline" className="font-mono text-[11px]">
+            <OgBadge className="bg-transparent font-mono text-[11px]">
               5 CORE SURFACES · SANITIZED SCREENS
-            </Badge>
-            <Button
+            </OgBadge>
+            <OgButton
               size="sm"
               onClick={() => setTourUserPaused((p) => !p)}
               aria-pressed={tourUserPaused}
@@ -779,7 +776,7 @@ export function HomePage({
             >
               {tourUserPaused ? <Play className="w-3.5 h-3.5" aria-hidden="true" /> : <Pause className="w-3.5 h-3.5" aria-hidden="true" />}
               <span>{tourUserPaused ? "Auto-play paused" : "Auto-advancing"}</span>
-            </Button>
+            </OgButton>
           </div>
         </div>
 
@@ -818,7 +815,7 @@ export function HomePage({
                     <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-foreground/75">
                       {s.eyebrow}
                     </span>
-                    <Badge variant={selected ? "arc" : "default"}>{`0${idx + 1}`}</Badge>
+                    <OgBadge variant={selected ? 6 : undefined}>{`0${idx + 1}`}</OgBadge>
                   </div>
                   <div className="font-[var(--og-font-display)] text-[15px] font-bold text-foreground mt-1">
                     {s.label}
@@ -866,13 +863,13 @@ export function HomePage({
                     <strong className="text-foreground text-xs block truncate">{activeScreen.title}</strong>
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {activeScreen.callouts.map((pill) => (
-                        <Badge key={pill} className="font-mono text-[10.5px]">
+                        <OgBadge key={pill} className="font-mono text-[10.5px]">
                           {pill}
-                        </Badge>
+                        </OgBadge>
                       ))}
                     </div>
                   </div>
-                  <Button
+                  <OgButton
                     size="sm"
                     onClick={() => openLightboxAt(tourIdx)}
                     aria-label={`Expand ${activeScreen.label} screenshot`}
@@ -880,7 +877,7 @@ export function HomePage({
                   >
                     <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
                     Expand
-                  </Button>
+                  </OgButton>
                 </figcaption>
               </figure>
             </div>
@@ -914,7 +911,7 @@ export function HomePage({
               Everything your VPS needs in one pane
             </h2>
           </div>
-          <Badge variant="outline">Built on OG UI · 7 Themes</Badge>
+          <OgBadge className="bg-transparent">Built on OG UI · 7 Themes</OgBadge>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -934,9 +931,9 @@ export function HomePage({
               <p className="m-0 text-xs text-muted leading-relaxed flex-1">{f.desc}</p>
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {f.badges.map((b) => (
-                  <Badge key={b} className="font-mono text-[10.5px]">
+                  <OgBadge key={b} className="font-mono text-[10.5px]">
                     {b}
-                  </Badge>
+                  </OgBadge>
                 ))}
               </div>
             </article>
@@ -947,8 +944,8 @@ export function HomePage({
         <div className="vero-home-reveal og-card !p-5 sm:!p-6 lg:!p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
           <div className="lg:col-span-5 space-y-4">
             <div className="flex items-center gap-2 flex-wrap">
-              <Badge variant="arc">veronica.yml</Badge>
-              <Badge>Similar to Docker + Jenkins Pipelines</Badge>
+              <OgBadge variant={6}>veronica.yml</OgBadge>
+              <OgBadge>Similar to Docker + Jenkins Pipelines</OgBadge>
             </div>
             <h3 className="m-0 font-[var(--og-font-display)] text-xl sm:text-2xl font-bold text-foreground">
               Jenkins-style stage pipelines without running Jenkins
@@ -970,9 +967,9 @@ export function HomePage({
                     <strong className="text-foreground">{stItem.name}</strong>
                     <code className="font-mono text-[11px] text-muted truncate">{stItem.runner}</code>
                   </div>
-                  <Badge variant={stItem.status === "live" ? "ok" : "default"} className="font-mono text-[10.5px] shrink-0">
+                  <OgBadge variant={stItem.status === "live" ? "success" : undefined} className="font-mono text-[10.5px] shrink-0">
                     {stItem.time}
-                  </Badge>
+                  </OgBadge>
                 </div>
               ))}
             </div>
@@ -1087,16 +1084,18 @@ export function HomePage({
           >
             Docker Hub <ExternalLink className="w-3 h-3" aria-hidden="true" />
           </a>
-          <Button variant="primary" size="sm" onClick={primaryCta}>
+          <OgButton variant="primary" size="sm" onClick={primaryCta}>
             {isAuthenticated ? "Open Dashboard" : "Sign in"}
-          </Button>
+          </OgButton>
         </div>
       </footer>
 
       {/* Screenshot Lightbox Dialog */}
-      <Dialog open={lightboxOpen} onOpenChange={setLightboxOpen}>
-        <DialogContent
-          wide
+      {lightboxOpen && (
+        <OgDialog
+          open
+          onOpenChange={setLightboxOpen}
+          className="og-dialog--wide"
           title={lightboxScreen.label}
           description={lightboxScreen.title}
         >
@@ -1112,32 +1111,32 @@ export function HomePage({
             </div>
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-2">
-                <Button
+                <OgButton
                   size="sm"
                   onClick={() => setLightboxIdx((i) => (i - 1 + TOUR_SCREENS.length) % TOUR_SCREENS.length)}
                 >
                   <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                   Prev screen
-                </Button>
-                <Button
+                </OgButton>
+                <OgButton
                   size="sm"
                   onClick={() => setLightboxIdx((i) => (i + 1) % TOUR_SCREENS.length)}
                 >
                   Next screen
                   <ChevronRight className="w-4 h-4" aria-hidden="true" />
-                </Button>
+                </OgButton>
                 <span className="font-mono text-xs text-muted ml-1">
                   {lightboxIdx + 1} / {TOUR_SCREENS.length}
                 </span>
               </div>
-              <Button variant="primary" size="sm" onClick={() => { setLightboxOpen(false); primaryCta(); }}>
+              <OgButton variant="primary" size="sm" onClick={() => { setLightboxOpen(false); primaryCta(); }}>
                 {isAuthenticated ? "Open Dashboard" : "Sign in to Try Live"}
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </Button>
+              </OgButton>
             </div>
           </div>
-        </DialogContent>
-      </Dialog>
+        </OgDialog>
+      )}
     </main>
   );
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { OgAlert, OgEmptyState } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton, OgEmptyState, OgInput, OgSegmented, OgSelect, OgTable } from "@og-ui/react";
 import { Layers, Play, RefreshCw, RotateCcw, Search, Square, Terminal } from "lucide-react";
 import {
   ControlPlaneChip,
@@ -12,11 +12,7 @@ import {
 import { FilterSummary } from "@/components/FilterSummary";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { BrandIcon, SegmentedPills } from "@/components/TechIcon";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { BrandIcon } from "@/components/TechIcon";
 import { api, fetchServerContainers, loadTopology, serverNameOf } from "@/lib/api";
 import { matchContainer, normServer } from "@/lib/graph";
 import { storage } from "@/lib/utils";
@@ -181,28 +177,28 @@ export function ContainersPage({
   const hasActiveFilters = q !== "" || stateFilter !== "all" || ownerFilter !== "all";
 
   const renderTable = (rows: CtrEntry[]) => (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Container</TableHead>
-          <TableHead>Connected To</TableHead>
-          <TableHead>Image</TableHead>
-          <TableHead>State</TableHead>
-          <TableHead className="og-table__num">CPU</TableHead>
-          <TableHead className="og-table__num">Memory</TableHead>
-          <TableHead />
-        </TableRow>
-      </TableHeader>
-      <TableBody>
+    <OgTable>
+      <thead>
+        <tr>
+          <th>Container</th>
+          <th>Connected To</th>
+          <th>Image</th>
+          <th>State</th>
+          <th className="og-table__num">CPU</th>
+          <th className="og-table__num">Memory</th>
+          <th />
+        </tr>
+      </thead>
+      <tbody>
         {rows.map(({ c, sid, link }) => {
           const cname = c.name || c.id?.slice(0, 12) || "unnamed";
           return (
-          <TableRow key={`${sid}:${c.id}:${cname}`}>
-            <TableCell>
+          <tr key={`${sid}:${c.id}:${cname}`}>
+            <td className="align-middle">
               <strong>{cname}</strong>
               <div className="text-xs text-muted">{c.status}</div>
-            </TableCell>
-            <TableCell>
+            </td>
+            <td className="align-middle">
               <div className="flex flex-wrap gap-1.5">
                 {selectedServer === "all" && <ServerChip serverId={sid} servers={graph.servers} />}
                 {link.project && (
@@ -217,47 +213,47 @@ export function ContainersPage({
                   link.databases.length === 0 &&
                   !link.isControlPlane && <span className="text-xs text-muted">Unlinked</span>}
               </div>
-            </TableCell>
-            <TableCell className="font-mono text-xs">{c.image}</TableCell>
-            <TableCell><StatusDot state={c.state} /></TableCell>
-            <TableCell className="og-table__num font-mono text-xs whitespace-nowrap">{c.cpu || "—"}</TableCell>
-            <TableCell className="og-table__num font-mono text-xs whitespace-nowrap">{c.mem || "—"}</TableCell>
-            <TableCell>
+            </td>
+            <td className="font-mono text-xs align-middle">{c.image}</td>
+            <td className="align-middle"><StatusDot state={c.state} /></td>
+            <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.cpu || "—"}</td>
+            <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.mem || "—"}</td>
+            <td className="align-middle">
               <div className="flex items-center justify-end gap-1.5">
                 {link.databases.length === 0 && link.dbCandidate && (
-                  <Button
+                  <OgButton
                     size="sm"
-                    variant="gold"
+                    className="og-button--warning"
                     onClick={() => onConnectDbContainer({ container: cname, serverId: sid, kind: link.dbCandidate! })}
                   >
                     + Connect DB
-                  </Button>
+                  </OgButton>
                 )}
-                <Button size="sm" onClick={() => ctrLogs(cname, sid)}>
-                  <Terminal className="w-3 h-3" />
+                <OgButton size="sm" onClick={() => ctrLogs(cname, sid)}>
+                  <Terminal className="w-3 h-3" aria-hidden="true" />
                   Logs
-                </Button>
+                </OgButton>
                 {c.state === "running" ? (
                   <>
-                    <Button size="sm" onClick={() => ctrOp(cname, sid, "restart")} title="Restart">
-                      <RotateCcw className="w-3 h-3" />
-                    </Button>
-                    <Button size="sm" variant="danger" onClick={() => ctrOp(cname, sid, "stop")} title="Stop">
-                      <Square className="w-3 h-3" />
-                    </Button>
+                    <OgButton size="sm" icon onClick={() => ctrOp(cname, sid, "restart")} title="Restart" aria-label={`Restart ${cname}`}>
+                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    </OgButton>
+                    <OgButton size="sm" icon variant="danger" onClick={() => ctrOp(cname, sid, "stop")} title="Stop" aria-label={`Stop ${cname}`}>
+                      <Square className="w-3 h-3" aria-hidden="true" />
+                    </OgButton>
                   </>
                 ) : (
-                  <Button size="sm" onClick={() => ctrOp(cname, sid, "start")} title="Start">
-                    <Play className="w-3 h-3" />
-                  </Button>
+                  <OgButton size="sm" icon onClick={() => ctrOp(cname, sid, "start")} title="Start" aria-label={`Start ${cname}`}>
+                    <Play className="w-3 h-3" aria-hidden="true" />
+                  </OgButton>
                 )}
               </div>
-            </TableCell>
-          </TableRow>
+            </td>
+          </tr>
           );
         })}
-      </TableBody>
-    </Table>
+      </tbody>
+    </OgTable>
   );
 
   const grouped = (() => {
@@ -307,19 +303,20 @@ export function ContainersPage({
         micro="DOCKER FLEET"
         sub="Every container across your servers, automatically linked to its Project, Service, or Databases."
         actions={
-          <Button onClick={onRefresh}>
-            <RefreshCw className="w-3.5 h-3.5" />
+          <OgButton onClick={onRefresh}>
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             Refresh
-          </Button>
+          </OgButton>
         }
       />
 
       <div className="space-y-2.5 mb-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <SegmentedPills
+          <OgSegmented
             label="Filter by server"
+            size="sm"
             value={selectedServer}
-            onChange={switchServer}
+            onValueChange={switchServer}
             options={[
               { value: "all", label: "All servers" },
               ...graph.servers.map((sv) => ({
@@ -330,7 +327,7 @@ export function ContainersPage({
           />
 
           <div className="flex items-center gap-2 flex-wrap">
-            <Select
+            <OgSelect
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as "name" | "state" | "cpu" | "mem")}
               className="w-auto text-xs"
@@ -340,46 +337,49 @@ export function ContainersPage({
               <option value="state">Sort: Running first</option>
               <option value="cpu">Sort: CPU ↓</option>
               <option value="mem">Sort: Memory ↓</option>
-            </Select>
+            </OgSelect>
 
-            <Button
+            <OgButton
               size="sm"
-              variant={groupByProject ? "primary" : "default"}
+              variant={groupByProject ? "primary" : undefined}
               onClick={() => setGroupByProject((v) => !v)}
             >
-              <Layers className="w-3.5 h-3.5" />
+              <Layers className="w-3.5 h-3.5" aria-hidden="true" />
               Group by project
-            </Button>
+            </OgButton>
           </div>
         </div>
 
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[240px] max-w-[380px]">
-            <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
-            <Input
+            <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
+            <OgInput
               data-page-search="true"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Filter container, image, project, or DB… (Press F)"
+              aria-label="Filter containers"
               className="!pl-10"
             />
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <SegmentedPills
+            <OgSegmented
               label="Filter by state"
+              size="sm"
               value={stateFilter}
-              onChange={setStateFilter}
+              onValueChange={setStateFilter}
               options={[
                 { value: "all", label: "All", count: entries.length },
                 { value: "running", label: "Running", count: entries.filter((e) => e.c.state === "running").length },
                 { value: "stopped", label: "Stopped", count: entries.filter((e) => e.c.state !== "running").length },
               ]}
             />
-            <SegmentedPills
+            <OgSegmented
               label="Filter by owner"
+              size="sm"
               value={ownerFilter}
-              onChange={setOwnerFilter}
+              onValueChange={setOwnerFilter}
               options={[
                 { value: "all", label: "All owners" },
                 { value: "project", label: "Projects" },
@@ -417,7 +417,7 @@ export function ContainersPage({
         <OgAlert variant="danger" role="alert" title="Could not fetch containers">
           <div className="flex items-center justify-between gap-4">
             <span>{err}</span>
-            <Button size="sm" onClick={onRefresh}>Retry</Button>
+            <OgButton size="sm" onClick={onRefresh}>Retry</OgButton>
           </div>
         </OgAlert>
       ) : loading ? (
@@ -428,7 +428,7 @@ export function ContainersPage({
           description="Try switching server or clearing your active filters."
           actions={
             hasActiveFilters ? (
-              <Button
+              <OgButton
                 size="sm"
                 onClick={() => {
                   setQ("");
@@ -437,7 +437,7 @@ export function ContainersPage({
                 }}
               >
                 Clear filters
-              </Button>
+              </OgButton>
             ) : undefined
           }
         />
@@ -447,7 +447,7 @@ export function ContainersPage({
         <div className="space-y-4">
           {grouped.map((g) => (
             <div key={g.title}>
-              <SectionTitle icon={<BrandIcon name={g.icon} className="w-3.5 h-3.5 text-arc" />} right={<Badge>{g.items.length}</Badge>}>
+              <SectionTitle icon={<BrandIcon name={g.icon} className="w-3.5 h-3.5 text-arc" />} right={<OgBadge>{g.items.length}</OgBadge>}>
                 {g.href ? (
                   <a href={g.href} className="text-foreground hover:text-arc">{g.title}</a>
                 ) : (

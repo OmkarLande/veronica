@@ -1,7 +1,6 @@
-import { OgChip } from "@og-ui/react";
+import { OgBadge, OgChip } from "@og-ui/react";
 import { Server } from "lucide-react";
 import { DatabaseChip, ProjectChip, ServiceChip } from "@/components/EntityChips";
-import { Badge } from "@/components/ui/badge";
 import { normServer } from "@/lib/graph";
 import { useStreamer } from "@/lib/streamer";
 import { cn } from "@/lib/utils";
@@ -52,7 +51,7 @@ export function FleetTopology({
                 <Server className="w-3.5 h-3.5 text-muted" />
                 <span>{sv.local ? "local" : sv.name}</span>
                 {sv.local ? (
-                  <Badge variant="arc" className="text-[10px]">control</Badge>
+                  <OgBadge variant={6} className="text-[10px]">control</OgBadge>
                 ) : (
                   <span className="font-mono text-[11px] font-normal text-muted">{st.host(sv.host)}</span>
                 )}

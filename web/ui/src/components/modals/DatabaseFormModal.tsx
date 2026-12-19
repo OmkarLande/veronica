@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
-import { OgCheckbox } from "@og-ui/react";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Input, Select } from "@/components/ui/input";
+import { OgAlert, OgButton, OgCheckbox, OgDialog, OgInput, OgSelect } from "@og-ui/react";
+import { OgPasswordInput } from "@/components/OgPasswordInput";
 import { useAccounts } from "@/components/AccountPicker";
 import { api } from "@/lib/api";
 import type { DBConn, ServerItem } from "@/types";
@@ -104,137 +102,102 @@ export function DatabaseFormModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={editing ? `Settings · ${db?.name}` : "Add database connection"} size="lg">
-        <form onSubmit={submit} className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block text-xs text-muted">
-              Name
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="expense-db" required className="mt-1.5" />
-            </label>
-            <label className="block text-xs text-muted">
-              Engine
-              <Select value={kind} onChange={(e) => setKind(e.target.value as "postgres" | "mysql")} className="mt-1.5">
-                <option value="postgres">postgres</option>
-                <option value="mysql">mysql</option>
-              </Select>
-            </label>
+    <OgDialog
+      open={open}
+      onOpenChange={(o) => !busy && onOpenChange(o)}
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
+      title={editing ? `Settings · ${db?.name}` : "Add database connection"}
+      className="og-dialog--lg"
+    >
+      <form onSubmit={submit} className="space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <OgInput label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="expense-db" required />
+          <OgSelect label="Engine" value={kind} onChange={(e) => setKind(e.target.value as "postgres" | "mysql")}>
+            <option value="postgres">postgres</option>
+            <option value="mysql">mysql</option>
+          </OgSelect>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <OgSelect label="Server (where queries & backups run)" value={serverId} onChange={(e) => setServerId(e.target.value)}>
+            {servers.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.local ? "local (this server)" : `${s.name} · ${s.user}@${s.host}`}
+              </option>
+            ))}
+          </OgSelect>
+          <div>
+            <OgInput
+              label="Docker network"
+              list="vero-db-nets"
+              value={network}
+              onChange={(e) => setNetwork(e.target.value)}
+              placeholder="default: veronica / server default"
+            />
+            <datalist id="vero-db-nets">
+              {networks.map((n) => (
+                <option key={n} value={n} />
+              ))}
+            </datalist>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block text-xs text-muted">
-              Server (where queries &amp; backups run)
-              <Select value={serverId} onChange={(e) => setServerId(e.target.value)} className="mt-1.5">
-                {servers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.local ? "local (this server)" : `${s.name} · ${s.user}@${s.host}`}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <label className="block text-xs text-muted">
-              Docker network
-              <Input
-                list="vero-db-nets"
-                value={network}
-                onChange={(e) => setNetwork(e.target.value)}
-                placeholder="default: veronica / server default"
-                className="mt-1.5"
-              />
-              <datalist id="vero-db-nets">
-                {networks.map((n) => (
-                  <option key={n} value={n} />
-                ))}
-              </datalist>
-            </label>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block text-xs text-muted">
-              Host
-              <Input value={host} onChange={(e) => setHost(e.target.value)} placeholder="vero-svc-pg or db.example.com" required className="mt-1.5" />
-            </label>
-            <label className="block text-xs text-muted">
-              Port
-              <Input type="number" value={port} onChange={(e) => setPort(e.target.value)} placeholder="5432 / 3306" className="mt-1.5" />
-            </label>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block text-xs text-muted">
-              User
-              <Input value={user} onChange={(e) => setUser(e.target.value)} required className="mt-1.5" />
-            </label>
-            <label className="block text-xs text-muted">
-              Password
-              <Input
-                type="password"
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={db?.hasPassword ? "•••••• saved — leave empty to keep" : ""}
-                className="mt-1.5"
-              />
-            </label>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block text-xs text-muted">
-              Database
-              <Input value={database} onChange={(e) => setDatabase(e.target.value)} required className="mt-1.5" />
-            </label>
-            <label className="block text-xs text-muted">
-              SSL mode (Postgres)
-              <Select value={sslMode} onChange={(e) => setSslMode(e.target.value)} className="mt-1.5">
-                <option value="">default (prefer)</option>
-                <option value="disable">disable</option>
-                <option value="prefer">prefer</option>
-                <option value="require">require</option>
-                <option value="verify-full">verify-full</option>
-              </Select>
-            </label>
-          </div>
-          <OgCheckbox
-            checked={readOnly}
-            onChange={(e) => setReadOnly(e.target.checked)}
-            label='Read-only connection (blocks writes even if "allow writes" is ticked)'
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <OgInput label="Host" value={host} onChange={(e) => setHost(e.target.value)} placeholder="vero-svc-pg or db.example.com" required />
+          <OgInput label="Port" type="number" value={port} onChange={(e) => setPort(e.target.value)} placeholder="5432 / 3306" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <OgInput label="User" value={user} onChange={(e) => setUser(e.target.value)} required />
+          <OgPasswordInput
+            label="Password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={db?.hasPassword ? "•••••• saved — leave empty to keep" : ""}
           />
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <label className="block text-xs text-muted">
-              Scheduled backups
-              <Select
-                value={backupSchedule}
-                onChange={(e) => setBackupSchedule(e.target.value as "off" | "daily" | "weekly")}
-                className="mt-1.5"
-              >
-                <option value="off">off</option>
-                <option value="daily">daily</option>
-                <option value="weekly">weekly</option>
-              </Select>
-            </label>
-            <label className="block text-xs text-muted">
-              Hour (0–23)
-              <Input type="number" min={0} max={23} value={backupHour} onChange={(e) => setBackupHour(Number(e.target.value))} className="mt-1.5" />
-            </label>
-            <label className="block text-xs text-muted">
-              Keep last N
-              <Input type="number" min={1} max={365} value={backupKeep} onChange={(e) => setBackupKeep(Number(e.target.value))} className="mt-1.5" />
-            </label>
-          </div>
-          {backupAccounts && backupAccounts.length > 1 && (
-            <label className="block text-xs text-muted">
-              Backup bucket
-              <Select value={backupAccount} onChange={(e) => setBackupAccount(e.target.value)} className="mt-1.5">
-                <option value="">Default ({backupAccounts[0].name})</option>
-                {backupAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </Select>
-            </label>
-          )}
-          {err && <p className="text-xs text-bad">{err}</p>}
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button variant="primary" type="submit" loading={busy}>
-              {busy ? "Saving…" : editing ? "Save" : "Add connection"}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <OgInput label="Database" value={database} onChange={(e) => setDatabase(e.target.value)} required />
+          <OgSelect label="SSL mode (Postgres)" value={sslMode} onChange={(e) => setSslMode(e.target.value)}>
+            <option value="">default (prefer)</option>
+            <option value="disable">disable</option>
+            <option value="prefer">prefer</option>
+            <option value="require">require</option>
+            <option value="verify-full">verify-full</option>
+          </OgSelect>
+        </div>
+        <OgCheckbox
+          checked={readOnly}
+          onChange={(e) => setReadOnly(e.target.checked)}
+          label='Read-only connection (blocks writes even if "allow writes" is ticked)'
+        />
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <OgSelect
+            label="Scheduled backups"
+            value={backupSchedule}
+            onChange={(e) => setBackupSchedule(e.target.value as "off" | "daily" | "weekly")}
+          >
+            <option value="off">off</option>
+            <option value="daily">daily</option>
+            <option value="weekly">weekly</option>
+          </OgSelect>
+          <OgInput label="Hour (0–23)" type="number" min={0} max={23} value={backupHour} onChange={(e) => setBackupHour(Number(e.target.value))} />
+          <OgInput label="Keep last N" type="number" min={1} max={365} value={backupKeep} onChange={(e) => setBackupKeep(Number(e.target.value))} />
+        </div>
+        {backupAccounts && backupAccounts.length > 1 && (
+          <OgSelect label="Backup bucket" value={backupAccount} onChange={(e) => setBackupAccount(e.target.value)}>
+            <option value="">Default ({backupAccounts[0].name})</option>
+            {backupAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </OgSelect>
+        )}
+        {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
+        <div className="flex justify-end gap-2 pt-2">
+          <OgButton variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</OgButton>
+          <OgButton variant="primary" type="submit" loading={busy}>
+            {busy ? "Saving…" : editing ? "Save" : "Add connection"}
+          </OgButton>
+        </div>
+      </form>
+    </OgDialog>
   );
 }

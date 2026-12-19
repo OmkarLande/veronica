@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { OgAlert } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton } from "@og-ui/react";
 import { HardDrive, Settings, Trash2 } from "lucide-react";
 import { ServerChip } from "@/components/EntityChips";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { SqlWorkbench } from "@/components/SqlWorkbench";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { useStreamer } from "@/lib/streamer";
@@ -99,39 +97,32 @@ export function DatabaseDetailPage({
       <PageHeader
         title={db.name}
         micro={db.kind.toUpperCase()}
-        breadcrumbs={
-          <>
-            <span className="og-breadcrumb__item">
-              <a href="#/databases" className="og-breadcrumb__link">Databases</a>
-            </span>
-            <span className="og-breadcrumb__sep" aria-hidden="true">/</span>
-            <span className="og-breadcrumb__item">
-              <span className="og-breadcrumb__link" aria-current="page">{db.name}</span>
-            </span>
-          </>
-        }
+        breadcrumbs={[
+          { label: "Databases", href: "#/databases" },
+          { label: db.name },
+        ]}
         sub={
           <>
             <ServerChip serverId={db.serverId} servers={servers} />
             <span className="font-mono text-xs">{st.user(db.user)}@{st.host(db.host)}/{db.database}</span>
-            {db.readOnly && <Badge variant="gold">read-only</Badge>}
+            {db.readOnly && <OgBadge variant="warning">read-only</OgBadge>}
           </>
         }
         actions={
           <>
-            <Button onClick={testDb} loading={testing}>{testing ? "Testing…" : "Test"}</Button>
-            <Button variant="gold" onClick={backupNow} loading={backingUp}>
-              {!backingUp && <HardDrive className="w-3.5 h-3.5" />}
+            <OgButton onClick={testDb} loading={testing}>{testing ? "Testing…" : "Test"}</OgButton>
+            <OgButton className="og-button--warning" onClick={backupNow} loading={backingUp}>
+              {!backingUp && <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />}
               {backingUp ? "Starting…" : "Backup now"}
-            </Button>
-            <Button onClick={() => onEditDb(db)}>
-              <Settings className="w-3.5 h-3.5" />
+            </OgButton>
+            <OgButton onClick={() => onEditDb(db)}>
+              <Settings className="w-3.5 h-3.5" aria-hidden="true" />
               Settings
-            </Button>
-            <Button variant="danger" onClick={removeDb}>
-              <Trash2 className="w-3.5 h-3.5" />
+            </OgButton>
+            <OgButton variant="danger" onClick={removeDb}>
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
               Remove
-            </Button>
+            </OgButton>
           </>
         }
       />

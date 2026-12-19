@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Input, Select } from "@/components/ui/input";
+import { OgAlert, OgButton, OgDialog, OgInput, OgSelect } from "@og-ui/react";
+import { OgPasswordInput } from "@/components/OgPasswordInput";
 import { api } from "@/lib/api";
 import type { ServerItem, Service, Template } from "@/types";
 
@@ -65,100 +64,106 @@ export function InstallServiceModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={result ? `${template.name} is up` : `Install ${template.name}`} size="lg">
-        {result ? (
-          <div className="space-y-3 text-sm">
-            <p className="m-0">
-              Reachable inside the server at{" "}
-              <span className="font-mono text-arc">
-                {result.service.container}:{result.service.port}
-              </span>
-              {result.service.domain && (
-                <>
-                  {" "}
-                  and at{" "}
-                  <a href={`https://${result.service.domain}`} target="_blank" rel="noopener" className="text-arc underline">
-                    {result.service.domain}
-                  </a>
-                </>
-              )}
-              .
-            </p>
-            {Object.keys(result.values).length > 0 && (
+    <OgDialog
+      open={open}
+      onOpenChange={(o) => !busy && onOpenChange(o)}
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
+      title={result ? `${template.name} is up` : `Install ${template.name}`}
+      className="og-dialog--lg"
+    >
+      {result ? (
+        <div className="space-y-3 text-sm">
+          <p className="m-0">
+            Reachable inside the server at{" "}
+            <span className="font-mono text-arc">
+              {result.service.container}:{result.service.port}
+            </span>
+            {result.service.domain && (
               <>
-                <p className="m-0 text-xs text-muted-fg">
-                  <strong>Save these now.</strong> They're stored on the server in the service's{" "}
-                  <span className="font-mono">.env</span> file, but this is the only time Veronica shows them.
-                </p>
-                <div className="og-surface og-surface--inset rounded-xl border border-dashed border-gold/55 p-3 font-mono text-xs break-all">
-                  {Object.entries(result.values).map(([k, v]) => (
-                    <div key={k}>
-                      {k}={v}
-                    </div>
-                  ))}
-                </div>
+                {" "}
+                and at{" "}
+                <a href={`https://${result.service.domain}`} target="_blank" rel="noopener" className="text-arc underline">
+                  {result.service.domain}
+                </a>
               </>
             )}
-            {result.routeWarning && <p className="text-xs text-bad">{result.routeWarning}</p>}
-            <div className="flex justify-end">
-              <Button variant="primary" onClick={() => onOpenChange(false)}>Done</Button>
-            </div>
+            .
+          </p>
+          {Object.keys(result.values).length > 0 && (
+            <>
+              <p className="m-0 text-xs text-muted-fg">
+                <strong>Save these now.</strong> They're stored on the server in the service's{" "}
+                <span className="font-mono">.env</span> file, but this is the only time Veronica shows them.
+              </p>
+              <div className="og-surface og-surface--inset rounded-xl border border-dashed border-gold/55 p-3 font-mono text-xs break-all">
+                {Object.entries(result.values).map(([k, v]) => (
+                  <div key={k}>
+                    {k}={v}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          {result.routeWarning && <OgAlert variant="warning">{result.routeWarning}</OgAlert>}
+          <div className="flex justify-end">
+            <OgButton variant="primary" onClick={() => onOpenChange(false)}>Done</OgButton>
           </div>
-        ) : (
-          <form onSubmit={submit} className="space-y-3">
-            <p className="text-xs text-muted m-0">{template.description}</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="block text-xs text-muted">
-                Name
-                <Input value={name} onChange={(e) => setName(e.target.value)} required className="mt-1.5" />
-              </label>
-              <label className="block text-xs text-muted">
-                Server
-                <Select value={serverId} onChange={(e) => setServerId(e.target.value)} className="mt-1.5">
-                  {servers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.local ? "local (this server)" : `${s.name} · ${s.user}@${s.host}`}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-            </div>
-            <p className="text-xs text-muted -mt-1">
-              Other apps on that server reach it at <span className="font-mono">vero-svc-&lt;name&gt;:{template.port}</span>.
-            </p>
-            <label className="block text-xs text-muted">
-              Domain {template.public ? "(recommended)" : "(usually leave empty for databases)"}
-              <Input
-                value={domain}
-                onChange={(e) => setDomain(e.target.value)}
-                placeholder={template.public ? "status.example.com" : ""}
-                className="mt-1.5"
+        </div>
+      ) : (
+        <form onSubmit={submit} className="space-y-3">
+          <p className="text-xs text-muted m-0">{template.description}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <OgInput label="Name" value={name} onChange={(e) => setName(e.target.value)} required />
+            <OgSelect label="Server" value={serverId} onChange={(e) => setServerId(e.target.value)}>
+              {servers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.local ? "local (this server)" : `${s.name} · ${s.user}@${s.host}`}
+                </option>
+              ))}
+            </OgSelect>
+          </div>
+          <p className="text-xs text-muted -mt-1">
+            Other apps on that server reach it at <span className="font-mono">vero-svc-&lt;name&gt;:{template.port}</span>.
+          </p>
+          <OgInput
+            label={`Domain ${template.public ? "(recommended)" : "(usually leave empty for databases)"}`}
+            value={domain}
+            onChange={(e) => setDomain(e.target.value)}
+            placeholder={template.public ? "status.example.com" : ""}
+          />
+          {template.fields.map((f) =>
+            f.secret ? (
+              <OgPasswordInput
+                key={f.key}
+                label={f.label}
+                autoComplete="new-password"
+                value={values[f.key] || ""}
+                onChange={(e) => setValues((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                placeholder={f.generate ? "leave empty to generate" : ""}
               />
-            </label>
-            {template.fields.map((f) => (
-              <label key={f.key} className="block text-xs text-muted">
-                {f.label}
-                <Input
-                  type={f.secret ? "password" : "text"}
-                  autoComplete={f.secret ? "new-password" : "off"}
-                  value={values[f.key] || ""}
-                  onChange={(e) => setValues((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                  placeholder={f.generate ? "leave empty to generate" : ""}
-                  className="mt-1.5"
-                />
-              </label>
-            ))}
-            {err && <p className="text-xs text-bad">{err}</p>}
-            <div className="flex justify-end gap-2 pt-2">
-              <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-              <Button variant="primary" type="submit" loading={busy}>
-                {busy ? "Deploying… (pulling image)" : `Deploy ${template.name}`}
-              </Button>
-            </div>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
+            ) : (
+              <OgInput
+                key={f.key}
+                label={f.label}
+                type="text"
+                autoComplete="off"
+                value={values[f.key] || ""}
+                onChange={(e) => setValues((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                placeholder={f.generate ? "leave empty to generate" : ""}
+              />
+            )
+          )}
+          {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
+          <div className="flex justify-end gap-2 pt-2">
+            <OgButton variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</OgButton>
+            <OgButton variant="primary" type="submit" loading={busy}>
+              {busy ? "Deploying… (pulling image)" : `Deploy ${template.name}`}
+            </OgButton>
+          </div>
+        </form>
+      )}
+    </OgDialog>
   );
 }

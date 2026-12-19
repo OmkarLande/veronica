@@ -1,11 +1,8 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Lock, Rocket } from "lucide-react";
-import { OgAlert } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton, OgDialog, OgInput, OgSelect } from "@og-ui/react";
+import { OgPasswordInput } from "@/components/OgPasswordInput";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Input, Select } from "@/components/ui/input";
 import { api, loadTopology } from "@/lib/api";
 import type { Deployment, Project, ServerItem, VercelMigrationPlan } from "@/types";
 
@@ -113,125 +110,121 @@ export function MigrateVercelModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={`Migrate to VPS · ${plan?.name || ""}`} wide>
-        {!plan ? (
-          err ? <OgAlert variant="danger">{err}</OgAlert> : <PageSkeleton cards={2} />
-        ) : (
-          <div className="space-y-4">
-            <div className="og-surface og-surface--inset grid grid-cols-2 md:grid-cols-4 gap-2.5 rounded-xl border border-border px-3 py-2.5 text-xs">
-              <Info label="Framework" value={plan.framework || "none"} />
-              <Info label="Repo" value={plan.repo || "—"} mono />
-              <Info label="Root directory" value={plan.rootDirectory || "/"} mono />
-              <Info label="Node" value={plan.nodeVersion || "—"} />
-              <Info label="Build command" value={plan.buildCommand || "default"} mono />
-              <Info label="Install command" value={plan.installCommand || "auto"} mono />
-              <Info label="Output" value={plan.outputDirectory || "default"} mono />
-              <Info label="Domains" value={(plan.domains || []).join(", ") || "—"} />
-            </div>
-
-            {plan.warnings.length > 0 && (
-              <ul className="m-0 pl-0 list-none space-y-1.5">
-                {plan.warnings.map((w) => (
-                  <li key={w} className="flex gap-2 text-xs text-gold">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                    <span>{w}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <Field label="Veronica project name">
-                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="my-site" />
-              </Field>
-              <Field label="Server">
-                <Select value={serverId} onChange={(e) => setServerId(e.target.value)}>
-                  {servers.map((s) => (
-                    <option key={s.id} value={s.local ? "local" : s.id}>
-                      {s.local ? "local (Veronica's server, Caddy + HTTPS)" : `${s.name} · ${s.user}@${s.host}`}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="How to build">
-                <Select
-                  value={preset}
-                  onChange={(e) => {
-                    setPreset(e.target.value);
-                    if (PRESET_PORT[e.target.value]) setPort(String(PRESET_PORT[e.target.value]));
-                  }}
-                >
-                  {["nextjs", "static", "node", ""].map((p) => (
-                    <option key={p} value={p}>{PRESET_LABEL[p]}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Port the app listens on">
-                <Input value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} placeholder="3000" />
-              </Field>
-              <Field label="Branch">
-                <Input value={branch} onChange={(e) => setBranch(e.target.value)} />
-              </Field>
-              <Field label={isLocal ? "Domain (routed by Veronica's Caddy)" : "Domain (route it with that server's proxy)"}>
-                <Input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="site.example.com" disabled={!isLocal} />
-              </Field>
-              <Field label="Build command">
-                <Input value={buildCmd} onChange={(e) => setBuildCmd(e.target.value)} placeholder="npm run build" className="font-mono text-xs" />
-              </Field>
-              {preset === "static" && (
-                <Field label="Build output folder">
-                  <Input value={outputDir} onChange={(e) => setOutputDir(e.target.value)} placeholder="dist" className="font-mono text-xs" />
-                </Field>
-              )}
-            </div>
-
-            <div>
-              <div className="text-[10.5px] uppercase tracking-wider text-muted mb-1.5">
-                Environment (production) · {plan.env.length} vars · copied server-side, values never shown
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {plan.env.map((e) => (
-                  <Badge key={e.key} variant={e.readable ? "default" : "gold"}>
-                    {!e.readable && <Lock className="w-3 h-3" />}
-                    <span className="font-mono">{e.key}</span>
-                    {e.public && <span className="text-muted">build</span>}
-                  </Badge>
-                ))}
-                {plan.env.length === 0 && <span className="text-xs text-muted">None.</span>}
-              </div>
-              {plan.missingEnv.length > 0 && (
-                <div className="mt-3 space-y-2">
-                  <p className="text-xs text-muted m-0">Vercel never returns sensitive values. Paste them here (stored encrypted), or add them later in project settings.</p>
-                  {plan.missingEnv.map((k) => (
-                    <Field key={k} label={k} mono>
-                      <Input
-                        type="password"
-                        autoComplete="new-password"
-                        value={secrets[k] || ""}
-                        onChange={(e) => setSecrets({ ...secrets, [k]: e.target.value })}
-                      />
-                    </Field>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {err && <p className="text-bad text-sm m-0">{err}</p>}
-            <p className="text-xs text-muted m-0">
-              Nothing changes on Vercel. Once the new deploy works, point DNS at the VPS, then pause the Vercel project.
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button onClick={() => migrate(false)} disabled={busy || !name.trim()}>Create project</Button>
-              <Button variant="primary" onClick={() => migrate(true)} disabled={!name.trim()} loading={busy}>
-                {!busy && <Rocket className="w-3.5 h-3.5" />}
-                Create &amp; deploy
-              </Button>
-            </div>
+    <OgDialog
+      open={open}
+      onOpenChange={(o) => !busy && onOpenChange(o)}
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
+      title={`Migrate to VPS · ${plan?.name || ""}`}
+      className="og-dialog--wide"
+    >
+      {!plan ? (
+        err ? <OgAlert variant="danger">{err}</OgAlert> : <PageSkeleton cards={2} />
+      ) : (
+        <div className="space-y-4">
+          <div className="og-surface og-surface--inset grid grid-cols-2 md:grid-cols-4 gap-2.5 rounded-xl border border-border px-3 py-2.5 text-xs">
+            <Info label="Framework" value={plan.framework || "none"} />
+            <Info label="Repo" value={plan.repo || "—"} mono />
+            <Info label="Root directory" value={plan.rootDirectory || "/"} mono />
+            <Info label="Node" value={plan.nodeVersion || "—"} />
+            <Info label="Build command" value={plan.buildCommand || "default"} mono />
+            <Info label="Install command" value={plan.installCommand || "auto"} mono />
+            <Info label="Output" value={plan.outputDirectory || "default"} mono />
+            <Info label="Domains" value={(plan.domains || []).join(", ") || "—"} />
           </div>
-        )}
-      </DialogContent>
-    </Dialog>
+
+          {plan.warnings.length > 0 && (
+            <ul className="m-0 pl-0 list-none space-y-1.5">
+              {plan.warnings.map((w) => (
+                <li key={w} className="flex gap-2 text-xs text-gold">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{w}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <OgInput label="Veronica project name" value={name} onChange={(e) => setName(e.target.value)} placeholder="my-site" />
+            <OgSelect label="Server" value={serverId} onChange={(e) => setServerId(e.target.value)}>
+              {servers.map((s) => (
+                <option key={s.id} value={s.local ? "local" : s.id}>
+                  {s.local ? "local (Veronica's server, Caddy + HTTPS)" : `${s.name} · ${s.user}@${s.host}`}
+                </option>
+              ))}
+            </OgSelect>
+            <OgSelect
+              label="How to build"
+              value={preset}
+              onChange={(e) => {
+                setPreset(e.target.value);
+                if (PRESET_PORT[e.target.value]) setPort(String(PRESET_PORT[e.target.value]));
+              }}
+            >
+              {["nextjs", "static", "node", ""].map((p) => (
+                <option key={p} value={p}>{PRESET_LABEL[p]}</option>
+              ))}
+            </OgSelect>
+            <OgInput label="Port the app listens on" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} placeholder="3000" />
+            <OgInput label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)} />
+            <OgInput
+              label={isLocal ? "Domain (routed by Veronica's Caddy)" : "Domain (route it with that server's proxy)"}
+              value={domain}
+              onChange={(e) => setDomain(e.target.value)}
+              placeholder="site.example.com"
+              disabled={!isLocal}
+            />
+            <OgInput label="Build command" value={buildCmd} onChange={(e) => setBuildCmd(e.target.value)} placeholder="npm run build" className="font-mono text-xs" />
+            {preset === "static" && (
+              <OgInput label="Build output folder" value={outputDir} onChange={(e) => setOutputDir(e.target.value)} placeholder="dist" className="font-mono text-xs" />
+            )}
+          </div>
+
+          <div>
+            <div className="text-[10.5px] uppercase tracking-wider text-muted mb-1.5">
+              Environment (production) · {plan.env.length} vars · copied server-side, values never shown
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {plan.env.map((e) => (
+                <OgBadge key={e.key} variant={e.readable ? undefined : "warning"}>
+                  {!e.readable && <Lock className="w-3 h-3" aria-hidden="true" />}
+                  <span className="font-mono">{e.key}</span>
+                  {e.public && <span className="text-muted">build</span>}
+                </OgBadge>
+              ))}
+              {plan.env.length === 0 && <span className="text-xs text-muted">None.</span>}
+            </div>
+            {plan.missingEnv.length > 0 && (
+              <div className="mt-3 space-y-2">
+                <p className="text-xs text-muted m-0">Vercel never returns sensitive values. Paste them here (stored encrypted), or add them later in project settings.</p>
+                {plan.missingEnv.map((k) => (
+                  <OgPasswordInput
+                    key={k}
+                    label={<span className="font-mono">{k}</span>}
+                    autoComplete="new-password"
+                    value={secrets[k] || ""}
+                    onChange={(e) => setSecrets({ ...secrets, [k]: e.target.value })}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+
+          {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
+          <p className="text-xs text-muted m-0">
+            Nothing changes on Vercel. Once the new deploy works, point DNS at the VPS, then pause the Vercel project.
+          </p>
+          <div className="flex justify-end gap-2">
+            <OgButton onClick={() => migrate(false)} disabled={busy || !name.trim()}>Create project</OgButton>
+            <OgButton variant="primary" onClick={() => migrate(true)} disabled={!name.trim()} loading={busy}>
+              {!busy && <Rocket className="w-3.5 h-3.5" aria-hidden="true" />}
+              Create &amp; deploy
+            </OgButton>
+          </div>
+        </div>
+      )}
+    </OgDialog>
   );
 }
 
@@ -241,14 +234,5 @@ function Info({ label, value, mono }: { label: string; value: string; mono?: boo
       <span className="text-[11px] text-muted block">{label}</span>
       <span className={`block truncate ${mono ? "font-mono" : ""}`} title={value}>{value}</span>
     </div>
-  );
-}
-
-function Field({ label, mono, children }: { label: string; mono?: boolean; children: React.ReactNode }) {
-  return (
-    <label className={`block text-xs text-muted space-y-1 ${mono ? "font-mono" : ""}`}>
-      <span>{label}</span>
-      {children}
-    </label>
   );
 }

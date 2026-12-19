@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { OgBadge } from "@og-ui/react";
 import { Cpu, Database, GitBranch, Globe, HardDrive, Lock, Server, Shield } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -340,9 +340,9 @@ export function ArchitectureDiagram() {
                 <span>ISOLATED TOPOLOGY GRAPH</span>
               </div>
               <div className="flex items-center gap-1.5">
-                <Badge className="!bg-[#0f223d] !text-[#7dd3fc] !border-[#38bdf8]/35 font-mono text-[10.5px]">
+                <OgBadge className="!bg-[#0f223d] !text-[#7dd3fc] !border-[#38bdf8]/35 font-mono text-[10.5px]">
                   {activeLayer.network}
-                </Badge>
+                </OgBadge>
                 {lockedId && (
                   <button
                     type="button"

@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"github.com/OmkarLande/veronica/internal/store"
 	"testing"
 	"time"
 
@@ -42,5 +43,13 @@ func TestSendWithRetry(t *testing.T) {
 	calls = 0
 	if err := sendWithRetry([]time.Duration{0, 0, 0}, func() error { calls++; return errors.New("down") }); err == nil || calls != 4 {
 		t.Fatalf("want failure after 4 attempts, got %v after %d", err, calls)
+	}
+}
+
+func TestDeploys(t *testing.T) {
+	ci := store.Deployment{Stages: []store.Stage{{Kind: "checkout"}, {Kind: "test"}, {Kind: "custom"}}}
+	app := store.Deployment{Stages: []store.Stage{{Kind: "checkout"}, {Kind: "build"}, {Kind: "deploy"}, {Kind: "health"}}}
+	if deploys(ci) || !deploys(app) {
+		t.Fatalf("deploys(ci)=%v deploys(app)=%v", deploys(ci), deploys(app))
 	}
 }

@@ -18,7 +18,8 @@ package pipeline
 //	  - name: Migrate
 //	    on: app                     # one-off container of the new image (compose: service: api)
 //	    run: npm run migrate
-//	  - deploy                      # built-in: Deploy + Health (adds Build if not listed)
+//	  - deploy                      # built-in: Deploy + Health (adds Build if not listed).
+//	                                # Leave deploy out for a CI-only run: just Checkout and the listed stages.
 //	  - name: Smoke
 //	    on: server                  # host shell in the app dir (compose mode, opt-in per project)
 //	    run: curl -fsS localhost:8080/health
@@ -246,17 +247,15 @@ func validateStages(stages []StageSpec) error {
 			}
 		}
 	}
-	if deployAt < 0 {
-		return errors.New("stages must include deploy")
-	}
-	if buildAt > deployAt {
+	// Without deploy the run is CI only (e.g. a library that tests and publishes itself).
+	if deployAt >= 0 && buildAt > deployAt {
 		return errors.New("build must come before deploy")
 	}
 	for i, st := range stages {
 		if st.On == "app" && i < buildAt && buildAt >= 0 {
 			return fmt.Errorf("%s: on: app needs the new image, so it must come after build", st.Name)
 		}
-		if st.On == "app" && buildAt < 0 && i < deployAt {
+		if st.On == "app" && buildAt < 0 && (deployAt < 0 || i < deployAt) {
 			return fmt.Errorf("%s: on: app needs the new image; add a build stage before it", st.Name)
 		}
 	}

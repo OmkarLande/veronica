@@ -72,8 +72,6 @@ export interface Project {
 }
 
 export interface ProjectNotify {
-  /** notify account ids; empty = every channel */
-  channels?: string[];
   /** event kind -> on; kinds not listed use the global switch */
   events?: Record<string, boolean>;
   template?: string;
@@ -251,6 +249,8 @@ export interface Account {
   target?: string;
   from?: string;
   template?: string;
+  /** notify: the project that owns this channel; absent = a global channel */
+  project?: string;
   createdAt: string;
   hasSecret: boolean;
 }

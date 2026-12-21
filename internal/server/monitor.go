@@ -226,7 +226,7 @@ func (s *Server) notifyProject(projectID string, ev notify.Event) {
 			pn = p.Notify
 		}
 	}
-	for _, a := range channelsFor(pn, s.store.Settings().Notify, s.store.Accounts("notify"), ev.Kind) {
+	for _, a := range channelsFor(projectID, pn, s.store.Settings().Notify, s.store.Accounts("notify"), ev.Kind) {
 		a := a
 		go func() {
 			err := sendWithRetry(notifyRetries, func() error {
@@ -242,9 +242,10 @@ func (s *Server) notifyProject(projectID string, ev notify.Event) {
 	}
 }
 
-// channelsFor returns the channels an event of kind goes to, each carrying the
-// template to use. A project's settings win over the global switches and templates.
-func channelsFor(pn store.ProjectNotify, global map[string]bool, accounts []store.Account, kind string) []store.Account {
+// channelsFor returns the channels an event of kind goes to, each carrying the template
+// to use. A project with channels of its own sends only to those; otherwise to the global
+// ones. Its event switches and template win over the global ones.
+func channelsFor(projectID string, pn store.ProjectNotify, global map[string]bool, accounts []store.Account, kind string) []store.Account {
 	on, set := pn.Events[kind]
 	if !set {
 		on = notify.Enabled(global, kind)
@@ -252,9 +253,13 @@ func channelsFor(pn store.ProjectNotify, global map[string]bool, accounts []stor
 	if !on {
 		return nil
 	}
+	owner := ""
+	if projectID != "" && slices.ContainsFunc(accounts, func(a store.Account) bool { return a.Project == projectID }) {
+		owner = projectID
+	}
 	var out []store.Account
 	for _, a := range accounts {
-		if len(pn.Channels) > 0 && !slices.Contains(pn.Channels, a.ID) {
+		if a.Project != owner {
 			continue
 		}
 		if pn.Template != "" {

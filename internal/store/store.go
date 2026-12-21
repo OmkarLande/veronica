@@ -50,9 +50,9 @@ type Project struct {
 }
 
 // ProjectNotify overrides the global notification settings for one project's events
-// (builds, deploys, health). Empty fields fall back to the global settings.
+// (builds, deploys, health). Empty fields fall back to the global settings. The project's
+// own channels are notify accounts whose Project is its ID.
 type ProjectNotify struct {
-	Channels []string        `json:"channels,omitempty"` // notify account IDs; empty = every channel
 	Events   map[string]bool `json:"events,omitempty"`   // kind -> on; kinds not listed use the global switch
 	Template string          `json:"template,omitempty"` // replaces each channel's template for this project
 }
@@ -174,6 +174,7 @@ type Account struct {
 	Target    string    `json:"target,omitempty"`   // notify: telegram chat id / email recipient
 	From      string    `json:"from,omitempty"`     // notify email: sender address
 	Template  string    `json:"template,omitempty"` // notify: message template, empty = default (see notify.Event)
+	Project   string    `json:"project,omitempty"`  // notify: owning project ID; empty = a global channel
 	Secret    string    `json:"-"`                  // s3 secret key, or the vercel/render token
 	CreatedAt time.Time `json:"createdAt"`
 }
@@ -502,6 +503,13 @@ func (s *Store) DeleteProject(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.projects, id)
+	accts := s.accounts[:0] // the project's own notification channels go with it
+	for _, a := range s.accounts {
+		if a.Project != id {
+			accts = append(accts, a)
+		}
+	}
+	s.accounts = accts
 	kept := s.deployments[:0]
 	for _, d := range s.deployments {
 		if d.ProjectID != id {
@@ -798,19 +806,6 @@ func (s *Store) DeleteAccount(id string) error {
 		}
 		if n > 0 {
 			return fmt.Errorf("%w: %d share link(s) point into this bucket. Revoke them first (Storage → Links)", ErrInUse, n)
-		}
-	case "notify":
-		var names []string
-		for _, p := range s.projects {
-			for _, c := range p.Notify.Channels {
-				if c == id {
-					names = append(names, p.Name)
-				}
-			}
-		}
-		if len(names) > 0 {
-			sort.Strings(names)
-			return fmt.Errorf("%w: projects send to this channel (%s). Change their notifications first", ErrInUse, strings.Join(names, ", "))
 		}
 	case "backup":
 		var names []string

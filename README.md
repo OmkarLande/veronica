@@ -90,7 +90,7 @@ All settings live in `deploy/.env` (see [`deploy/.env.example`](deploy/.env.exam
 | `VERONICA_IMAGE` | Image to run (default `ghcr.io/omkarlande/veronica:latest`) |
 | `TZ` | Timezone for backup schedules (default UTC) |
 
-Everything else (S3, Vercel, Render, GitHub token, notification channels, servers) is set in the dashboard under **Settings**. A project can override notifications on its own page (which channels, which events, its own message template); anything it leaves on default follows Settings.
+Everything else (S3, Vercel, Render, GitHub token, notification channels, servers) is set in the dashboard under **Settings**. A project can have its own notification channels, added on its page: its alerts then go only to those, not the global ones. It can also switch events on or off and set its own message template; anything it leaves on default follows Settings.
 
 ## Architecture
 

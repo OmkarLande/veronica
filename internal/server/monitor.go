@@ -283,7 +283,21 @@ func (s *Server) notifyDeploySucceeded(d store.Deployment) {
 		name = p.Name
 	}
 	detail := fmt.Sprintf("Took %s.", d.FinishedAt.Sub(d.CreatedAt).Round(time.Second))
-	s.notify(notify.Event{Kind: "deploy_ok", Name: name, Detail: detail, Title: fmt.Sprintf("✅ Deployed: %s #%d", name, d.Number), Body: detail})
+	title := fmt.Sprintf("✅ Deployed: %s #%d", name, d.Number)
+	if !deploys(d) {
+		title = fmt.Sprintf("✅ Pipeline passed: %s #%d", name, d.Number)
+	}
+	s.notify(notify.Event{Kind: "deploy_ok", Name: name, Detail: detail, Title: title, Body: detail})
+}
+
+// deploys reports whether a run's plan deploys anything; CI-only pipelines don't.
+func deploys(d store.Deployment) bool {
+	for _, st := range d.Stages {
+		if st.Kind == "deploy" {
+			return true
+		}
+	}
+	return false
 }
 
 func firstOf(v ...string) string {
@@ -302,5 +316,8 @@ func (s *Server) notifyDeployFailed(d store.Deployment, err error) {
 		name = p.Name
 	}
 	title := fmt.Sprintf("❌ Deploy failed: %s #%d", name, d.Number)
+	if !deploys(d) {
+		title = fmt.Sprintf("❌ Pipeline failed: %s #%d", name, d.Number)
+	}
 	s.notify(notify.Event{Kind: "deploy_failed", Name: name, Detail: err.Error(), Title: title, Body: err.Error()})
 }

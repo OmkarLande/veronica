@@ -152,6 +152,18 @@ stages:
     run: curl -fsS https://api.example.com/health
 ```
 
+- Leave `deploy` (and `build`) out for a CI-only pipeline, e.g. a library that tests and publishes itself: the run is `Checkout` plus your stages, with no image, container or health check. The project needs no Dockerfile, port or domain.
+
+```yaml
+secrets: [NPM_TOKEN]
+test: { image: node:22, command: npm ci && npm test }
+stages:
+  - test
+  - name: Publish
+    image: node:22
+    run: npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN" && npm publish
+```
+
 - `secrets` only passes the listed names. Anyone who can push to the branch can read them from a stage, so use narrowly scoped tokens.
 - `on: server` runs a host shell in the app directory (compose projects only) and must be enabled per project ("Allow host steps").
 - Compose deploys restore the previous commit automatically if anything fails after Checkout.

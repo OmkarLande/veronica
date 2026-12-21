@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,5 +62,27 @@ func TestInterruptedDeploymentIsClosedOnOpen(t *testing.T) {
 		if d.Status != "failed" || d.FinishedAt.IsZero() || d.Stages[0].Status != "failed" || d.Stages[0].Finished.IsZero() {
 			t.Fatalf("%s not closed: %+v", id, d)
 		}
+	}
+}
+
+// A notification channel a project sends to can't be removed, and the project's
+// settings survive a restart.
+func TestProjectNotifyChannelInUse(t *testing.T) {
+	dir, keys := t.TempDir(), secure.NewKeys(make([]byte, 32))
+	st, _ := Open(dir, keys)
+	if err := st.AddAccount(Account{ID: "ch1", Kind: "notify", Name: "discord", Type: "discord"}); err != nil {
+		t.Fatal(err)
+	}
+	p := Project{ID: "p1", Name: "lib", Notify: ProjectNotify{Channels: []string{"ch1"}, Events: map[string]bool{"deploy_ok": true}, Template: "{{title}}"}}
+	if err := st.PutProject(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteAccount("ch1"); !errors.Is(err, ErrInUse) {
+		t.Fatalf("DeleteAccount = %v, want ErrInUse", err)
+	}
+	again, _ := Open(dir, keys)
+	got, err := again.Project("p1")
+	if err != nil || got.Notify.Template != "{{title}}" || !got.Notify.Events["deploy_ok"] || len(got.Notify.Channels) != 1 {
+		t.Fatalf("after reopen: %+v, %v", got.Notify, err)
 	}
 }

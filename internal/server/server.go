@@ -166,6 +166,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/projects/{id}", s.getProject)
 	api.HandleFunc("PUT /api/projects/{id}", s.updateProject)
 	api.HandleFunc("PUT /api/projects/{id}/domains", s.setProjectDomains)
+	api.HandleFunc("PUT /api/projects/{id}/notify", s.setProjectNotify)
 	api.HandleFunc("DELETE /api/projects/{id}", s.deleteProject)
 	api.HandleFunc("POST /api/projects/{id}/deploy", s.deployProject)
 	api.HandleFunc("POST /api/projects/{id}/rollback", s.rollbackProject)

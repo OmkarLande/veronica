@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -148,7 +149,7 @@ func (s *Server) runProbes(ps []probe) {
 			defer func() { <-sem }()
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			s.mon.record(p, p.run(ctx), s.notify)
+			s.mon.record(p, p.run(ctx), func(ev notify.Event) { s.notifyProject(projectOfProbe(p.key), ev) })
 		}(p)
 	}
 	wg.Wait()
@@ -214,11 +215,18 @@ var notifyRetries = []time.Duration{5 * time.Second, 30 * time.Second, 2 * time.
 
 // notify sends one alert to every notification channel. Each channel retries on its own
 // goroutine; a channel that still fails is written to the audit log.
-func (s *Server) notify(ev notify.Event) {
-	if !notify.Enabled(s.store.Settings().Notify, ev.Kind) {
-		return
+func (s *Server) notify(ev notify.Event) { s.notifyProject("", ev) }
+
+// notifyProject sends ev with the project's own notification settings (channels,
+// events, template), falling back to the global ones for anything it doesn't set.
+func (s *Server) notifyProject(projectID string, ev notify.Event) {
+	var pn store.ProjectNotify
+	if projectID != "" {
+		if p, err := s.store.Project(projectID); err == nil {
+			pn = p.Notify
+		}
 	}
-	for _, a := range s.store.Accounts("notify") {
+	for _, a := range channelsFor(pn, s.store.Settings().Notify, s.store.Accounts("notify"), ev.Kind) {
 		a := a
 		go func() {
 			err := sendWithRetry(notifyRetries, func() error {
@@ -232,6 +240,38 @@ func (s *Server) notify(ev notify.Event) {
 			}
 		}()
 	}
+}
+
+// channelsFor returns the channels an event of kind goes to, each carrying the
+// template to use. A project's settings win over the global switches and templates.
+func channelsFor(pn store.ProjectNotify, global map[string]bool, accounts []store.Account, kind string) []store.Account {
+	on, set := pn.Events[kind]
+	if !set {
+		on = notify.Enabled(global, kind)
+	}
+	if !on {
+		return nil
+	}
+	var out []store.Account
+	for _, a := range accounts {
+		if len(pn.Channels) > 0 && !slices.Contains(pn.Channels, a.ID) {
+			continue
+		}
+		if pn.Template != "" {
+			a.Template = pn.Template
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// projectOfProbe returns the project ID of a "project:<id>:..." health check key.
+func projectOfProbe(key string) string {
+	if rest, ok := strings.CutPrefix(key, "project:"); ok {
+		id, _, _ := strings.Cut(rest, ":")
+		return id
+	}
+	return ""
 }
 
 // sendWithRetry calls send, waiting delays[i] before retry i, and returns the last error.
@@ -274,7 +314,7 @@ func (s *Server) notifyBuildStarted(d store.Deployment) {
 	}
 	detail := fmt.Sprintf("Commit %s by %s: %s", commit, firstOf(d.Author, "unknown"), d.Message)
 	body := detail + "\nEnv: " + strings.Join(env, ", ")
-	s.notify(notify.Event{Kind: "build_started", Name: name, Detail: detail, Title: fmt.Sprintf("🔨 Build started: %s #%d", name, d.Number), Body: body})
+	s.notifyProject(d.ProjectID, notify.Event{Kind: "build_started", Name: name, Detail: detail, Title: fmt.Sprintf("🔨 Build started: %s #%d", name, d.Number), Body: body})
 }
 
 func (s *Server) notifyDeploySucceeded(d store.Deployment) {
@@ -287,7 +327,7 @@ func (s *Server) notifyDeploySucceeded(d store.Deployment) {
 	if !deploys(d) {
 		title = fmt.Sprintf("✅ Pipeline passed: %s #%d", name, d.Number)
 	}
-	s.notify(notify.Event{Kind: "deploy_ok", Name: name, Detail: detail, Title: title, Body: detail})
+	s.notifyProject(d.ProjectID, notify.Event{Kind: "deploy_ok", Name: name, Detail: detail, Title: title, Body: detail})
 }
 
 // deploys reports whether a run's plan deploys anything; CI-only pipelines don't.
@@ -319,5 +359,5 @@ func (s *Server) notifyDeployFailed(d store.Deployment, err error) {
 	if !deploys(d) {
 		title = fmt.Sprintf("❌ Pipeline failed: %s #%d", name, d.Number)
 	}
-	s.notify(notify.Event{Kind: "deploy_failed", Name: name, Detail: err.Error(), Title: title, Body: err.Error()})
+	s.notifyProject(d.ProjectID, notify.Event{Kind: "deploy_failed", Name: name, Detail: err.Error(), Title: title, Body: err.Error()})
 }

@@ -67,6 +67,16 @@ export interface Project {
   currentImage: string;
   hasGitToken: boolean;
   envKeys: string[];
+  /** Overrides the global notification settings for this project; empty fields use the global ones. */
+  notify?: ProjectNotify;
+}
+
+export interface ProjectNotify {
+  /** notify account ids; empty = every channel */
+  channels?: string[];
+  /** event kind -> on; kinds not listed use the global switch */
+  events?: Record<string, boolean>;
+  template?: string;
 }
 
 export interface ProjectCommit {

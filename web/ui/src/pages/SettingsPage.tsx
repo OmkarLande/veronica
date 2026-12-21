@@ -498,7 +498,8 @@ export function SettingsPage({
   );
 }
 
-function AccountDialog({ kind, account, onClose, onSaved }: { kind: AccountKind; account: Account | null; onClose: () => void; onSaved: (name: string) => void }) {
+/** Add or edit an account. With project, a new notification channel belongs to that project. */
+export function AccountDialog({ kind, account, project, onClose, onSaved }: { kind: AccountKind; account: Account | null; project?: string; onClose: () => void; onSaved: (name: string) => void }) {
   const meta = KINDS.find((k) => k.kind === kind)!;
   const isS3 = kind === "storage" || kind === "backup";
   const [f, setF] = useState({
@@ -523,7 +524,7 @@ function AccountDialog({ kind, account, onClose, onSaved }: { kind: AccountKind;
     setBusy(true);
     setErr("");
     try {
-      const body = { ...f, kind, secret: f.secret ? f.secret : null };
+      const body = { ...f, kind, project: project ?? "", secret: f.secret ? f.secret : null };
       const a = account ? await api<Account>("PUT", `/api/accounts/${account.id}`, body) : await api<Account>("POST", "/api/accounts", body);
       onSaved(a.name);
     } catch (ex) {

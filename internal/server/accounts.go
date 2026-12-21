@@ -64,7 +64,11 @@ func viewOf(a store.Account) accountView { return accountView{a, a.Secret != ""}
 
 func (s *Server) accountList(w http.ResponseWriter, r *http.Request) {
 	out := []accountView{}
+	project := r.URL.Query().Get("project") // empty = global accounts only
 	for _, a := range s.store.Accounts(r.URL.Query().Get("kind")) {
+		if a.Project != project {
+			continue
+		}
 		out = append(out, viewOf(a))
 	}
 	writeJSON(w, out)
@@ -84,6 +88,7 @@ type accountIn struct {
 	From      string  `json:"from"`     // notify email: sender
 	Template  string  `json:"template"` // notify: message template
 	Secret    *string `json:"secret"`   // nil = keep (update)
+	Project   string  `json:"project"`  // notify, create only: the project this channel belongs to
 }
 
 // apply validates in and writes it into a, leaving fields that don't belong to a's kind empty.
@@ -95,7 +100,7 @@ func (in accountIn) apply(a *store.Account, taken func(name string) bool) string
 	if taken(in.Name) {
 		return "you already have a " + a.Kind + " account called " + in.Name
 	}
-	*a = store.Account{ID: a.ID, Kind: a.Kind, Name: in.Name, CreatedAt: a.CreatedAt, Secret: a.Secret}
+	*a = store.Account{ID: a.ID, Kind: a.Kind, Name: in.Name, CreatedAt: a.CreatedAt, Secret: a.Secret, Project: a.Project}
 	switch a.Kind {
 	case "storage", "backup":
 		a.Endpoint = strings.TrimRight(strings.TrimSpace(in.Endpoint), "/")
@@ -169,9 +174,11 @@ func (s *Server) accountByID(id string) (store.Account, bool) {
 	return store.Account{}, false
 }
 
-func (s *Server) nameTaken(kind, name, except string) bool {
+// nameTaken reports a clash among accounts of kind that belong to the same project
+// ("" = global ones).
+func (s *Server) nameTaken(kind, project, name, except string) bool {
 	for _, x := range s.store.Accounts(kind) {
-		if x.ID != except && strings.EqualFold(x.Name, name) {
+		if x.ID != except && x.Project == project && strings.EqualFold(x.Name, name) {
 			return true
 		}
 	}
@@ -188,8 +195,18 @@ func (s *Server) accountCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "kind must be vercel, render, storage, backup or notify")
 		return
 	}
-	a := store.Account{ID: secure.RandomToken(4), Kind: in.Kind, CreatedAt: time.Now().UTC()}
-	if msg := in.apply(&a, func(n string) bool { return s.nameTaken(a.Kind, n, "") }); msg != "" {
+	a := store.Account{ID: secure.RandomToken(4), Kind: in.Kind, CreatedAt: time.Now().UTC(), Project: in.Project}
+	if a.Project != "" {
+		if a.Kind != "notify" {
+			writeErr(w, http.StatusBadRequest, "only notification channels can belong to a project")
+			return
+		}
+		if _, err := s.store.Project(a.Project); err != nil {
+			writeErr(w, http.StatusBadRequest, "unknown project")
+			return
+		}
+	}
+	if msg := in.apply(&a, func(n string) bool { return s.nameTaken(a.Kind, a.Project, n, "") }); msg != "" {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
@@ -214,7 +231,7 @@ func (s *Server) accountUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := found
-	if msg := in.apply(&next, func(n string) bool { return s.nameTaken(found.Kind, n, id) }); msg != "" {
+	if msg := in.apply(&next, func(n string) bool { return s.nameTaken(found.Kind, found.Project, n, id) }); msg != "" {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}

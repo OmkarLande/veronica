@@ -316,10 +316,9 @@ func (s *Server) mcpTools() []mcpTool {
 					"domains": map[string]string{a.str("service"): a.str("domain")}})
 			}},
 		{Name: "set_project_notifications", Title: "Set project notifications", Write: true,
-			Description: "Choose where and what a project notifies (builds, deploys, health), overriding the global notification settings. Only the fields you pass change. Placeholders for template: {{kind}}, {{name}}, {{detail}}, {{title}}, {{body}}.",
+			Description: "Choose which events a project notifies (builds, deploys, health) and its message template, overriding the global notification settings. Its own channels are added on the project page; without any it uses the global channels. Only the fields you pass change. Placeholders for template: {{kind}}, {{name}}, {{detail}}, {{title}}, {{body}}.",
 			Schema: obj(map[string]any{
 				"project":  str("Project name"),
-				"channels": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Notification channel names or ids (see list_accounts kind notify); empty list = every channel"},
 				"events":   map[string]any{"type": "object", "description": "Event kind -> on/off: build_started, deploy_ok, deploy_failed, down, recovered. Kinds left out use the global switch", "additionalProperties": map[string]any{"type": "boolean"}},
 				"template": str("Message template for this project; empty = each channel's own"),
 			}, "project"),
@@ -329,12 +328,6 @@ func (s *Server) mcpTools() []mcpTool {
 					return nil, err
 				}
 				n := p.Notify
-				if list, ok := a["channels"].([]any); ok {
-					n.Channels = []string{}
-					for _, c := range list {
-						n.Channels = append(n.Channels, fmt.Sprint(c))
-					}
-				}
 				if m, ok := a["events"].(map[string]any); ok {
 					n.Events = map[string]bool{}
 					for k, v := range m {

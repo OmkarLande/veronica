@@ -2,7 +2,6 @@ package store
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,24 +64,30 @@ func TestInterruptedDeploymentIsClosedOnOpen(t *testing.T) {
 	}
 }
 
-// A notification channel a project sends to can't be removed, and the project's
-// settings survive a restart.
-func TestProjectNotifyChannelInUse(t *testing.T) {
+// A project's own notification channels are deleted with it, global ones stay, and the
+// project's notification settings survive a restart.
+func TestProjectOwnedChannels(t *testing.T) {
 	dir, keys := t.TempDir(), secure.NewKeys(make([]byte, 32))
 	st, _ := Open(dir, keys)
-	if err := st.AddAccount(Account{ID: "ch1", Kind: "notify", Name: "discord", Type: "discord"}); err != nil {
-		t.Fatal(err)
-	}
-	p := Project{ID: "p1", Name: "lib", Notify: ProjectNotify{Channels: []string{"ch1"}, Events: map[string]bool{"deploy_ok": true}, Template: "{{title}}"}}
+	_ = st.AddAccount(Account{ID: "g1", Kind: "notify", Name: "ops", Type: "discord"})
+	_ = st.AddAccount(Account{ID: "p1c", Kind: "notify", Name: "libs", Type: "discord", Project: "p1"})
+	p := Project{ID: "p1", Name: "lib", Notify: ProjectNotify{Events: map[string]bool{"deploy_ok": true}, Template: "{{title}}"}}
 	if err := st.PutProject(p); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DeleteAccount("ch1"); !errors.Is(err, ErrInUse) {
-		t.Fatalf("DeleteAccount = %v, want ErrInUse", err)
-	}
 	again, _ := Open(dir, keys)
 	got, err := again.Project("p1")
-	if err != nil || got.Notify.Template != "{{title}}" || !got.Notify.Events["deploy_ok"] || len(got.Notify.Channels) != 1 {
+	if err != nil || got.Notify.Template != "{{title}}" || !got.Notify.Events["deploy_ok"] {
 		t.Fatalf("after reopen: %+v, %v", got.Notify, err)
+	}
+	if err := again.DeleteProject("p1"); err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, a := range again.Accounts("notify") {
+		left = append(left, a.ID)
+	}
+	if len(left) != 1 || left[0] != "g1" {
+		t.Fatalf("channels after project delete = %v, want [g1]", left)
 	}
 }

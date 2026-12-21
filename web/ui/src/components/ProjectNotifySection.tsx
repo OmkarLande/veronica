@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { Bell } from "lucide-react";
-import { OgButton, OgCard, OgCheckbox, OgSelect, OgTextarea } from "@og-ui/react";
+import { Bell, Pencil, Plus, Trash2 } from "lucide-react";
+import { OgButton, OgCard, OgSelect, OgTextarea } from "@og-ui/react";
 import { SectionTitle } from "@/components/PageHeader";
+import { AccountDialog } from "@/pages/SettingsPage";
 import { api } from "@/lib/api";
+import { useConfirm } from "@/lib/confirm";
 import type { Account, Project, ProjectNotify } from "@/types";
 
 const EVENTS: [string, string][] = [
@@ -13,8 +15,9 @@ const EVENTS: [string, string][] = [
   ["recovered", "Recovered"],
 ];
 
-// Per-project notifications: which channels, which events and which message template.
-// Anything left at its default follows Settings → Notifications.
+// Per-project notifications. A project with channels of its own sends only to them;
+// without any it uses the global channels from Settings. Events and template left on
+// default follow Settings too.
 export function ProjectNotifySection({
   project,
   onSaved,
@@ -27,14 +30,43 @@ export function ProjectNotifySection({
   const [channels, setChannels] = useState<Account[] | null>(null);
   const [f, setF] = useState<Required<ProjectNotify>>(() => fromProject(project.notify));
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<{ account: Account | null } | null>(null);
+  const [testing, setTesting] = useState("");
+  const confirmDialog = useConfirm();
+  const fail = (ex: unknown) => onToast(ex instanceof Error ? ex.message : String(ex), true);
 
-  useEffect(() => {
-    api<Account[]>("GET", "/api/accounts?kind=notify").then(setChannels).catch(() => setChannels([]));
-  }, []);
+  const loadChannels = () =>
+    api<Account[]>("GET", `/api/accounts?kind=notify&project=${project.id}`).then(setChannels).catch(() => setChannels([]));
+  useEffect(() => void loadChannels(), [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setF(fromProject(project.notify)), [project.notify]);
 
-  const toggleChannel = (id: string, on: boolean) =>
-    setF((x) => ({ ...x, channels: on ? [...x.channels, id] : x.channels.filter((c) => c !== id) }));
+  const test = async (a: Account) => {
+    setTesting(a.id);
+    try {
+      onToast((await api<{ msg: string }>("POST", `/api/accounts/${a.id}/test`)).msg);
+    } catch (ex) {
+      fail(ex);
+    } finally {
+      setTesting("");
+    }
+  };
+
+  const remove = async (a: Account) => {
+    const { confirmed } = await confirmDialog({
+      title: `Delete ${a.name}?`,
+      description: "This project stops sending to it. Without channels of its own it uses the global ones.",
+      confirmLabel: "Delete channel",
+      variant: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      await api("DELETE", `/api/accounts/${a.id}`);
+      onToast(`Removed ${a.name}`);
+      await loadChannels();
+    } catch (ex) {
+      fail(ex);
+    }
+  };
 
   const setEvent = (kind: string, v: string) =>
     setF((x) => {
@@ -51,7 +83,7 @@ export function ProjectNotifySection({
       onToast("Notifications saved");
       onSaved();
     } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
+      fail(ex);
     } finally {
       setBusy(false);
     }
@@ -67,20 +99,33 @@ export function ProjectNotifySection({
         <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-3">Channels</div>
-            {channels === null ? null : channels.length === 0 ? (
-              <p className="text-xs text-muted m-0">No channels yet. Add one in Settings → Notifications.</p>
-            ) : (
-              <div className="space-y-3">
+            {channels === null ? null : (
+              <div className="space-y-2">
                 {channels.map((c) => (
-                  <div key={c.id}>
-                    <OgCheckbox
-                      checked={f.channels.includes(c.id)}
-                      onChange={(e) => toggleChannel(c.id, e.target.checked)}
-                      label={`${c.name} (${c.type})`}
-                    />
+                  <div key={c.id} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2">
+                    <span className="text-sm flex-1 min-w-0 truncate">
+                      {c.name} <span className="text-muted">({c.type})</span>
+                    </span>
+                    <OgButton className="og-button--xs" disabled={testing === c.id} onClick={() => void test(c)}>
+                      {testing === c.id ? "Testing…" : "Test"}
+                    </OgButton>
+                    <OgButton className="og-button--xs" icon variant="ghost" title="Edit" aria-label={`Edit ${c.name}`} onClick={() => setEditing({ account: c })}>
+                      <Pencil className="w-3 h-3" aria-hidden="true" />
+                    </OgButton>
+                    <OgButton className="og-button--xs hover:!text-bad" icon variant="ghost" title="Delete" aria-label={`Delete ${c.name}`} onClick={() => void remove(c)}>
+                      <Trash2 className="w-3 h-3" aria-hidden="true" />
+                    </OgButton>
                   </div>
                 ))}
-                <p className="text-xs text-muted mt-1 mb-0">{f.channels.length === 0 ? "None ticked: sends to every channel." : "Sends only to the ticked channels."}</p>
+                <p className="text-xs text-muted mt-1 mb-3">
+                  {channels.length === 0
+                    ? "No channels of its own: alerts go to the global channels in Settings."
+                    : "Alerts go only to these channels, not the global ones."}
+                </p>
+                <OgButton size="sm" onClick={() => setEditing({ account: null })}>
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  Add channel
+                </OgButton>
               </div>
             )}
           </div>
@@ -119,10 +164,23 @@ export function ProjectNotifySection({
           </OgButton>
         </div>
       </OgCard>
+      {editing && (
+        <AccountDialog
+          kind="notify"
+          account={editing.account}
+          project={project.id}
+          onClose={() => setEditing(null)}
+          onSaved={(name) => {
+            setEditing(null);
+            onToast(`Saved ${name}`);
+            void loadChannels();
+          }}
+        />
+      )}
     </>
   );
 }
 
 function fromProject(n?: ProjectNotify): Required<ProjectNotify> {
-  return { channels: n?.channels ?? [], events: n?.events ?? {}, template: n?.template ?? "" };
+  return { events: n?.events ?? {}, template: n?.template ?? "" };
 }

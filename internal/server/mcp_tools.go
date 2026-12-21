@@ -315,6 +315,38 @@ func (s *Server) mcpTools() []mcpTool {
 				return s.call(r, "PUT", "/api/projects/"+p.ID+"/domains", map[string]any{
 					"domains": map[string]string{a.str("service"): a.str("domain")}})
 			}},
+		{Name: "set_project_notifications", Title: "Set project notifications", Write: true,
+			Description: "Choose where and what a project notifies (builds, deploys, health), overriding the global notification settings. Only the fields you pass change. Placeholders for template: {{kind}}, {{name}}, {{detail}}, {{title}}, {{body}}.",
+			Schema: obj(map[string]any{
+				"project":  str("Project name"),
+				"channels": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Notification channel names or ids (see list_accounts kind notify); empty list = every channel"},
+				"events":   map[string]any{"type": "object", "description": "Event kind -> on/off: build_started, deploy_ok, deploy_failed, down, recovered. Kinds left out use the global switch", "additionalProperties": map[string]any{"type": "boolean"}},
+				"template": str("Message template for this project; empty = each channel's own"),
+			}, "project"),
+			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
+				p, err := s.projectByName(a.str("project"))
+				if err != nil {
+					return nil, err
+				}
+				n := p.Notify
+				if list, ok := a["channels"].([]any); ok {
+					n.Channels = []string{}
+					for _, c := range list {
+						n.Channels = append(n.Channels, fmt.Sprint(c))
+					}
+				}
+				if m, ok := a["events"].(map[string]any); ok {
+					n.Events = map[string]bool{}
+					for k, v := range m {
+						b, _ := v.(bool)
+						n.Events[k] = b
+					}
+				}
+				if a.has("template") {
+					n.Template = a.str("template")
+				}
+				return s.call(r, "PUT", "/api/projects/"+p.ID+"/notify", n)
+			}},
 		{Name: "deploy_project", Title: "Deploy project", Write: true,
 			Description: "Start a build (Jenkins-style stages: Checkout → [veronica.yml stages] → Build → Deploy → Health). Optional parameters: branch, commit (exact SHA), env (extra variables for this run). Returns the build; poll get_deployment.",
 			Schema: obj(map[string]any{"project": str("Project name"), "branch": str("Branch to build (default: project branch)"), "commit": str("Exact commit SHA to build"),

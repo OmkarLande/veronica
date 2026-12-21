@@ -46,6 +46,15 @@ type Project struct {
 	GitToken    string            `json:"-"`
 	WebhookKey  string            `json:"-"`
 	Env         map[string]string `json:"-"`
+	Notify      ProjectNotify     `json:"notify"`
+}
+
+// ProjectNotify overrides the global notification settings for one project's events
+// (builds, deploys, health). Empty fields fall back to the global settings.
+type ProjectNotify struct {
+	Channels []string        `json:"channels,omitempty"` // notify account IDs; empty = every channel
+	Events   map[string]bool `json:"events,omitempty"`   // kind -> on; kinds not listed use the global switch
+	Template string          `json:"template,omitempty"` // replaces each channel's template for this project
 }
 
 // Stage is one step of a pipeline run. From/To are byte offsets into the
@@ -789,6 +798,19 @@ func (s *Store) DeleteAccount(id string) error {
 		}
 		if n > 0 {
 			return fmt.Errorf("%w: %d share link(s) point into this bucket. Revoke them first (Storage → Links)", ErrInUse, n)
+		}
+	case "notify":
+		var names []string
+		for _, p := range s.projects {
+			for _, c := range p.Notify.Channels {
+				if c == id {
+					names = append(names, p.Name)
+				}
+			}
+		}
+		if len(names) > 0 {
+			sort.Strings(names)
+			return fmt.Errorf("%w: projects send to this channel (%s). Change their notifications first", ErrInUse, strings.Join(names, ", "))
 		}
 	case "backup":
 		var names []string

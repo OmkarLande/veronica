@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { DatabaseChip, ServerChip, StatusDot } from "@/components/EntityChips";
 import { EnvVarsSection } from "@/components/EnvVarsSection";
+import { ProjectNotifySection } from "@/components/ProjectNotifySection";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { StageMatrix } from "@/components/StageView";
@@ -396,6 +397,8 @@ export function ProjectDetailPage({
         onChanged={() => load().catch(() => {})}
         onToast={onToast}
       />
+
+      <ProjectNotifySection project={p} onSaved={() => load().catch(() => {})} onToast={onToast} />
 
       <SectionTitle icon={<Box className="w-3.5 h-3.5 text-arc" />}>
         Connected Containers on {serverNameOf(p.serverId, graph.servers)}

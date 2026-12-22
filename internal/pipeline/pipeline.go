@@ -223,7 +223,9 @@ func (e *Engine) run(j job) {
 	d, _ := e.store.Deployment(j.deployID)
 	cw := &countWriter{w: f}
 	mask := &maskWriter{w: cw}
-	mask.add(p.GitToken)
+	if r, err := remoteFor(p.RepoURL, p.GitToken); err == nil {
+		mask.add(r.password)
+	}
 	var log io.Writer = mask
 	rc := &runCtx{e: e, j: j, p: p, cw: cw, log: log, mask: mask, stages: d.Stages}
 	_ = e.store.UpdateDeployment(j.deployID, func(x *store.Deployment) { x.Status = "running" })
@@ -411,21 +413,53 @@ func gitTokenFor(p store.Project, global string) string {
 	return ""
 }
 
-func authURL(repo, token string) (string, error) {
-	u, err := url.Parse(repo)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
-		return "", fmt.Errorf("repo URL must be https://… (got %q)", repo)
-	}
-	if token != "" {
-		u.User = url.UserPassword("x-access-token", token)
-	}
-	return u.String(), nil
+// gitRemote is a repo address with its credentials split off, so they never reach
+// the clone address that git saves in .git/config.
+type gitRemote struct {
+	url, origin    string // origin is scheme://host, the only place the credentials go
+	user, password string
 }
 
-func git(ctx context.Context, w io.Writer, dir string, args ...string) error {
+// remoteFor parses repo. token wins over credentials written into the address itself.
+func remoteFor(repo, token string) (gitRemote, error) {
+	u, err := url.Parse(repo)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return gitRemote{}, errors.New("repo URL must look like https://host/owner/repo")
+	}
+	r := gitRemote{origin: u.Scheme + "://" + u.Host}
+	if u.User != nil {
+		r.user = u.User.Username()
+		r.password, _ = u.User.Password()
+	}
+	if token != "" {
+		r.user, r.password = "x-access-token", token
+	}
+	u.User = nil
+	r.url = u.String()
+	return r, nil
+}
+
+// credentialHelper answers git's "get" from the environment. git calls it only when
+// the server asks for a login, so public repos never see the token.
+const credentialHelper = `!f() { test "$1" = get && printf 'username=%s\npassword=%s\n' "$VERONICA_GIT_USER" "$VERONICA_GIT_PASSWORD"; }; f`
+
+// env returns the variables that let one git command log in to the remote.
+func (r gitRemote) env() []string {
+	if r.user == "" && r.password == "" {
+		return nil
+	}
+	return []string{
+		"GIT_CONFIG_COUNT=2",
+		"GIT_CONFIG_KEY_0=credential.helper", "GIT_CONFIG_VALUE_0=", // drop helpers that could store it
+		"GIT_CONFIG_KEY_1=credential." + r.origin + ".helper", "GIT_CONFIG_VALUE_1=" + credentialHelper,
+		"VERONICA_GIT_USER=" + r.user, "VERONICA_GIT_PASSWORD=" + r.password,
+	}
+}
+
+func git(ctx context.Context, w io.Writer, dir string, env []string, args ...string) error {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), env...)
 	cmd.Stdout, cmd.Stderr = w, w
 	return cmd.Run()
 }
@@ -439,36 +473,52 @@ func gitOut(ctx context.Context, dir string, args ...string) string {
 
 // cloneLocal clones branch (and checks out ref if given) into dir.
 func cloneLocal(ctx context.Context, log io.Writer, p store.Project, branch, ref, dir string) error {
-	cloneURL, err := authURL(p.RepoURL, p.GitToken)
+	remote, err := remoteFor(p.RepoURL, p.GitToken)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(log, "git clone %s (branch %s)\n", p.RepoURL, branch)
-	if err := git(ctx, log, "", "clone", "--depth", "50", "--branch", branch, "--single-branch", cloneURL, dir); err != nil {
+	env := remote.env()
+	fmt.Fprintf(log, "git clone %s (branch %s)\n", remote.url, branch)
+	if err := git(ctx, log, "", env, "clone", "--depth", "50", "--branch", branch, "--single-branch", remote.url, dir); err != nil {
 		_ = os.RemoveAll(dir)
 		fmt.Fprintln(log, "shallow clone failed, retrying full clone…")
-		if err := git(ctx, log, "", "clone", "--branch", branch, "--single-branch", cloneURL, dir); err != nil {
+		if err := git(ctx, log, "", env, "clone", "--branch", branch, "--single-branch", remote.url, dir); err != nil {
 			return errors.New("clone failed")
 		}
 	}
 	if ref != "" {
 		if gitOut(ctx, dir, "cat-file", "-t", ref) != "commit" {
-			_ = git(ctx, log, dir, "fetch", "origin", ref)
+			_ = git(ctx, log, dir, env, "fetch", "origin", ref)
 		}
-		if err := git(ctx, log, dir, "-c", "advice.detachedHead=false", "checkout", ref); err != nil {
+		if err := git(ctx, log, dir, nil, "-c", "advice.detachedHead=false", "checkout", ref); err != nil {
 			return fmt.Errorf("commit %s not found on %s", ref, branch)
 		}
 	}
 	return nil
 }
 
-// readSpec loads the first pipeline file present in dir.
+// readSpec loads the first pipeline file present in dir. A link that leaves the
+// checkout is an error.
 func readSpec(dir string) (*Spec, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
 	for _, name := range SpecFiles {
-		b, err := os.ReadFile(filepath.Join(dir, name))
-		if err == nil {
-			return ParseSpec(name, b)
+		f, err := root.Open(name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
 		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		b, err := io.ReadAll(f)
+		f.Close()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		return ParseSpec(name, b)
 	}
 	return nil, nil
 }
@@ -492,9 +542,27 @@ func firstNonEmpty(v ...string) string {
 	return ""
 }
 
+// safeRel checks only the text of a path; insideRepo also follows links.
 func safeRel(p string) bool {
 	c := filepath.Clean(p)
 	return !filepath.IsAbs(c) && c != ".." && !strings.HasPrefix(c, "../")
+}
+
+// insideRepo follows links in rel and returns its real path, or an error when that is
+// outside dir. Call it right before using the path: build stages can add links.
+func insideRepo(dir, rel string) (string, error) {
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", errors.New("the checkout is missing")
+	}
+	p, err := filepath.EvalSymlinks(filepath.Join(root, rel))
+	if err != nil {
+		return "", fmt.Errorf("%s: not found in the repo", rel)
+	}
+	if p != root && !strings.HasPrefix(p, root+string(filepath.Separator)) {
+		return "", fmt.Errorf("%s: must stay inside the repo", rel)
+	}
+	return p, nil
 }
 
 func q(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

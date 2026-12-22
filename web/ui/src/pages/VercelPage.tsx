@@ -113,7 +113,7 @@ export function VercelPage({
         }
       />
 
-      <div className="space-y-2.5 mb-3">
+      <div className="space-y-3 mb-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[240px] max-w-[380px]">
             <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
@@ -123,7 +123,7 @@ export function VercelPage({
               onChange={(e) => setQ(e.target.value)}
               placeholder="Filter Vercel projects, repos, or domains… (Press F)"
               aria-label="Filter Vercel projects"
-              className="!pl-10"
+              className="vero-input-icon"
             />
           </div>
           <OgSelect
@@ -232,7 +232,7 @@ export function VercelPage({
                         href={`https://${p.prodUrl}`}
                         target="_blank"
                         rel="noopener"
-                        className="og-button og-button--sm inline-flex items-center gap-1.5"
+                        className="og-button og-button--sm inline-flex items-center gap-2"
                       >
                         <ExternalLink className="w-3 h-3" aria-hidden="true" />
                         Visit
@@ -251,7 +251,7 @@ export function VercelPage({
               >
                 <div className="flex flex-col gap-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0">
                       <div className="w-9 h-9 !rounded-[var(--og-radius-sm)] og-surface og-surface--inset text-foreground flex items-center justify-center shrink-0">
                         <BrandIcon name={p.framework || "vercel"} className="w-4 h-4" />
                       </div>
@@ -262,13 +262,13 @@ export function VercelPage({
                         <div className="font-mono text-xs text-muted truncate">{p.repo ? st.repo(p.repo) : "No git repo"}</div>
                       </div>
                     </div>
-                    <div className="flex gap-1.5 shrink-0">
+                    <div className="flex gap-2 shrink-0">
                       {p.paused && <OgBadge variant="warning">Paused</OgBadge>}
                       <OgBadge>{p.framework || "web"}</OgBadge>
                     </div>
                   </div>
 
-                  <div className="og-surface og-surface--inset grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
+                  <div className="og-surface og-surface--inset grid grid-cols-2 gap-3 !rounded-[var(--og-radius-md)] px-3 py-3 text-xs">
                     <div className="min-w-0">
                       <span className="text-xs text-muted block">Production</span>
                       <span className="truncate block">

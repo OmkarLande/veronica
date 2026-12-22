@@ -70,12 +70,14 @@ func (a Actor) Label() string {
 }
 
 type Store struct {
-	mu    sync.Mutex
-	path  string
-	keys  *secure.Keys
-	mod   time.Time // time and size of the file as last read or written
-	size  int64
-	Users []User `json:"users"`
+	mu   sync.Mutex
+	path string
+	keys *secure.Keys
+	mod  time.Time // time and size of the file as last read or written
+	size int64
+
+	Users   []User   `json:"users"`
+	Invites []Invite `json:"invites"`
 }
 
 // Open reads the team file and makes the owner match deploy/.env.
@@ -127,7 +129,7 @@ func (s *Store) reload() error {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return err
 	}
-	s.Users, s.mod, s.size = f.Users, st.ModTime(), st.Size()
+	s.Users, s.Invites, s.mod, s.size = f.Users, f.Invites, st.ModTime(), st.Size()
 	return nil
 }
 

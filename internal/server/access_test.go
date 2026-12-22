@@ -20,7 +20,7 @@ import (
 // Every route must be listed: any | view | deploy | manage | read | write | admin.
 var routeNeeds = map[string]string{
 	"GET /api/me": "any", "POST /api/me/confirm": "any", "POST /api/me/signout-all": "any",
-	"POST /api/me/2fa/start": "any", "POST /api/me/2fa": "any", "DELETE /api/me/2fa": "any",
+	"POST /api/me/2fa/start": "any", "POST /api/me/2fa": "any", "DELETE /api/me/2fa": "any", "PUT /api/me/password": "any",
 	"GET /api/mcp/apps": "any", "DELETE /api/mcp/apps/{id}": "any",
 	"GET /api/overview": "any", "GET /api/health": "any", "GET /api/projects": "any", "GET /api/deployments": "any", "GET /api/databases": "any",
 
@@ -38,7 +38,7 @@ var routeNeeds = map[string]string{
 }
 
 // adminOnly are the prefixes of everything else.
-var adminOnly = []string{"accounts", "audit", "containers", "notifications", "render", "routes", "servers", "services", "settings", "storage", "templates", "vercel"}
+var adminOnly = []string{"accounts", "audit", "containers", "notifications", "render", "routes", "servers", "services", "settings", "storage", "team", "templates", "vercel"}
 
 // readsWithPost are the POSTs a read-only connection may send.
 var readsWithPost = []string{"POST /api/databases/{id}/test", "POST /api/databases/{id}/query", "POST /api/servers/{id}/test"}
@@ -324,6 +324,10 @@ func TestManageCannotMoveAProject(t *testing.T) {
 	s.want(s.do(c, "PUT", "/api/projects/mine", moved), 403, "Only an admin")
 	s.want(s.do(c, "PUT", "/api/projects/mine", map[string]any{"mode": "compose", "serverId": "srv", "remoteDir": "/opt/x", "hostSteps": true, "branch": "main"}), 403, "Only an admin")
 
+	// Older projects store "" for the defaults the form shows. Saving those isn't a move.
+	if err := s.store.UpdateProject("mine", func(p *store.Project) { p.Dockerfile, p.Context = "", "" }); err != nil {
+		t.Fatal(err)
+	}
 	in := base()
 	in["port"], in["branch"], in["deployBranches"], in["env"] = 8080, "release", []string{" staging ", "staging", "release"}, map[string]string{"A": "b"}
 	s.want(s.do(c, "PUT", "/api/projects/mine", in), 200, `"deployBranches":["staging","release"]`)

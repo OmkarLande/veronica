@@ -112,7 +112,7 @@ export function LoginPage({ onSuccess, onBackHome }: { onSuccess: () => void; on
           alt="Veronica"
           className="w-[78px] h-[78px] mx-auto drop-shadow-[0_0_24px_color-mix(in_oklab,var(--og-palette-6)_45%,transparent)]"
         />
-        <h1 className="mt-3.5 mb-1 text-[22px] font-extrabold tracking-[0.24em]">VERONICA</h1>
+        <h1 className="mt-4 mb-1 text-[22px] font-extrabold tracking-[0.24em]">VERONICA</h1>
         <p className="text-gold m-0 mb-6 text-xs font-semibold tracking-[0.14em] uppercase">
           Drop in. Suit up. Ship.
         </p>

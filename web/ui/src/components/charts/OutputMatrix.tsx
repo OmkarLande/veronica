@@ -37,7 +37,7 @@ export function OutputMatrix({
   }, [projects, deployments]);
 
   if (!list.length) {
-    return <div className="py-7 text-center text-xs text-muted">No projects yet. Create one to populate the matrix.</div>;
+    return <div className="py-6 text-center text-xs text-muted">No projects yet. Create one to populate the matrix.</div>;
   }
 
   const byProject = new Map<string, Deployment[]>();
@@ -55,11 +55,11 @@ export function OutputMatrix({
         const deps = (byProject.get(p.id) || []).slice(0, 6).reverse();
         const padded: Array<Deployment | null> = Array(Math.max(0, 6 - deps.length)).fill(null).concat(deps);
         return (
-          <div key={p.id} className="grid grid-cols-[96px_1fr] items-center gap-2.5">
+          <div key={p.id} className="grid grid-cols-[96px_1fr] items-center gap-3">
             <a href={`#/projects/${p.id}`} title={p.name} className="text-xs text-muted-fg hover:text-primary truncate">
               {p.name}
             </a>
-            <div className="grid grid-cols-6 gap-1.5">
+            <div className="grid grid-cols-6 gap-2">
               {padded.map((d, idx) => {
                 if (!d) {
                   return (
@@ -95,9 +95,9 @@ export function OutputMatrix({
           </div>
         );
       })}
-      <div className="grid grid-cols-[96px_1fr] items-center gap-2.5 pt-0.5">
+      <div className="grid grid-cols-[96px_1fr] items-center gap-3 pt-1">
         <span />
-        <div className="grid grid-cols-6 gap-1.5">
+        <div className="grid grid-cols-6 gap-2">
           {slots.map((s) => (
             <span key={s} className="text-center font-mono text-xs text-muted">
               {s}

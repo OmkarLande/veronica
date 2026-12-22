@@ -1,10 +1,13 @@
 export interface ShortcutDef {
   keys: string[];
   label: string;
+  /** Only for the owner and admins. */
+  admin?: boolean;
 }
 
 export interface ShortcutGroup {
   title: string;
+  admin?: boolean;
   items: ShortcutDef[];
 }
 
@@ -23,12 +26,13 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: "Current Page",
     items: [
       { keys: ["F"], label: "Focus listing search / filter input" },
-      { keys: ["N"], label: "Create new item (Project / DB / Server / Folder)" },
+      { keys: ["N"], label: "Create new item (Project / DB / Server / Folder)", admin: true },
       { keys: ["R"], label: "Refresh current view" },
     ],
   },
   {
     title: "Storage page",
+    admin: true,
     items: [
       { keys: ["U"], label: "Upload files" },
       { keys: ["A"], label: "Select / deselect all" },
@@ -45,19 +49,20 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ["G", "H"], label: "Home page (product & architecture)" },
       { keys: ["G", "O"], label: "Overview" },
       { keys: ["G", "P"], label: "Projects" },
-      { keys: ["G", "V"], label: "Services" },
+      { keys: ["G", "V"], label: "Services", admin: true },
       { keys: ["G", "D"], label: "Databases" },
-      { keys: ["G", "E"], label: "Vercel" },
-      { keys: ["G", "R"], label: "Render" },
-      { keys: ["G", "T"], label: "Storage" },
-      { keys: ["G", "C"], label: "Containers" },
-      { keys: ["G", "S"], label: "Servers" },
-      { keys: ["G", "A"], label: "Audit log" },
+      { keys: ["G", "E"], label: "Vercel", admin: true },
+      { keys: ["G", "R"], label: "Render", admin: true },
+      { keys: ["G", "T"], label: "Storage", admin: true },
+      { keys: ["G", "C"], label: "Containers", admin: true },
+      { keys: ["G", "S"], label: "Servers", admin: true },
+      { keys: ["G", "A"], label: "Audit log", admin: true },
       { keys: ["G", ","], label: "Settings" },
     ],
   },
   {
     title: "Create (press C, then…)",
+    admin: true,
     items: [
       { keys: ["C", "P"], label: "New project" },
       { keys: ["C", "D"], label: "Add database connection" },

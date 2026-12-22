@@ -276,10 +276,10 @@ export function ArchitectureDiagram() {
 
   return (
     <section id="home-architecture" className="vero-home-reveal scroll-mt-24 space-y-6">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
         {/* Left column: Narrative + Interactive layer selector */}
-        <div className="lg:col-span-5 space-y-5">
-          <div className="space-y-2.5">
+        <div className="lg:col-span-5 space-y-6">
+          <div className="space-y-3">
             <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
               ARCHITECTURE &amp; ISOLATION
             </div>
@@ -287,13 +287,13 @@ export function ArchitectureDiagram() {
               Zero-trust control plane. Built to isolate.
             </h2>
             <p className="m-0 text-sm text-muted leading-relaxed">
-              Your apps run on the <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-[var(--og-surface-inset-fill)]">veronica</code>{" "}
+              Your apps run on the <code className="font-mono text-xs px-1 rounded bg-[var(--og-surface-inset-fill)]">veronica</code>{" "}
               mesh behind Caddy auto-TLS, while admin orchestration stays isolated inside{" "}
-              <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-[var(--og-surface-inset-fill)]">veronica_ctl</code>. Hover or click any node to inspect its isolation boundary.
+              <code className="font-mono text-xs px-1 rounded bg-[var(--og-surface-inset-fill)]">veronica_ctl</code>. Hover or click any node to inspect its isolation boundary.
             </p>
           </div>
 
-          <div className="space-y-2.5" role="group" aria-label="Architecture layers">
+          <div className="space-y-3" role="group" aria-label="Architecture layers">
             {ARCH_LAYERS.map((layer) => {
               const selected = activeId === layer.id;
               return (
@@ -311,7 +311,7 @@ export function ArchitectureDiagram() {
                       : "hover:!border-[var(--og-color-focus-ring)]"
                   )}
                 >
-                  <span className="og-surface og-surface--inset !rounded-[var(--og-radius-sm)] w-8 h-8 inline-flex items-center justify-center shrink-0 mt-0.5">
+                  <span className="og-surface og-surface--inset !rounded-[var(--og-radius-sm)] w-8 h-8 inline-flex items-center justify-center shrink-0 mt-1">
                     {layer.icon}
                   </span>
                   <span className="min-w-0 flex-1">
@@ -319,7 +319,7 @@ export function ArchitectureDiagram() {
                       <strong className="text-[13.5px] font-bold text-foreground">{layer.title}</strong>
                       <code className="font-mono text-[11px] text-muted">{layer.tag}</code>
                     </span>
-                    <span className="block text-xs text-muted mt-0.5 leading-snug">{layer.desc}</span>
+                    <span className="block text-xs text-muted mt-1 leading-snug">{layer.desc}</span>
                   </span>
                 </button>
               );
@@ -331,7 +331,7 @@ export function ArchitectureDiagram() {
         <div className="lg:col-span-7">
           <div
             ref={stageRef}
-            className={cn("vero-dg p-4 sm:p-5", activeId && "is-focus")}
+            className={cn("vero-dg p-4 sm:p-6", activeId && "is-focus")}
           >
             {/* Header bar inside telemetry frame */}
             <div className="relative z-10 flex items-center justify-between gap-2 flex-wrap px-2 pb-2">
@@ -339,7 +339,7 @@ export function ArchitectureDiagram() {
                 <Lock className="w-3.5 h-3.5 text-[#38bdf8]" aria-hidden="true" />
                 <span>ISOLATED TOPOLOGY GRAPH</span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <OgBadge className="!bg-[#0f223d] !text-[#7dd3fc] !border-[#38bdf8]/35 font-mono text-[10.5px]">
                   {activeLayer.network}
                 </OgBadge>
@@ -347,7 +347,7 @@ export function ArchitectureDiagram() {
                   <button
                     type="button"
                     onClick={() => setLockedId(null)}
-                    className="text-[11px] font-mono text-[#93acc9] hover:text-white px-2 py-0.5 rounded-full border border-white/15 cursor-pointer"
+                    className="text-[11px] font-mono text-[#93acc9] hover:text-white px-2 py-1 rounded-full border border-white/15 cursor-pointer"
                   >
                     Reset lock
                   </button>
@@ -484,7 +484,7 @@ export function ArchitectureDiagram() {
                   onClick={() => setLockedId(null)}
                   style={{ left: "50%", top: "50%" }}
                   className={cn(
-                    "vero-dg-node vero-dg-core is-core px-3.5 py-3 text-center w-[174px]",
+                    "vero-dg-node vero-dg-core is-core px-4 py-3 text-center w-[174px]",
                     coreRipple && "is-ripple"
                   )}
                   aria-label="Veronica Core binary hub — reset focus"
@@ -517,7 +517,7 @@ export function ArchitectureDiagram() {
                         top: `${(layer.ny / 440) * 100}%`,
                       }}
                       className={cn(
-                        "vero-dg-node px-2.5 py-2 text-left w-[174px]",
+                        "vero-dg-node px-3 py-2 text-left w-[174px]",
                         isFocused && "is-active",
                         isHit && "is-hit"
                       )}
@@ -558,11 +558,11 @@ export function ArchitectureDiagram() {
                     onClick={() => toggleLock(layer.id)}
                     aria-pressed={lockedId === layer.id}
                     className={cn(
-                      "vero-dg-node !relative !transform-none !left-0 !top-0 p-2.5 text-left w-full",
+                      "vero-dg-node !relative !transform-none !left-0 !top-0 p-3 text-left w-full",
                       activeId === layer.id && "is-active"
                     )}
                   >
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       {layer.icon}
                       <span className="text-[11.5px] font-bold text-white truncate">{layer.title}</span>
                     </div>
@@ -573,7 +573,7 @@ export function ArchitectureDiagram() {
             </div>
 
             {/* Live boundary telemetry readout bar */}
-            <div className="relative z-10 mt-3 rounded-xl bg-[#0d1b30]/90 border border-white/10 px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap">
+            <div className="relative z-10 mt-3 rounded-xl bg-[#0d1b30]/90 border border-white/10 px-4 py-3 flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className="w-2 h-2 rounded-full shrink-0"

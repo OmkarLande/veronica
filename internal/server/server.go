@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -158,10 +159,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /s/{token}", s.shareDownload) // Veronica share links
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
+	mux.HandleFunc("POST /api/invite/check", s.checkInvite)
+	mux.HandleFunc("POST /api/invite/accept", s.acceptInvite)
 
 	// authenticated API
 	api := &apiMux{s: s, mux: http.NewServeMux(), routes: map[string]rule{}}
 	s.registerMe(api)
+	s.registerTeam(api)
 	api.route("GET /api/overview", anyone, s.overview)
 	api.route("GET /api/containers", need(team.InfraManage, global), s.containers)
 	api.route("POST /api/containers/{name}/{action}", need(team.InfraManage, global), s.containerAction)
@@ -819,13 +823,14 @@ func apply(p *store.Project, in projectInput) {
 }
 
 // placement is everything that decides which code runs and where: the fields that need
-// project.place. The struct is comparable, so any change shows.
+// project.place. The struct is comparable, so any change shows. The form fills in the
+// defaults of empty fields, which isn't a change.
 func placement(p store.Project) any {
 	return struct {
 		repo, token, server, mode, dir, compose, services, domain, testImage, testCmd, dockerfile, context, preset, build, out string
 		host                                                                                                                   bool
-	}{p.RepoURL, p.GitToken, p.ServerID, p.Mode, p.RemoteDir, p.ComposeFile, p.Services, p.Domain, p.TestImage, p.TestCommand,
-		p.Dockerfile, p.Context, p.Preset, p.BuildCmd, p.OutputDir, p.HostSteps}
+	}{p.RepoURL, p.GitToken, p.ServerID, p.Mode, p.RemoteDir, cmp.Or(p.ComposeFile, "docker-compose.yml"), p.Services, p.Domain, p.TestImage, p.TestCommand,
+		cmp.Or(p.Dockerfile, "Dockerfile"), cmp.Or(p.Context, "."), p.Preset, p.BuildCmd, p.OutputDir, p.HostSteps}
 }
 
 // setProjectDomains sets or clears public domains per compose service (merge: an empty

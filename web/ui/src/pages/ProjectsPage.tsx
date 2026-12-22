@@ -6,6 +6,7 @@ import { FilterSummary } from "@/components/FilterSummary";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
+import { can, isAdmin } from "@/lib/access";
 import { api, fetchServerContainers, loadTopology } from "@/lib/api";
 import { normServer, projectContainers, projectDatabases } from "@/lib/graph";
 import { useStreamer } from "@/lib/streamer";
@@ -66,6 +67,7 @@ export function ProjectsPage({
     return () => ctrl.abort();
   }, [refreshKey, ctrEpoch]);
 
+  const admin = isAdmin();
   const latestDep = new Map<string, Deployment>();
   for (const d of deps) if (!latestDep.has(d.projectId)) latestDep.set(d.projectId, d);
 
@@ -111,17 +113,17 @@ export function ProjectsPage({
       <PageHeader
         title="Projects"
         micro="CI/CD FLEET"
-        sub="Git repositories built, tested, and linked directly to server containers and databases."
-        actions={
+        sub={admin ? "Git repositories built, tested, and linked directly to server containers and databases." : "The projects you have access to."}
+        actions={admin && (
           <OgButton variant="primary" shine onClick={onNewProject}>
             <Plus className="w-4 h-4" aria-hidden="true" />
             New project
             <OgKbd className="ml-1">N</OgKbd>
           </OgButton>
-        }
+        )}
       />
 
-      <div className="space-y-2.5 mb-3">
+      <div className="space-y-3 mb-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[240px] max-w-[380px]">
             <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
@@ -131,7 +133,7 @@ export function ProjectsPage({
               onChange={(e) => setQ(e.target.value)}
               placeholder="Filter name, repo, branch, domain, or path… (Press F)"
               aria-label="Filter projects"
-              className="!pl-10"
+              className="vero-input-icon"
             />
           </div>
           <OgSelect
@@ -147,7 +149,7 @@ export function ProjectsPage({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <OgSegmented
+          {admin && <OgSegmented
             label="Filter by server"
             size="sm"
             value={srvFilter}
@@ -163,7 +165,7 @@ export function ProjectsPage({
                 };
               }),
             ]}
-          />
+          />}
           <OgSegmented
             label="Filter by mode"
             size="sm"
@@ -213,12 +215,12 @@ export function ProjectsPage({
         <PageSkeleton cards={4} />
       ) : filtered.length === 0 ? (
         <OgEmptyState
-          title="No matching projects"
-          description="Create a project or clear your active filters."
+          title={graph.projects.length ? "No matching projects" : "No projects yet"}
+          description={admin ? "Create a project or clear your active filters." : hasActiveFilters ? "Clear your active filters." : "Ask an admin to give you access to one."}
           actions={
             hasActiveFilters ? (
               <OgButton size="sm" onClick={resetFilters}>Clear filters</OgButton>
-            ) : (
+            ) : admin && (
               <OgButton size="sm" variant="primary" onClick={onNewProject}>New project</OgButton>
             )
           }
@@ -243,10 +245,11 @@ export function ProjectsPage({
                     <span className="text-xs text-muted">
                       {ld ? `Build #${ld.number} · ${ago(ld.createdAt)}` : "Never deployed"}
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       <a href={`#/projects/${p.id}`} className="og-button og-button--sm">
                         Open
                       </a>
+                      {can("project.deploy", p.id) && (<>
                       <OgButton size="sm" onClick={() => onBuildOptions(p)} title="Build a specific branch or commit">
                         Options
                       </OgButton>
@@ -254,13 +257,14 @@ export function ProjectsPage({
                         <Zap className="w-3 h-3" aria-hidden="true" />
                         Build
                       </OgButton>
+                      </>)}
                     </div>
                   </div>
                 }
               >
                 <div className="flex flex-col gap-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0">
                       <div
                         className={cn(
                           "w-9 h-9 rounded-xl border flex items-center justify-center shrink-0",
@@ -286,7 +290,7 @@ export function ProjectsPage({
                     <ServerChip serverId={p.serverId} servers={graph.servers} />
                   </div>
 
-                  <OgSurface variant="inset" className="grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
+                  <OgSurface variant="inset" className="grid grid-cols-2 gap-3 !rounded-[var(--og-radius-md)] px-3 py-3 text-xs">
                     <div className="min-w-0">
                       <span className="text-xs text-muted block">Mode &amp; Branch</span>
                       <span className="font-medium text-muted-fg truncate block">
@@ -310,11 +314,11 @@ export function ProjectsPage({
                     </div>
                   </OgSurface>
 
-                  <div className="space-y-1.5">
+                  {admin && <div className="space-y-2">
                     <span className="text-xs uppercase tracking-wider text-muted block">
                       Connected Containers &amp; Data
                     </span>
-                    <div className="flex flex-wrap gap-1.5 items-center">
+                    <div className="flex flex-wrap gap-2 items-center">
                       {ctrMap === null ? (
                         p.current ? (
                           <ContainerChip name={p.current} serverId={sid} />
@@ -352,7 +356,7 @@ export function ProjectsPage({
                       )}
                       {linkedDbs.map((d) => <DatabaseChip key={d.id} db={d} />)}
                     </div>
-                  </div>
+                  </div>}
                 </div>
               </OgCard>
             );

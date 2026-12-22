@@ -5,6 +5,7 @@ import { ServerChip, StatusDot } from "@/components/EntityChips";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { PipelineBar } from "@/components/StageView";
+import { can, isAdmin } from "@/lib/access";
 import { api } from "@/lib/api";
 import { useStreamer } from "@/lib/streamer";
 import { ago, cn, duration, shortHash } from "@/lib/utils";
@@ -42,9 +43,9 @@ export function DeploymentDetailPage({
     const ctrl = new AbortController();
     Promise.all([
       api<Project[]>("GET", "/api/projects", undefined, ctrl.signal).catch(() => []),
-      api<{ servers: ServerItem[] }>("GET", "/api/servers", undefined, ctrl.signal)
+      isAdmin() ? api<{ servers: ServerItem[] }>("GET", "/api/servers", undefined, ctrl.signal)
         .then((r) => r.servers)
-        .catch(() => []),
+        .catch(() => []) : [],
     ]).then(([ps, srvs]) => {
       if (ctrl.signal.aborted) return;
       setProjects(ps);
@@ -151,7 +152,7 @@ export function DeploymentDetailPage({
         }
         actions={
           <>
-            {!done && (
+            {!done && can("project.deploy", dep.projectId) && (
               <OgButton
                 variant="danger"
                 onClick={async () => {

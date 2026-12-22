@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgButton, OgDialog, OgInput } from "@og-ui/react";
+import { OgAlert, OgButton, OgDialog, OgInput, OgSelect } from "@og-ui/react";
+import { can } from "@/lib/access";
 import { api } from "@/lib/api";
 import type { Deployment, Project } from "@/types";
 
@@ -19,12 +20,18 @@ export function BuildModal({
 
   useEffect(() => {
     if (!open || !project) return;
-    setBranch(project.branch || "main");
+    const main = project.branch || "main";
+    const list = project.deployBranches;
+    setBranch(can("project.deploy.custom", project.id) || !list?.length || list.includes(main) ? main : list[0]);
     setCommit("");
     setErr("");
   }, [open, project]);
 
   if (!project) return null;
+
+  // Deploy ships the latest commit of the listed branches; Manage can pick anything.
+  const custom = can("project.deploy.custom", project.id);
+  const branches = project.deployBranches?.length ? project.deployBranches : [project.branch || "main"];
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,7 +61,8 @@ export function BuildModal({
       }}
       title={`Build · ${project.name}`}
     >
-      <form onSubmit={submit} className="space-y-3">
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        {custom ? (<>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <OgInput label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)} />
           <OgInput
@@ -66,6 +74,11 @@ export function BuildModal({
           />
         </div>
         <p className="text-xs text-muted m-0">Uses the project's saved env. Leave the commit empty to build the branch head.</p>
+        </>) : (
+          <OgSelect label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)} hint="Builds the newest commit of this branch.">
+            {branches.map((b) => <option key={b} value={b}>{b}</option>)}
+          </OgSelect>
+        )}
         {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
         <div className="flex justify-end gap-2 pt-1">
           <OgButton variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</OgButton>

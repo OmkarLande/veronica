@@ -11,7 +11,7 @@ import {
   OgSwitch,
   useOgTheme,
 } from "@og-ui/react";
-import { Bell, Cloud, Cpu, EyeOff, HardDrive, LogOut, Pencil, Plus, Shield, SunMoon, Trash2 } from "lucide-react";
+import { Bell, Cloud, Cpu, EyeOff, HardDrive, KeyRound, LogOut, Pencil, Plus, Shield, SunMoon, Trash2, Users } from "lucide-react";
 import { SecretCopyBox } from "@/components/EntityChips";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
 import { NotifyChannels } from "@/components/NotifyChannels";
@@ -19,11 +19,12 @@ import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
 import { TwoFactorSetup } from "@/components/TwoFactorSetup";
+import { isAdmin } from "@/lib/access";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { useStreamer } from "@/lib/streamer";
 import { ago, cn, storage, dialogFocus } from "@/lib/utils";
-import type { Account, AccountKind, MCPAppsResp, MeInfo } from "@/types";
+import type { Account, AccountKind, MCPAppsResp, MeInfo, TeamResp } from "@/types";
 
 const OG_THEMES = [
   { id: "clean", label: "Clean SaaS", desc: "Crisp borders & quiet hierarchy" },
@@ -95,20 +96,29 @@ export function SettingsPage({
   const [editing, setEditing] = useState<{ kind: AccountKind; account: Account | null } | null>(null);
   const [deleting, setDeleting] = useState<Account | null>(null);
   const [testing, setTesting] = useState("");
+  const [team, setTeam] = useState<TeamResp | null>(null);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [setup2fa, setSetup2fa] = useState(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
-    const [a, s, n, m] = await Promise.all([
+    if (!isAdmin()) {
+      const m = await api<MCPAppsResp>("GET", "/api/mcp/apps", undefined, signal);
+      if (!signal?.aborted) setMcp(m);
+      return;
+    }
+    const [a, s, n, m, t] = await Promise.all([
       api<Account[]>("GET", "/api/accounts", undefined, signal),
       api<{ hasGitToken: boolean }>("GET", "/api/settings", undefined, signal),
       api<Record<string, boolean>>("GET", "/api/notifications/settings", undefined, signal),
       api<MCPAppsResp>("GET", "/api/mcp/apps", undefined, signal),
+      api<TeamResp>("GET", "/api/team", undefined, signal),
     ]);
     if (signal?.aborted) return;
     setAccounts(a);
     setHasGit(s.hasGitToken);
     setNotifyOn(n);
     setMcp(m);
+    setTeam(t);
   }, []);
 
   useEffect(() => {
@@ -239,14 +249,15 @@ export function SettingsPage({
     }
   };
 
-  if (!accounts || !mcp) return <PageSkeleton cards={4} />;
+  const admin = isAdmin();
+  if ((admin && !accounts) || !mcp) return <PageSkeleton cards={4} />;
 
   return (
     <div>
       <PageHeader
         title="Settings"
-        micro="ACCOUNTS, APPEARANCE & MCP"
-        sub="Secrets are AES-GCM encrypted at rest on the server and never returned in plain text."
+        micro={admin ? "ACCOUNTS, APPEARANCE & MCP" : undefined}
+        sub={admin ? "Secrets are AES-GCM encrypted at rest on the server and never returned in plain text." : "Your sign-in, the look of the dashboard, and the apps you connected."}
       />
 
       <SectionTitle icon={<Shield className="w-3.5 h-3.5 text-arc" />}>Your sign-in</SectionTitle>
@@ -275,6 +286,27 @@ export function SettingsPage({
           </p>
           <OgButton size="sm" onClick={signOutAll}>Sign out everywhere</OgButton>
         </OgCard>
+        {me.role !== "owner" && (
+          <OgCard>
+            <div className="og-card__head-row">
+              <h3 className="og-card__title flex items-center gap-2"><KeyRound className="w-4 h-4 text-arc" aria-hidden="true" />Password</h3>
+            </div>
+            <p className="text-xs text-muted m-0 mb-4">A new password signs you out in every other browser.</p>
+            <OgButton size="sm" onClick={() => setPasswordOpen(true)}>Change password</OgButton>
+          </OgCard>
+        )}
+        {team && (
+          <OgCard>
+            <div className="og-card__head-row">
+              <h3 className="og-card__title flex items-center gap-2"><Users className="w-4 h-4 text-arc" aria-hidden="true" />Team</h3>
+            </div>
+            <p className="text-xs text-muted m-0 mb-4">
+              {team.people.length === 1 ? "Only you can sign in" : `${team.people.length} people can sign in`}
+              {team.invites.length > 0 && `, ${team.invites.length} open link${team.invites.length === 1 ? "" : "s"}`}. Invite people and choose which projects and databases they can reach.
+            </p>
+            <a href="#/settings/team" className="og-button og-button--sm">Manage team</a>
+          </OgCard>
+        )}
       </div>
 
       <SectionTitle icon={<SunMoon className="w-3.5 h-3.5 text-arc" />}>Appearance &amp; Streamer Mode</SectionTitle>
@@ -287,7 +319,7 @@ export function SettingsPage({
           <div className="space-y-4">
             <div>
               <div className="text-sm font-medium mb-1">Design theme</div>
-              <div className="text-xs text-muted mb-2.5">
+              <div className="text-xs text-muted mb-3">
                 Switch OG UI theme across the entire panel without losing preferences.
               </div>
               <div
@@ -305,7 +337,7 @@ export function SettingsPage({
                       aria-checked={selected}
                       onClick={() => changeTheme(t.id)}
                       className={cn(
-                        "og-surface !rounded-[var(--og-radius-md)] px-2.5 py-2 text-left transition-all cursor-pointer flex items-center gap-2.5 border",
+                        "og-surface !rounded-[var(--og-radius-md)] px-3 py-2 text-left transition-all cursor-pointer flex items-center gap-3 border",
                         selected
                           ? "!border-[var(--og-color-accent)] !bg-[color-mix(in_oklab,var(--og-color-accent)_8%,var(--og-surface-raised-fill))]"
                           : "hover:!border-[var(--og-color-focus-ring)]"
@@ -316,7 +348,7 @@ export function SettingsPage({
                         aria-hidden="true"
                         className="w-8 h-6 shrink-0 rounded-[var(--og-radius-sm)] border border-[var(--og-surface-raised-border)] bg-[var(--og-color-bg)] flex items-center justify-center p-1 overflow-hidden"
                       >
-                        <span className="w-full h-full rounded-[3px] bg-[var(--og-surface-raised-fill)] border border-[var(--og-surface-raised-border)] flex items-center px-1 gap-0.5">
+                        <span className="w-full h-full rounded-[3px] bg-[var(--og-surface-raised-fill)] border border-[var(--og-surface-raised-border)] flex items-center px-1 gap-1">
                           <span className="w-1.5 h-1.5 rounded-full bg-[var(--og-color-accent)]" />
                           <span className="w-2.5 h-1 rounded-full bg-[var(--og-color-text-muted)] opacity-45" />
                         </span>
@@ -325,7 +357,7 @@ export function SettingsPage({
                         <span className="block text-xs font-semibold text-foreground leading-tight">
                           {t.label}
                         </span>
-                        <span className="block text-xs text-muted truncate mt-0.5">
+                        <span className="block text-xs text-muted truncate mt-1">
                           {t.desc}
                         </span>
                       </span>
@@ -386,6 +418,7 @@ export function SettingsPage({
         </OgCard>
       </div>
 
+      {accounts && (<>
       <SectionTitle icon={<Cloud className="w-3.5 h-3.5 text-arc" />}>Connected accounts</SectionTitle>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         {KINDS.map((k) => {
@@ -402,7 +435,7 @@ export function SettingsPage({
               ) : (
                 <div className="og-surface og-surface--inset divide-y divide-[var(--og-color-divider)] !rounded-[var(--og-radius-md)]">
                   {mine.map((a, i) => (
-                    <div key={a.id} className="flex items-center gap-3 px-3 py-2.5">
+                    <div key={a.id} className="flex items-center gap-3 px-3 py-3">
                       <div className="min-w-0 flex-1">
                         <div className="font-semibold text-sm truncate">
                           {st.account(a.name)}
@@ -461,7 +494,7 @@ export function SettingsPage({
           <div className="space-y-3">
             {NOTIFY_EVENTS.map((g) => (
               <div key={g.group}>
-                <div className="text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">{g.group}</div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-muted mb-2">{g.group}</div>
                 <div className="flex flex-col items-start gap-2">
                   {g.items.map(([kind, label]) => (
                     <OgSwitch key={kind} checked={!!notifyOn[kind]} onChange={(e) => void toggleNotify(kind, e.target.checked)} label={label} />
@@ -480,7 +513,7 @@ export function SettingsPage({
           <p className="text-xs text-muted mb-3">
             Fallback for projects without their own token, used only for github.com repos. Create a fine-grained token with read-only <b>Contents</b>.
           </p>
-          <form onSubmit={(e) => { e.preventDefault(); void saveGit(); }} className="space-y-3">
+          <form onSubmit={(e) => { e.preventDefault(); void saveGit(); }} className="flex flex-col gap-4">
             <OgPasswordInput
               label="Access token"
               autoComplete="new-password"
@@ -488,10 +521,11 @@ export function SettingsPage({
               onChange={(e) => setGitToken(e.target.value)}
               placeholder={hasGit ? "•••••• saved — type a new one to replace" : "github_pat_…"}
             />
-            <OgButton size="sm" type="submit" disabled={!gitToken} loading={busy}>{busy ? "Saving…" : "Save token"}</OgButton>
+            <OgButton size="sm" type="submit" className="self-start" disabled={!gitToken} loading={busy}>{busy ? "Saving…" : "Save token"}</OgButton>
           </form>
         </OgCard>
       </div>
+      </>)}
 
       <SectionTitle icon={<Cpu className="w-3.5 h-3.5 text-arc" />}>Claude &amp; AI apps (MCP)</SectionTitle>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -518,7 +552,7 @@ export function SettingsPage({
           {mcp.apps.length ? (
             <div className="divide-y divide-[var(--og-color-divider)]">
               {mcp.apps.map((a) => (
-                <div key={a.clientId} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                <div key={a.clientId} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
                   <div>
                     <strong className="text-sm">{a.name}</strong>
                     <div className="text-xs text-muted">
@@ -537,6 +571,7 @@ export function SettingsPage({
         </OgCard>
       </div>
 
+      {passwordOpen && <PasswordDialog user={me.user} onClose={() => setPasswordOpen(false)} onSaved={() => { setPasswordOpen(false); onToast("Password changed"); }} />}
       {setup2fa && (
         <OgDialog open onOpenChange={(o) => !o && setSetup2fa(false)} title="Set up two-factor login">
           <TwoFactorSetup
@@ -572,6 +607,39 @@ export function SettingsPage({
         </OgDialog>
       )}
     </div>
+  );
+}
+
+function PasswordDialog({ user, onClose, onSaved }: { user: string; onClose: () => void; onSaved: () => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr("");
+    try {
+      await api("PUT", "/api/me/password", { current, new: next });
+      onSaved();
+    } catch (ex) {
+      setErr(msg(ex));
+      setBusy(false);
+    }
+  };
+  return (
+    <OgDialog open onOpenChange={(o) => !o && onClose()} title="Change password">
+      <form onSubmit={save} className="flex flex-col gap-4">
+        <input type="hidden" name="username" autoComplete="username" value={user} readOnly />
+        <OgPasswordInput ref={dialogFocus} label="Current password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
+        <OgPasswordInput label="New password" autoComplete="new-password" required minLength={12} hint="At least 12 characters." value={next} onChange={(e) => setNext(e.target.value)} />
+        {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
+        <div className="flex justify-end gap-2">
+          <OgButton onClick={onClose}>Cancel</OgButton>
+          <OgButton variant="primary" type="submit" loading={busy}>Change password</OgButton>
+        </div>
+      </form>
+    </OgDialog>
   );
 }
 
@@ -620,7 +688,7 @@ function AccountDialog({ kind, account, onClose, onSaved }: { kind: AccountKind;
       }}
       title={`${account ? "Edit" : "Add"} ${meta.title.replace(/s$/, "")}`}
     >
-      <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="space-y-3">
+      <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="flex flex-col gap-4">
         <OgInput label="Name" ref={dialogFocus} value={f.name} onChange={set("name")} placeholder={isS3 ? "e.g. assets" : "e.g. personal"} />
         {isS3 && (
           <>

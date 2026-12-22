@@ -458,6 +458,25 @@ func (s *Server) Revoke(clientID, user string) error {
 	return s.save()
 }
 
+// RevokeUser ends every connection of a person.
+func (s *Server) RevokeUser(user string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := s.Tokens[:0]
+	for _, t := range s.Tokens {
+		if t.User != user {
+			kept = append(kept, t)
+		}
+	}
+	s.Tokens = kept
+	for k, c := range s.codes {
+		if c.user == user {
+			delete(s.codes, k)
+		}
+	}
+	return s.save()
+}
+
 // HasScope reports whether a space-separated scope list contains want.
 func HasScope(list, want string) bool {
 	for _, s := range strings.Fields(list) {

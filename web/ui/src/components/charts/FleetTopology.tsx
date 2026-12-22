@@ -20,7 +20,7 @@ export function FleetTopology({
   }
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-3">
       {graph.servers.map((sv) => {
         const sid = normServer(sv.id);
         const sProjects = graph.projects.filter((p) => normServer(p.serverId) === sid);
@@ -65,7 +65,7 @@ export function FleetTopology({
                 {unreachable ? "unreachable" : total !== null ? `${running}/${total} up` : "containers →"}
               </OgChip>
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {hasAny ? (
                 <>
                   {sProjects.map((p) => <ProjectChip key={p.id} project={p} />)}

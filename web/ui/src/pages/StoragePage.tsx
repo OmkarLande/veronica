@@ -490,7 +490,7 @@ export function StoragePage({
       />
 
       {picked.length > 0 && (
-        <div className="og-surface flex items-center gap-3 flex-wrap mb-3 rounded-2xl border border-border px-4 py-2.5">
+        <div className="og-surface flex items-center gap-3 flex-wrap mb-3 rounded-2xl border border-border px-4 py-3">
           <span className="text-sm text-muted">{picked.length} item{picked.length === 1 ? "" : "s"} selected</span>
           <button className="text-xs text-muted hover:text-foreground flex items-center gap-1 cursor-pointer" onClick={() => setSel(new Set())}><X className="w-3 h-3" aria-hidden="true" />Clear</button>
           <div className="flex gap-2 ml-auto flex-wrap">
@@ -504,7 +504,7 @@ export function StoragePage({
       <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
         <div className="relative flex-1 min-w-[220px] max-w-[380px]">
           <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
-          <OgInput data-page-search="true" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search files and folders… (Press F)" aria-label="Search files and folders" className="!pl-10" />
+          <OgInput data-page-search="true" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search files and folders… (Press F)" aria-label="Search files and folders" className="vero-input-icon" />
         </div>
         <div className="flex items-center gap-2 flex-wrap text-xs text-muted">
           <Filter className="w-3.5 h-3.5" aria-hidden="true" />
@@ -571,7 +571,7 @@ export function StoragePage({
         />
       ) : (
         <div className="og-surface overflow-hidden">
-          <div className="flex items-center gap-3 px-4 py-2.5 border-b border-border bg-card-2/45 text-xs text-muted select-none">
+          <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-card-2/45 text-xs text-muted select-none">
             <OgCheckbox
               checked={allKeys.length > 0 && sel.size === allKeys.length}
               indeterminate={sel.size > 0 && sel.size < allKeys.length}
@@ -583,10 +583,10 @@ export function StoragePage({
             const sz = sizes[f];
             return (
               <Row key={f} checked={sel.has(f)} onCheck={() => toggle(f)}>
-                <button className="flex items-center gap-2.5 font-semibold hover:text-arc cursor-pointer min-w-0" onClick={() => go(f)}>
+                <button className="flex items-center gap-3 font-semibold hover:text-arc cursor-pointer min-w-0" onClick={() => go(f)}>
                   <Folder className="w-4 h-4 shrink-0 text-arc" /><span className="truncate">{base(f)}</span>
                 </button>
-                <div className="ml-auto flex items-center gap-2.5 shrink-0">
+                <div className="ml-auto flex items-center gap-3 shrink-0">
                   <RowActions onRename={() => setNaming({ mode: "rename", from: f })} onDelete={() => setDeleting([f])} />
                   <span className="text-xs text-muted w-36 text-right whitespace-nowrap hidden md:block" title="Newest edit inside this folder">
                     {sz ? fmtDate(sz.latest) : sz === undefined ? "…" : "—"}
@@ -601,10 +601,10 @@ export function StoragePage({
           })}
           {files.map((f) => (
             <Row key={f.key} checked={sel.has(f.key)} onCheck={() => toggle(f.key)}>
-              <button className="flex items-center gap-2.5 font-medium hover:text-arc cursor-pointer min-w-0" onClick={() => setOpen(f.key)}>
+              <button className="flex items-center gap-3 font-medium hover:text-arc cursor-pointer min-w-0" onClick={() => setOpen(f.key)}>
                 <FileIcon className="w-4 h-4 text-muted shrink-0" /><span className="truncate">{base(f.key)}</span>
               </button>
-              <div className="ml-auto flex items-center gap-2.5 shrink-0">
+              <div className="ml-auto flex items-center gap-3 shrink-0">
                 <RowActions onRename={() => setNaming({ mode: "rename", from: f.key })} onShare={() => setSharing([f.key])} onDelete={() => setDeleting([f.key])} />
                 <OgBadge>{category(f.key).toUpperCase()}</OgBadge>
                 <span className="text-xs text-muted w-36 text-right whitespace-nowrap hidden md:block" title={`Last edited ${ago(f.modified)}`}>{fmtDate(f.modified)}</span>
@@ -688,9 +688,9 @@ function Row({ checked, onCheck, children }: { checked: boolean; onCheck: () => 
 function RowActions({ onRename, onShare, onDelete }: { onRename: () => void; onShare?: () => void; onDelete: () => void }) {
   return (
     <div className="flex items-center gap-2 text-muted pointer-fine:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-      <button aria-label="Rename or move" title="Rename or move" className="pointer-coarse:p-3.5 hover:text-foreground cursor-pointer" onClick={onRename}><Pencil className="w-3.5 h-3.5" /></button>
-      {onShare && <button aria-label="Share" title="Share" className="pointer-coarse:p-3.5 hover:text-foreground cursor-pointer" onClick={onShare}><Share2 className="w-3.5 h-3.5" /></button>}
-      <button aria-label="Delete" title="Delete" className="pointer-coarse:p-3.5 hover:text-bad cursor-pointer" onClick={onDelete}><Trash2 className="w-3.5 h-3.5" /></button>
+      <button aria-label="Rename or move" title="Rename or move" className="pointer-coarse:p-4 hover:text-foreground cursor-pointer" onClick={onRename}><Pencil className="w-3.5 h-3.5" /></button>
+      {onShare && <button aria-label="Share" title="Share" className="pointer-coarse:p-4 hover:text-foreground cursor-pointer" onClick={onShare}><Share2 className="w-3.5 h-3.5" /></button>}
+      <button aria-label="Delete" title="Delete" className="pointer-coarse:p-4 hover:text-bad cursor-pointer" onClick={onDelete}><Trash2 className="w-3.5 h-3.5" /></button>
     </div>
   );
 }
@@ -699,7 +699,7 @@ function NameDialog({ title, initial, hint, onClose, onSubmit }: { title: string
   const [v, setV] = useState(initial);
   return (
     <OgDialog open onOpenChange={(o) => !o && onClose()} title={title}>
-      <form onSubmit={(e) => { e.preventDefault(); onSubmit(v); }} className="space-y-3">
+      <form onSubmit={(e) => { e.preventDefault(); onSubmit(v); }} className="flex flex-col gap-4">
         <OgInput ref={dialogFocus} aria-label={title} value={v} onChange={(e) => setV(e.target.value)} hint={hint} />
         <div className="flex justify-end gap-2">
           <OgButton onClick={onClose}>Cancel</OgButton>
@@ -842,7 +842,7 @@ function ShareDialog({ keys, onClose, onToast }: { keys: string[]; onClose: () =
           <div className="grid grid-cols-2 gap-2 text-xs">
             {([["veronica", "Veronica link", "Any duration or never expires. Revocable under Links."], ["s3", "Direct S3 link", "Straight from the bucket. 7 days max, can't be revoked."]] as const).map(([k, t, d]) => (
               <button key={k} onClick={() => setKind(k)} className={cn("text-left rounded-xl border p-3 cursor-pointer", kind === k ? "border-arc bg-arc/5" : "border-border hover:border-border-hi")}>
-                <div className="font-semibold text-[13px] mb-0.5">{t}</div>
+                <div className="font-semibold text-[13px] mb-1">{t}</div>
                 <div className="text-muted">{d}</div>
               </button>
             ))}
@@ -998,13 +998,13 @@ function FileDialog({
       {text !== null && <OgTextarea value={text} onChange={(e) => setText(e.target.value)} aria-label={`Edit ${fileKey}`} spellCheck={false} className="font-mono text-[12.5px] min-h-[360px]" />}
       {err && <OgAlert variant="danger" role="alert" className="mt-2">{err}</OgAlert>}
       <div className="flex items-center justify-between gap-2 mt-4 flex-wrap">
-        <div className="inline-flex items-center gap-1.5">
+        <div className="inline-flex items-center gap-2">
           <OgButton size="sm" disabled={!hasPrev} onClick={() => hasPrev && onSelectFile(fileKeys[idx - 1])} title="Previous file (Alt+←)">
             <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
             Back
           </OgButton>
           {idx >= 0 && (
-            <span className="font-mono text-xs text-muted px-1.5">
+            <span className="font-mono text-xs text-muted px-2">
               {idx + 1} / {fileKeys.length}
             </span>
           )}

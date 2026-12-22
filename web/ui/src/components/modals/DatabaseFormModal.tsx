@@ -111,7 +111,7 @@ export function DatabaseFormModal({
       title={editing ? `Settings · ${db?.name}` : "Add database connection"}
       className="og-dialog--lg"
     >
-      <form onSubmit={submit} className="space-y-3">
+      <form onSubmit={submit} className="flex flex-col gap-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <OgInput label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="expense-db" required />
           <OgSelect label="Engine" value={kind} onChange={(e) => setKind(e.target.value as "postgres" | "mysql")}>

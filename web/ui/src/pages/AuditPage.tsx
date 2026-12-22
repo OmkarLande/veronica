@@ -105,7 +105,7 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
         sub={`${entries.length} recent events across web sessions, MCP clients, and automated backups.`}
       />
 
-      <div className="space-y-2.5 mb-3">
+      <div className="space-y-3 mb-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[240px] max-w-[380px]">
             <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
@@ -115,7 +115,7 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
               onChange={(e) => setQ(e.target.value)}
               placeholder="Filter user, action, target, or IP… (Press F)"
               aria-label="Filter audit log"
-              className="!pl-10"
+              className="vero-input-icon"
             />
           </div>
 

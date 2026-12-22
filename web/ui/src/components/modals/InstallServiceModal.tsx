@@ -112,7 +112,7 @@ export function InstallServiceModal({
           </div>
         </div>
       ) : (
-        <form onSubmit={submit} className="space-y-3">
+        <form onSubmit={submit} className="flex flex-col gap-4">
           <p className="text-xs text-muted m-0">{template.description}</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <OgInput label="Name" value={name} onChange={(e) => setName(e.target.value)} required />

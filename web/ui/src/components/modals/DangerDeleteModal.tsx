@@ -93,7 +93,7 @@ export function DangerDeleteModal({
         {note && <div className="m-0 text-xs text-muted">{note}</div>}
 
         {reversible && (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-gold/35 bg-gold/[0.07] px-3.5 py-2.5 text-xs">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-gold/35 bg-gold/[0.07] px-4 py-3 text-xs">
             <span className="text-muted-fg">
               <strong className="text-gold">Not sure yet?</strong> {reversible.text}
             </span>

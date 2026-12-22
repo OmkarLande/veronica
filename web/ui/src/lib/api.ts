@@ -7,6 +7,7 @@ import type {
   Service,
   TopologyGraph,
 } from "@/types";
+import { isAdmin } from "./access";
 import { normServer } from "./graph";
 import { storage } from "./utils";
 
@@ -76,10 +77,11 @@ export async function loadTopology(signal?: AbortSignal): Promise<{
   graph: TopologyGraph;
   serversMeta: ServersResp | null;
 }> {
+  const admin = isAdmin(); // members would only get a 403
   const [sr, pr, sv, db] = await Promise.allSettled([
-    api<ServersResp>("GET", "/api/servers", undefined, signal),
+    admin ? api<ServersResp>("GET", "/api/servers", undefined, signal) : null,
     api<Project[]>("GET", "/api/projects", undefined, signal),
-    api<Service[]>("GET", "/api/services", undefined, signal),
+    admin ? api<Service[]>("GET", "/api/services", undefined, signal) : [],
     api<DBListResp>("GET", "/api/databases", undefined, signal),
   ]);
   const serversMeta = sr.status === "fulfilled" ? sr.value : null;

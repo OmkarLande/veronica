@@ -57,7 +57,7 @@ export function ProjectNotifySection({
     <>
       <SectionTitle icon={<Bell className="w-3.5 h-3.5 text-gold" />}>Notifications</SectionTitle>
       <OgCard>
-        <p className="text-xs text-muted mt-0 mb-5">
+        <p className="text-xs text-muted mt-0 mb-6">
           Builds, deploys and health alerts of this project. Anything left on default follows Settings → Notifications.
         </p>
         <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
@@ -89,7 +89,7 @@ export function ProjectNotifySection({
             </div>
           </div>
         </div>
-        <div className="mt-6 pt-5 border-t border-border">
+        <div className="mt-6 pt-6 border-t border-border">
         <OgTextarea
           className="font-mono text-[12.5px]"
           label="Message template (optional)"
@@ -100,7 +100,7 @@ export function ProjectNotifySection({
           hint="Replaces each channel's template for this project. Placeholders: {{kind}}, {{name}}, {{detail}}, {{title}}, {{body}}. Empty keeps the channel's own."
         />
         </div>
-        <div className="mt-5 flex justify-end">
+        <div className="mt-6 flex justify-end">
           <OgButton variant="primary" size="sm" disabled={busy} onClick={() => void save()}>
             Save notifications
           </OgButton>

@@ -35,7 +35,7 @@ export const OgPasswordInput = React.forwardRef<HTMLInputElement, OgPasswordInpu
             required={required}
             aria-invalid={isInvalid || undefined}
             aria-describedby={describedBy}
-            className={cx("og-input !pr-10", className)}
+            className={cx("og-input", className)}
             {...props}
           />
           <button

@@ -1,7 +1,46 @@
+export type Role = "owner" | "admin" | "member";
+
+/** A member's access to one project or database. */
+export interface GrantInfo {
+  kind: "project" | "database";
+  id: string;
+  level: string;
+}
+
+export interface Person {
+  id: string;
+  username: string;
+  role: Role;
+  grants: GrantInfo[];
+  disabled: boolean;
+  twoFactor: boolean;
+  /** Whether you may change this person. */
+  canChange: boolean;
+  lastSeenAt: string;
+  updatedAt: string;
+}
+
+export interface TeamInvite {
+  id: string;
+  name: string;
+  kind: "join" | "reset";
+  role: Role;
+  grants: GrantInfo[];
+  canCancel: boolean;
+  createdBy: string;
+  expiresAt: string;
+}
+
+export interface TeamResp {
+  people: Person[];
+  invites: TeamInvite[];
+}
+
 export interface MeInfo {
   user: string;
   id: string;
-  role: "owner" | "admin" | "member";
+  role: Role;
+  grants: GrantInfo[];
   twoFactor: boolean;
   /** The owner and admins can only open the setup page until two-factor login is on. */
   mustSetUp2fa: boolean;

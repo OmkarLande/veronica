@@ -213,7 +213,7 @@ export function VercelProjectPage({
             <span
               aria-live="polite"
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-[color,background-color,border-color] duration-200 ease-snappy",
+                "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium transition-[color,background-color,border-color] duration-200 ease-snappy",
                 paused ? "border-gold/40 bg-gold/10 text-gold" : "border-ok/30 bg-ok/10 text-ok"
               )}
             >
@@ -225,7 +225,7 @@ export function VercelProjectPage({
                 href={`https://${proj.prodUrl}`}
                 target="_blank"
                 rel="noopener"
-                className="inline-flex items-center gap-1.5 rounded-full border border-arc/25 bg-arc/10 px-2.5 py-0.5 text-xs text-arc hover:underline"
+                className="inline-flex items-center gap-2 rounded-full border border-arc/25 bg-arc/10 px-3 py-1 text-xs text-arc hover:underline"
               >
                 <Globe className="w-3 h-3" />
                 <span>{stream.domain(proj.prodUrl)}</span>
@@ -253,7 +253,7 @@ export function VercelProjectPage({
               {/* keyed so each label swap enters with a short blur-crossfade */}
               <span
                 key={pending || (paused ? "resume" : "pause")}
-                className="inline-flex items-center gap-1.5 transition-[opacity,filter] duration-200 ease-snappy starting:opacity-0 starting:blur-[2px]"
+                className="inline-flex items-center gap-2 transition-[opacity,filter] duration-200 ease-snappy starting:opacity-0 starting:blur-[2px]"
               >
                 {pending ? (
                   pending === "pause" ? "Pausing…" : "Resuming…"
@@ -311,14 +311,14 @@ export function VercelProjectPage({
                   </td>
                   <td className="align-middle">
                     <div>
-                      <span className="font-mono text-xs mr-1.5">{shortHash(d.commit)}</span>
+                      <span className="font-mono text-xs mr-2">{shortHash(d.commit)}</span>
                       <span>{d.message}</span>
                     </div>
                     {d.branch && <div className="font-mono text-xs text-muted">{d.branch}</div>}
                   </td>
                   <td className="whitespace-nowrap align-middle">{ago(d.created)}</td>
                   <td className="align-middle">
-                    <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                    <div className="flex items-center justify-end gap-2 flex-wrap">
                       <OgButton size="sm" onClick={() => viewLogs(d.id)}>
                         <Terminal className="w-3 h-3" aria-hidden="true" />
                         Logs
@@ -345,7 +345,7 @@ export function VercelProjectPage({
                           href={d.inspectorUrl}
                           target="_blank"
                           rel="noopener"
-                          className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-xs text-muted hover:text-foreground hover:bg-card-2"
+                          className="inline-flex items-center gap-1 h-7 px-3 rounded-full text-xs text-muted hover:text-foreground hover:bg-card-2"
                         >
                           Open <ExternalLink className="w-3 h-3" aria-hidden="true" />
                         </a>
@@ -366,7 +366,7 @@ export function VercelProjectPage({
       </OgTable>
       </div>
 
-      <section className="mt-10 flex items-center justify-between gap-4 flex-wrap rounded-2xl border border-bad/25 bg-bad/[0.03] px-5 py-4">
+      <section className="mt-8 flex items-center justify-between gap-4 flex-wrap rounded-2xl border border-bad/25 bg-bad/[0.03] px-6 py-4">
         <div>
           <h3 className="m-0 text-sm font-semibold text-bad">Delete this project</h3>
           <p className="m-0 mt-1 text-xs text-muted">

@@ -71,7 +71,7 @@ export function ConnectDbContainerModal({
       }}
       title={`Connect DB container · ${target.container}`}
     >
-      <form onSubmit={submit} className="space-y-3">
+      <form onSubmit={submit} className="flex flex-col gap-4">
         <p className="text-xs text-muted m-0">
           Veronica inspects <span className="font-mono text-foreground">{target.container}</span> on{" "}
           <strong className="text-foreground">{serverNameOf(target.serverId, servers)}</strong> directly so

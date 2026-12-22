@@ -210,6 +210,14 @@
     width: 100%;
   }
 
+  /* Room for the icon inside a search field, or the show/hide button in a password field */
+  .og-input.vero-input-icon {
+    padding-left: 2.5rem;
+  }
+  .og-password .og-input {
+    padding-right: 2.5rem;
+  }
+
   /* Password input with visibility toggle */
   .og-password {
     position: relative;

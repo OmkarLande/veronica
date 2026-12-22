@@ -160,13 +160,13 @@ export function BuildFlowChart({ deployments }: { deployments: Deployment[] }) {
       {hovered && (
         <div className="og-surface og-surface--overlay absolute top-1 right-2 !rounded-[var(--og-radius-md)] px-3 py-2 text-xs pointer-events-none min-w-[140px]">
           <div className="font-bold mb-1 text-foreground">{hovered.label}</div>
-          <div className="flex items-center gap-1.5 tabular-nums text-foreground">
+          <div className="flex items-center gap-2 tabular-nums text-foreground">
             <span className="w-2 h-2 rounded-xs bg-primary inline-block" />
             <span>
               {hovered.ok} ok{hovered.fail > 0 ? ` · ${hovered.fail} failed` : ""}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 tabular-nums text-muted">
+          <div className="flex items-center gap-2 tabular-nums text-muted">
             <span className="w-2 h-2 rounded-xs bg-arc inline-block" />
             <span>{hovered.total} total builds</span>
           </div>

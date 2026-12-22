@@ -300,7 +300,7 @@ func (s *Server) sensitive(h http.HandlerFunc) http.HandlerFunc {
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	u := actorOf(r).User
 	writeJSON(w, map[string]any{
-		"user": u.Username, "id": u.ID, "role": u.Role,
+		"user": u.Username, "id": u.ID, "role": u.Role, "grants": grantsOut(u.Grants),
 		"twoFactor": u.HasTwoFactor(), "mustSetUp2fa": u.MustSetUpTwoFactor(), "recoveryLeft": len(u.RecoveryHash),
 		"routing": s.caddy.Enabled(), "publicUrl": s.publicURL(r),
 		"dashboardDomain": s.cfg.DashboardDomain, "hooksDomain": s.cfg.HooksDomain,

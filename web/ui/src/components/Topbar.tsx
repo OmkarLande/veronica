@@ -21,6 +21,7 @@ import {
   Settings,
   Sun,
 } from "lucide-react";
+import { isAdmin } from "@/lib/access";
 import { pulseElement } from "@/lib/motion";
 import { useStreamer } from "@/lib/streamer";
 import { cn, storage } from "@/lib/utils";
@@ -52,6 +53,8 @@ const PRIMARY_NAV: Array<{ key: NavKey; href: string; label: string; icon: React
   { key: "servers", href: "#/servers", label: "Servers", icon: <Server className="w-3.5 h-3.5" /> },
 ];
 
+const MEMBER_NAV: NavKey[] = ["overview", "projects", "databases"];
+
 export function Topbar({
   activeNav,
   user,
@@ -69,6 +72,8 @@ export function Topbar({
   onLogout: () => void;
   onToggleStreamer: () => void;
 }) {
+  const admin = isAdmin();
+  const nav = PRIMARY_NAV.filter((i) => admin || MEMBER_NAV.includes(i.key));
   const { mode, setMode } = useOgTheme();
   const st = useStreamer();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -86,7 +91,7 @@ export function Topbar({
 
   return (
     <>
-      <header className="og-navbar og-navbar--sticky og-surface--overlay !rounded-[var(--og-radius-lg)] !px-3 !py-2 !gap-2.5 z-30">
+      <header className="og-navbar og-navbar--sticky og-surface--overlay !rounded-[var(--og-radius-lg)] !px-3 !py-2 !gap-3 z-30">
         <a href="#/" aria-label="Veronica, overview" className="og-navbar__brand shrink-0">
           <img src="/logo.svg" alt="" className="w-7 h-7" />
           <span className="hidden sm:inline text-xs font-extrabold tracking-[0.2em]">VERONICA</span>
@@ -94,9 +99,9 @@ export function Topbar({
 
         <nav
           aria-label="Primary"
-          className="hidden xl:flex items-center gap-0.5 mx-auto min-w-0 overflow-x-auto [scrollbar-width:none]"
+          className="hidden xl:flex items-center gap-1 mx-auto min-w-0 overflow-x-auto [scrollbar-width:none]"
         >
-          {PRIMARY_NAV.map((item) => {
+          {nav.map((item) => {
             const active = activeNav === item.key;
             return (
               <a
@@ -112,7 +117,7 @@ export function Topbar({
         </nav>
 
         <div className="og-navbar__actions shrink-0">
-          <OgButton
+          {admin && <OgButton
             variant="primary"
             size="sm"
             icon
@@ -122,14 +127,14 @@ export function Topbar({
             aria-label="New project"
           >
             <Plus className="w-4 h-4" />
-          </OgButton>
+          </OgButton>}
 
           <OgButton
             size="sm"
             onClick={onOpenCmd}
             title="Quick search (Ctrl+K or /)"
             aria-label="Quick search"
-            className="!gap-2 !px-2.5"
+            className="!gap-2 !px-3"
           >
             <Search className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline-flex xl:hidden 2xl:inline-flex items-center gap-1">
@@ -150,7 +155,7 @@ export function Topbar({
             aria-label="Toggle streamer mode"
             aria-pressed={st.enabled}
             className={cn(
-              "!gap-1.5",
+              "!gap-2",
               st.enabled &&
                 "!border-[color-mix(in_oklab,var(--og-color-warning)_55%,transparent)] !bg-[color-mix(in_oklab,var(--og-color-warning)_16%,var(--og-surface-raised-fill))] !text-[color-mix(in_oklab,var(--og-color-warning)_55%,var(--og-color-text))]"
             )}
@@ -195,7 +200,7 @@ export function Topbar({
             <Home className="w-4 h-4" />
           </a>
 
-          <a
+          {admin && <a
             href="#/audit"
             title="Audit log (G then A)"
             aria-label="Audit log"
@@ -206,7 +211,7 @@ export function Topbar({
             )}
           >
             <History className="w-4 h-4" />
-          </a>
+          </a>}
 
           <a
             href="#/settings"
@@ -221,7 +226,7 @@ export function Topbar({
             <Settings className="w-4 h-4" />
           </a>
 
-          <span className="hidden 2xl:inline-block px-1.5 text-xs font-semibold text-muted max-w-[92px] truncate">
+          <span className="hidden 2xl:inline-block px-2 text-xs font-semibold text-muted max-w-[92px] truncate">
             {st.user(user)}
           </span>
 
@@ -251,13 +256,13 @@ export function Topbar({
 
       <OgDialog open={drawerOpen} onOpenChange={setDrawerOpen} title="Navigation" drawer="left">
         <nav className="flex flex-col gap-1" aria-label="Mobile navigation">
-          {PRIMARY_NAV.map((item) => (
+          {nav.map((item) => (
             <a
               key={item.key}
               href={item.href}
               aria-current={activeNav === item.key ? "page" : undefined}
               onClick={() => setDrawerOpen(false)}
-              className="og-navbar__link inline-flex items-center gap-2.5"
+              className="og-navbar__link inline-flex items-center gap-3"
             >
               {item.icon}
               <span>{item.label}</span>
@@ -268,25 +273,25 @@ export function Topbar({
             href="#/home"
             aria-current={activeNav === "home" ? "page" : undefined}
             onClick={() => setDrawerOpen(false)}
-            className="og-navbar__link inline-flex items-center gap-2.5"
+            className="og-navbar__link inline-flex items-center gap-3"
           >
             <Home className="w-3.5 h-3.5" />
             <span>Home</span>
           </a>
-          <a
+          {admin && <a
             href="#/audit"
             aria-current={activeNav === "audit" ? "page" : undefined}
             onClick={() => setDrawerOpen(false)}
-            className="og-navbar__link inline-flex items-center gap-2.5"
+            className="og-navbar__link inline-flex items-center gap-3"
           >
             <History className="w-3.5 h-3.5" />
             <span>Audit log</span>
-          </a>
+          </a>}
           <a
             href="#/settings"
             aria-current={activeNav === "settings" ? "page" : undefined}
             onClick={() => setDrawerOpen(false)}
-            className="og-navbar__link inline-flex items-center gap-2.5"
+            className="og-navbar__link inline-flex items-center gap-3"
           >
             <Settings className="w-3.5 h-3.5" />
             <span>Settings</span>
@@ -297,7 +302,7 @@ export function Topbar({
               setDrawerOpen(false);
               onOpenShortcuts();
             }}
-            className="og-navbar__link inline-flex items-center gap-2.5 text-left cursor-pointer"
+            className="og-navbar__link inline-flex items-center gap-3 text-left cursor-pointer"
           >
             <Keyboard className="w-3.5 h-3.5" />
             <span>Keyboard shortcuts</span>

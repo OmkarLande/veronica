@@ -27,7 +27,7 @@ export function PageHeader({
       <div className="flex items-end justify-between gap-4 flex-wrap">
         <div>
           <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="m-0 font-[var(--og-font-display)] text-[24px] font-bold tracking-tight flex items-center gap-2.5 flex-wrap">
+            <h1 className="m-0 font-[var(--og-font-display)] text-[24px] font-bold tracking-tight flex items-center gap-3 flex-wrap">
               <span className="font-medium tracking-wider text-muted">VERONICA</span>
               <span className="text-primary font-extrabold">//</span>
               <span ref={titleRef}>{title}</span>
@@ -38,7 +38,7 @@ export function PageHeader({
               </OgBadge>
             )}
           </div>
-          {sub && <div className="mt-1.5 text-muted flex items-center gap-2 flex-wrap">{sub}</div>}
+          {sub && <div className="mt-2 text-muted flex items-center gap-2 flex-wrap">{sub}</div>}
         </div>
         {actions && <div className="flex items-center gap-2 flex-wrap">{actions}</div>}
       </div>
@@ -56,7 +56,7 @@ export function SectionTitle({
   right?: React.ReactNode;
 }) {
   return (
-    <div className="mt-7 mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted">
+    <div className="mt-6 mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted">
       {icon}
       <span>{children}</span>
       <span className="h-px flex-1 bg-[var(--og-color-divider)]" />

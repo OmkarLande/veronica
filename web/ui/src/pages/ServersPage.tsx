@@ -129,7 +129,7 @@ export function ServersPage({
             onChange={(e) => setQ(e.target.value)}
             placeholder="Filter name, host, network, or connected app… (Press F)"
             aria-label="Filter servers"
-            className="!pl-10"
+            className="vero-input-icon"
           />
         </div>
         <div className="flex items-center gap-2 flex-wrap">
@@ -201,7 +201,7 @@ export function ServersPage({
                       Containers →
                     </a>
                     {!sv.local && (
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-2">
                         <OgButton size="sm" onClick={() => testServer(sv)} disabled={testingId === sv.id}>
                           {testingId === sv.id ? "Testing…" : "Test SSH"}
                         </OgButton>
@@ -215,7 +215,7 @@ export function ServersPage({
               >
                 <div className="flex flex-col gap-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0">
                       <div
                         className={cn(
                           "w-9 h-9 rounded-xl border flex items-center justify-center shrink-0",
@@ -251,10 +251,10 @@ export function ServersPage({
                     )}
                   </div>
 
-                  <div className="og-surface og-surface--inset grid grid-cols-1 sm:grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
+                  <div className="og-surface og-surface--inset grid grid-cols-1 sm:grid-cols-2 gap-3 !rounded-[var(--og-radius-md)] px-3 py-3 text-xs">
                     <div className="min-w-0">
                       <span className="text-xs text-muted block">Default Network</span>
-                      <span className="font-mono text-muted-fg truncate block mt-0.5">{sv.network || "default"}</span>
+                      <span className="font-mono text-muted-fg truncate block mt-1">{sv.network || "default"}</span>
                     </div>
                     <div className="min-w-0">
                       <span className="text-xs text-muted block mb-1">Host Key</span>
@@ -266,7 +266,7 @@ export function ServersPage({
                             value={fp}
                             secret={st.enabled}
                             onCopy={() => onToast("Host key fingerprint copied")}
-                            className="!min-h-7 !py-0.5 !pl-2.5 !pr-1"
+                            className="!min-h-7 !py-1 !pl-3 !pr-1"
                           />
                         </div>
                       ) : (
@@ -275,11 +275,11 @@ export function ServersPage({
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <span className="text-xs uppercase tracking-wider text-muted block">
                       Connected Resources ({totalConnected})
                     </span>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-2">
                       {totalConnected ? (
                         <>
                           {sProjects.map((p) => <ProjectChip key={p.id} project={p} />)}
@@ -307,7 +307,7 @@ export function ServersPage({
               <span className="font-mono">docker</span> group).
             </p>
             <SecretCopyBox value={meta.publicKey} onCopied={() => onToast("Public key copied")} />
-            <p className="text-xs text-muted mb-1.5">Run on the server:</p>
+            <p className="text-xs text-muted mb-2">Run on the server:</p>
             <SecretCopyBox value={meta.authorize} onCopied={() => onToast("Command copied")} />
           </OgCard>
         </>

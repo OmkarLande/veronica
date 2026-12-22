@@ -113,29 +113,3 @@ func (u User) byRole(p Perm) (allowed, ok bool) {
 	}
 	return false, true
 }
-
-// DropGrants removes everyone's access to a deleted project or database.
-func (s *Store) DropGrants(kind, id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.reload(); err != nil {
-		return err
-	}
-	changed := false
-	for i := range s.Users {
-		u := &s.Users[i]
-		kept := []Grant{} // a new slice: callers hold copies that share the old one
-		for _, g := range u.Grants {
-			if g.Kind != kind || g.ID != id {
-				kept = append(kept, g)
-			}
-		}
-		if len(kept) != len(u.Grants) {
-			u.Grants, u.UpdatedAt, changed = kept, time.Now().UTC(), true
-		}
-	}
-	if !changed {
-		return nil
-	}
-	return s.save()
-}

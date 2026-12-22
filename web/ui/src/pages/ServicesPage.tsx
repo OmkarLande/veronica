@@ -164,8 +164,8 @@ export function ServicesPage({
   if (err) {
     return (
       <OgAlert variant="danger" role="alert" title="Failed to load services">
-        <div className="flex items-center justify-between gap-4">
-          <span>{err}</span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="min-w-0 break-words">{err}</span>
           <OgButton size="sm" onClick={() => load()}>Retry</OgButton>
         </div>
       </OgAlert>
@@ -194,7 +194,7 @@ export function ServicesPage({
                 onChange={(e) => setInstQ(e.target.value)}
                 placeholder="Filter installed services…"
                 aria-label="Filter installed services"
-                className="!pl-10"
+                className="vero-input-icon"
               />
             </div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -260,7 +260,7 @@ export function ServicesPage({
                 className={balancedCardSpan(idx, filteredInstalled.length)}
                 footer={
                   <div className="og-card__footer--divided flex items-center gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <OgButton size="sm" onClick={() => svcLogs(s)}>
                         <Terminal className="w-3 h-3" aria-hidden="true" />
                         Logs
@@ -289,7 +289,7 @@ export function ServicesPage({
               >
                 <div className="flex flex-col gap-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0">
                       <div className="w-9 h-9 rounded-xl border border-[color-mix(in_oklab,var(--og-color-warning)_35%,transparent)] bg-[color-mix(in_oklab,var(--og-color-warning)_12%,transparent)] text-gold flex items-center justify-center shrink-0">
                         <BrandIcon name={s.template} className="w-5 h-5" />
                       </div>
@@ -304,11 +304,11 @@ export function ServicesPage({
                     <ServerChip serverId={s.serverId} servers={graph.servers} />
                   </div>
 
-                  <div className="og-surface og-surface--inset grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
+                  <div className="og-surface og-surface--inset grid grid-cols-2 gap-3 !rounded-[var(--og-radius-md)] px-3 py-3 text-xs">
                     <div className="min-w-0">
-                      <span className="text-[11px] text-muted block">Live Container</span>
+                      <span className="text-xs text-muted block">Live Container</span>
                       {liveCtr ? (
-                        <div className="flex items-center gap-1.5 mt-0.5">
+                        <div className="flex items-center gap-2 mt-1">
                           <StatusDot state={liveCtr.state} />
                           {liveCtr.cpu && <span className="font-mono text-muted">· {liveCtr.cpu}</span>}
                         </div>
@@ -321,7 +321,7 @@ export function ServicesPage({
                             setCtrMap(new Map());
                             setCtrEpoch((e) => e + 1);
                           }}
-                          className="inline-flex items-center gap-1 text-gold hover:underline cursor-pointer mt-0.5"
+                          className="inline-flex items-center gap-1 text-gold hover:underline cursor-pointer mt-1"
                           title="Remote server unreachable; click to retry"
                         >
                           <RefreshCw className="w-3 h-3" aria-hidden="true" />
@@ -332,8 +332,8 @@ export function ServicesPage({
                       )}
                     </div>
                     <div className="min-w-0">
-                      <span className="text-[11px] text-muted block">Public Domain</span>
-                      <span className="truncate block mt-0.5">
+                      <span className="text-xs text-muted block">Public Domain</span>
+                      <span className="truncate block mt-1">
                         {s.domain ? (
                           <a href={`https://${s.domain}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-arc hover:underline">
                             {st.domain(s.domain)}
@@ -346,7 +346,7 @@ export function ServicesPage({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-2">
                     <OgChip
                       icon={<Copy className="w-3 h-3" />}
                       onClick={async () => {
@@ -380,7 +380,7 @@ export function ServicesPage({
         Service Catalog ({templates.length})
       </SectionTitle>
 
-      <div className="space-y-2.5 mb-3">
+      <div className="space-y-3 mb-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[240px] max-w-[380px]">
             <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
@@ -390,7 +390,7 @@ export function ServicesPage({
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search catalog templates… (Press F)"
               aria-label="Search catalog templates"
-              className="!pl-10"
+              className="vero-input-icon"
             />
           </div>
           <OgSegmented
@@ -436,7 +436,7 @@ export function ServicesPage({
             key={t.id}
             footer={
               <div className="og-card__footer--divided flex items-center gap-2">
-                <span className="text-[11.5px] text-muted">{t.public ? "Domain-ready" : "Internal network"}</span>
+                <span className="text-xs text-muted">{t.public ? "Domain-ready" : "Internal network"}</span>
                 <OgButton size="sm" variant="primary" onClick={() => onInstallTemplate(t)}>
                   <Plus className="w-3 h-3" aria-hidden="true" />
                   Install
@@ -446,13 +446,13 @@ export function ServicesPage({
           >
             <div className="flex flex-col gap-3">
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-xl border border-[var(--og-surface-inset-border)] bg-[var(--og-surface-inset-fill)] text-arc flex items-center justify-center shrink-0">
                     <BrandIcon name={t.id} className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
                     <div className="font-bold text-[15px] truncate">{t.name}</div>
-                    <OgBadge className="mt-0.5">{t.category}</OgBadge>
+                    <OgBadge className="mt-1">{t.category}</OgBadge>
                   </div>
                 </div>
                 <span className="font-mono text-xs text-muted">:{t.port}</span>

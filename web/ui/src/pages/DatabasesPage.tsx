@@ -6,6 +6,7 @@ import { FilterSummary } from "@/components/FilterSummary";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
+import { can, isAdmin } from "@/lib/access";
 import { api, loadTopology } from "@/lib/api";
 import { normServer } from "@/lib/graph";
 import { useStreamer } from "@/lib/streamer";
@@ -54,6 +55,7 @@ export function DatabasesPage({
     return () => ctrl.abort();
   }, [refreshKey]);
 
+  const admin = isAdmin();
   const addedNames = new Set(graph.databases.map((d) => d.name));
   const candidates = graph.services.filter(
     (s) => (s.template === "postgres" || s.template === "mysql") && !addedNames.has(s.name)
@@ -112,16 +114,16 @@ export function DatabasesPage({
         title="Databases"
         micro="SQL WORKBENCH & BACKUPS"
         sub="Browse schemas, run queries safely, and schedule encrypted S3 or local backups."
-        actions={
+        actions={admin && (
           <OgButton variant="primary" shine onClick={onNewDb}>
             <Plus className="w-4 h-4" aria-hidden="true" />
             Add connection
             <OgKbd className="ml-1">N</OgKbd>
           </OgButton>
-        }
+        )}
       />
 
-      {!s3Configured && (
+      {admin && !s3Configured && (
         <OgAlert variant="warning" title="Local backup mode" className="mb-4">
           S3 isn't configured, so backups are kept on this server only.{" "}
           <a href="#/settings" className="og-link font-medium">Add S3 in Settings</a> for off-site backups.
@@ -145,7 +147,7 @@ export function DatabasesPage({
         </OgCard>
       )}
 
-      <div className="space-y-2.5 mb-3">
+      <div className="space-y-3 mb-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[240px] max-w-[380px]">
             <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
@@ -155,7 +157,7 @@ export function DatabasesPage({
               onChange={(e) => setQ(e.target.value)}
               placeholder="Filter name, host, database, or network… (Press F)"
               aria-label="Filter databases"
-              className="!pl-10"
+              className="vero-input-icon"
             />
           </div>
           <OgSelect
@@ -182,7 +184,7 @@ export function DatabasesPage({
               { value: "mysql", label: "MySQL", count: graph.databases.filter((d) => d.kind === "mysql").length },
             ]}
           />
-          <OgSegmented
+          {admin && <OgSegmented
             label="Filter by server"
             size="sm"
             value={srvFilter}
@@ -194,7 +196,7 @@ export function DatabasesPage({
                 label: sv.local ? "local" : sv.name,
               })),
             ]}
-          />
+          />}
           <OgSegmented
             label="Filter by access"
             size="sm"
@@ -238,9 +240,9 @@ export function DatabasesPage({
         <PageSkeleton cards={3} />
       ) : filtered.length === 0 ? (
         <OgEmptyState
-          title="No matching database connections"
-          description="Add a hosted database, connect a running DB container, or clear active filters."
-          actions={<OgButton size="sm" variant="primary" onClick={onNewDb}>Add connection</OgButton>}
+          title={graph.databases.length ? "No matching database connections" : "No databases yet"}
+          description={admin ? "Add a hosted database, connect a running DB container, or clear active filters." : hasActiveFilters ? "Clear your active filters." : "Ask an admin to give you access to one."}
+          actions={admin && <OgButton size="sm" variant="primary" onClick={onNewDb}>Add connection</OgButton>}
         />
       ) : (
         <div className={balancedGridClass(filtered.length)}>
@@ -255,10 +257,10 @@ export function DatabasesPage({
                 className={balancedCardSpan(idx, filtered.length)}
                 footer={
                   <div className="og-card__footer--divided flex items-center gap-2">
-                    <OgButton size="sm" className="og-button--warning" onClick={() => triggerBackup(d)}>
+                    {can("db.write", d.id) && <OgButton size="sm" className="og-button--warning" onClick={() => triggerBackup(d)}>
                       <HardDrive className="w-3 h-3" aria-hidden="true" />
                       Backup
-                    </OgButton>
+                    </OgButton>}
                     <a href={`#/databases/${d.id}`} className="og-button og-button--primary og-button--sm">
                       <Terminal className="w-3 h-3" aria-hidden="true" />
                       Open SQL
@@ -268,7 +270,7 @@ export function DatabasesPage({
               >
                 <div className="flex flex-col gap-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0">
                       <div className="w-9 h-9 rounded-xl border border-[color-mix(in_oklab,var(--og-color-success)_35%,transparent)] bg-[color-mix(in_oklab,var(--og-color-success)_12%,transparent)] text-ok flex items-center justify-center shrink-0">
                         <BrandIcon name={d.kind} className="w-5 h-5" />
                       </div>
@@ -277,7 +279,7 @@ export function DatabasesPage({
                           <a href={`#/databases/${d.id}`} className="font-bold text-[15.5px] text-foreground hover:text-primary truncate">
                             {d.name}
                           </a>
-                          {d.readOnly ? <OgBadge variant="warning">read-only</OgBadge> : <OgBadge variant="success">rw</OgBadge>}
+                          {d.readOnly || !can("db.write", d.id) ? <OgBadge variant="warning">read-only</OgBadge> : <OgBadge variant="success">rw</OgBadge>}
                         </div>
                         <div className="font-mono text-xs text-muted truncate">
                           {st.host(d.host)}:{d.port || (d.kind === "postgres" ? 5432 : 3306)}/{d.database}
@@ -287,9 +289,9 @@ export function DatabasesPage({
                     <ServerChip serverId={d.serverId} servers={graph.servers} />
                   </div>
 
-                  <div className="og-surface og-surface--inset grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
+                  <div className="og-surface og-surface--inset grid grid-cols-2 gap-3 !rounded-[var(--og-radius-md)] px-3 py-3 text-xs">
                     <div className="min-w-0">
-                      <span className="text-[11px] text-muted block">Backups</span>
+                      <span className="text-xs text-muted block">Backups</span>
                       <span className="font-medium text-muted-fg truncate block">
                         {d.backupSchedule === "off"
                           ? "Off"
@@ -297,12 +299,12 @@ export function DatabasesPage({
                       </span>
                     </div>
                     <div className="min-w-0">
-                      <span className="text-[11px] text-muted block">Last Backup</span>
+                      <span className="text-xs text-muted block">Last Backup</span>
                       <span className="font-medium text-muted-fg truncate block">{ago(d.lastBackupAt)}</span>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-2">
                     {matchingSvc && <ServiceChip service={matchingSvc} />}
                     <ContainerChip name={st.host(d.host)} serverId={sid} />
                     {d.network && <OgBadge>{d.network}</OgBadge>}

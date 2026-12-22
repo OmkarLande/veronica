@@ -1,7 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType } from "react";
-import { OgCard, OgKbd, OgSkeleton, OgSurface, useOgToast } from "@og-ui/react";
+import { OgButton, OgCard, OgEmptyState, OgKbd, OgSkeleton, OgSurface, useOgToast } from "@og-ui/react";
 import { CommandPalette } from "@/components/CommandPalette";
+import { PasswordCheck } from "@/components/PasswordCheck";
 import { Topbar, type NavKey } from "@/components/Topbar";
+import { isAdmin, setAccess } from "@/lib/access";
 import { api, loadTopology, setUnauthorizedHandler } from "@/lib/api";
 import { isEditableTarget } from "@/lib/shortcuts";
 import { useRouteMotion } from "@/lib/motion";
@@ -9,6 +11,7 @@ import { useStreamer } from "@/lib/streamer";
 import { prerenderSettled, showPrerenderWhileChecking } from "@/lib/prerender";
 import { storage } from "@/lib/utils";
 import { HomePage } from "@/pages/HomePage";
+import { JoinPage } from "@/pages/JoinPage";
 import { LoginPage } from "@/pages/LoginPage";
 import type { DBConn, Deployment, MeInfo, Project, Template, TopologyGraph } from "@/types";
 
@@ -39,8 +42,12 @@ const StoragePage = lazyNamed(() => import("@/pages/StoragePage"), "StoragePage"
 const ServersPage = lazyNamed(() => import("@/pages/ServersPage"), "ServersPage");
 const SettingsPage = lazyNamed(() => import("@/pages/SettingsPage"), "SettingsPage");
 const ServicesPage = lazyNamed(() => import("@/pages/ServicesPage"), "ServicesPage");
+const TeamPage = lazyNamed(() => import("@/pages/TeamPage"), "TeamPage");
+const TwoFactorSetup = lazyNamed(() => import("@/components/TwoFactorSetup"), "TwoFactorSetup");
 const VercelPage = lazyNamed(() => import("@/pages/VercelPage"), "VercelPage");
 const VercelProjectPage = lazyNamed(() => import("@/pages/VercelProjectPage"), "VercelProjectPage");
+
+const LANDING_TITLE = typeof document === "undefined" ? "" : document.title;
 
 function parseRoute(hash: string): { nav: NavKey; page: string; param?: string } {
   const [path, qs = ""] = (hash.replace(/^#/, "") || "/").split("?");
@@ -69,11 +76,18 @@ function parseRoute(hash: string): { nav: NavKey; page: string; param?: string }
   if (path === "/servers") return { nav: "servers", page: "servers" };
   if (path === "/audit") return { nav: "audit", page: "audit" };
   if (path === "/settings") return { nav: "settings", page: "settings" };
+  if (path === "/settings/team") return { nav: "settings", page: "team" };
+  m = path.match(/^\/join\/(\w+)$/);
+  if (m) return { nav: "home", page: "join", param: m[1] };
   return { nav: "overview", page: "overview" };
 }
 
+// Members get a "no access" page for anything else.
+const MEMBER_PAGES = ["home", "login", "join", "overview", "projects", "project", "deployment", "databases", "database", "settings"];
+
 export function App() {
   const [me, setMe] = useState<MeInfo | null>(null);
+  setAccess(me);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [hash, setHash] = useState(() => location.hash || "#/");
   const [refreshKey, setRefreshKey] = useState(0);
@@ -123,13 +137,18 @@ export function App() {
       .catch(() => {});
   }, []);
 
+  const refreshMe = useCallback(() => {
+    api<MeInfo>("GET", "/api/me").then(setMe, () => {}); // a 401 already signs out
+  }, []);
+
   const boot = useCallback(async () => {
     setCheckingAuth(true);
     try {
       const { signedIn } = await api<{ signedIn: boolean }>("GET", "/api/session");
       const m = signedIn ? await api<MeInfo>("GET", "/api/me") : null;
       setMe(m);
-      if (m) syncGraph();
+      setAccess(m); // syncGraph asks before the next render
+      if (m && !m.mustSetUp2fa) syncGraph();
     } catch {
       setMe(null);
     } finally {
@@ -204,6 +223,15 @@ export function App() {
 
   const current = parseRoute(hash);
 
+  // A page change moves keyboard and screen-reader focus to the new page. Sub-folders in Storage stay on the same page.
+  const path = hash.split("?")[0];
+  const prevPath = useRef(path);
+  useEffect(() => {
+    if (prevPath.current === path) return;
+    prevPath.current = path;
+    mainRef.current?.focus({ preventScroll: true });
+  }, [path]);
+
   useEffect(() => {
     const clearChord = () => {
       setChord(null);
@@ -261,13 +289,14 @@ export function App() {
           a: "#/audit",
           ",": "#/settings",
         };
-        if (goMap[k]) location.hash = goMap[k];
+        if (goMap[k] && (isAdmin() || "hopd,".includes(k))) location.hash = goMap[k];
         return;
       }
 
       if (chord === "C") {
         e.preventDefault();
         clearChord();
+        if (!isAdmin()) return;
         if (k === "p") openNewProject();
         else if (k === "d") openNewDb();
         else if (k === "s") setAddServerOpen(true);
@@ -300,7 +329,7 @@ export function App() {
         return;
       }
 
-      if (k === "c") {
+      if (k === "c" && isAdmin()) {
         e.preventDefault();
         startChord("C");
         return;
@@ -323,7 +352,7 @@ export function App() {
         return;
       }
 
-      if (k === "n") {
+      if (k === "n" && isAdmin()) {
         e.preventDefault();
         if (current.nav === "databases") openNewDb();
         else if (current.nav === "servers") setAddServerOpen(true);
@@ -344,6 +373,15 @@ export function App() {
     };
   }, [me, anyModalOpen, chord, current.nav, syncGraph, bumpRefresh, openNewProject, openNewDb, toast, toggleStreamer]);
 
+  // Dashboard pages set their own title in PageHeader.
+  const publicPage = !me || current.page === "home";
+  useEffect(() => {
+    if (current.page === "join") return; // sets its own
+    if (publicPage) document.title = current.page === "home" || current.page === "overview" ? LANDING_TITLE : "Sign in · Veronica";
+    else if (me?.mustSetUp2fa) document.title = "Two-factor login · Veronica";
+    else if (!MEMBER_PAGES.includes(current.page) && !isAdmin()) document.title = "No access · Veronica";
+  }, [publicPage, current.page, me]);
+
   const logout = async () => {
     await api("POST", "/api/logout").catch(() => {});
     setMe(null);
@@ -354,7 +392,7 @@ export function App() {
     if (!checkingAuth) storage.set("veronica.signedIn", !!me);
   }, [me, checkingAuth]);
 
-  if (checkingAuth && !showPrerenderWhileChecking()) {
+  if (checkingAuth && current.page !== "join" && !showPrerenderWhileChecking()) {
     return (
       <div className="min-h-screen grid place-items-center p-6">
         <OgCard className="w-full max-w-[360px] text-center" aria-busy="true">
@@ -365,6 +403,19 @@ export function App() {
           </div>
         </OgCard>
       </div>
+    );
+  }
+
+  if (current.page === "join" && current.param) {
+    return (
+      <JoinPage
+        token={current.param}
+        onDone={(signedIn) => {
+          location.hash = signedIn ? "#/" : "#/login";
+          if (!signedIn) setMe(null);
+          void boot();
+        }}
+      />
     );
   }
 
@@ -392,6 +443,28 @@ export function App() {
     );
   }
 
+  if (me.mustSetUp2fa) {
+    return (
+      <Suspense fallback={null}>
+        <main className="min-h-screen grid place-items-center px-4 py-8">
+          <OgCard className="w-full max-w-[440px]">
+            <div className="flex flex-col gap-4">
+              <div className="flex items-center justify-between gap-2">
+                <h1 className="text-lg font-bold m-0">Set up two-factor login</h1>
+                <OgButton variant="ghost" size="sm" onClick={logout}>Log out</OgButton>
+              </div>
+              <p className="text-sm text-muted m-0">
+                {me.role === "owner" ? "You control every server connected here" : "Admins can reach every server"}, so a password alone isn't enough. This takes a minute.
+              </p>
+              <TwoFactorSetup onDone={() => void boot()} />
+            </div>
+          </OgCard>
+          <PasswordCheck />
+        </main>
+      </Suspense>
+    );
+  }
+
   if (current.page === "home") {
     return (
       <HomePage
@@ -409,7 +482,17 @@ export function App() {
 
   return (
     <Suspense fallback={null}>
-    <div className="min-h-screen max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-20 flex flex-col gap-6">
+    <div className="min-h-screen max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-8 flex flex-col gap-6">
+      <a
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault(); // the hash is the router
+          mainRef.current?.focus();
+        }}
+        className="og-button og-button--primary sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2"
+      >
+        Skip to content
+      </a>
       <Topbar
         activeNav={current.nav}
         user={me.user}
@@ -423,8 +506,11 @@ export function App() {
         onToggleStreamer={toggleStreamer}
       />
 
-      <main ref={mainRef} className="w-full min-w-0">
+      <main ref={mainRef} tabIndex={-1} className="w-full min-w-0 outline-none">
         <Suspense fallback={<OgSkeleton shape="text" className="w-40" />}>
+        {!MEMBER_PAGES.includes(current.page) && !isAdmin() ? (
+          <OgEmptyState title="No access" description="Only admins can open this page." actions={<a href="#/" className="og-button">Go to Overview</a>} />
+        ) : (<>
         {current.page === "overview" && (
           <OverviewPage me={me} refreshKey={refreshKey} onNewProject={openNewProject} />
         )}
@@ -518,9 +604,13 @@ export function App() {
           />
         )}
         {current.page === "audit" && <AuditPage refreshKey={refreshKey} />}
-        {current.page === "settings" && <SettingsPage refreshKey={refreshKey} onToast={toast} />}
+        {current.page === "settings" && <SettingsPage me={me} onMeChanged={refreshMe} refreshKey={refreshKey} onToast={toast} />}
+        {current.page === "team" && <TeamPage me={me} refreshKey={refreshKey} onToast={toast} />}
+        </>)}
         </Suspense>
       </main>
+
+      <PasswordCheck />
 
       <CommandPalette
         open={cmdOpen}
@@ -572,7 +662,7 @@ export function App() {
         }}
       />
 
-      <DatabaseFormModal
+      {isAdmin() && <DatabaseFormModal
         open={dbModal.open}
         onOpenChange={(open) => setDbModal((prev) => ({ ...prev, open }))}
         db={dbModal.db}
@@ -583,7 +673,7 @@ export function App() {
           if (isNew) location.hash = `#/databases/${c.id}`;
         }}
         onToast={toast}
-      />
+      />}
 
       <ConnectDbContainerModal
         open={!!connectDbTarget}
@@ -618,12 +708,12 @@ export function App() {
       {chord && (
         <OgSurface
           variant="overlay"
-          className="fixed left-5 bottom-5 z-50 flex items-center gap-2 !rounded-full px-3.5 py-2 text-xs"
+          className="fixed left-5 bottom-5 z-50 flex items-center gap-2 !rounded-full px-4 py-2 text-xs"
         >
           <OgKbd>{chord}</OgKbd>
           <span className="text-muted-fg">
             {chord === "G"
-              ? "O Overview · P Projects · V Services · D DBs · C Containers · S Servers · A Audit"
+              ? !isAdmin() ? "O Overview · P Projects · D DBs · , Settings" : "O Overview · P Projects · V Services · D DBs · C Containers · S Servers · A Audit"
               : "P New Project · D Add DB · S Add Server"}
           </span>
         </OgSurface>

@@ -68,7 +68,7 @@ func TestStorageMoveAndDelete(t *testing.T) {
 	dir := t.TempDir()
 	keys := secure.NewKeys(make([]byte, 32))
 	st, _ := store.Open(dir, keys)
-	st.AddAccount(store.Account{ID: "a1", Kind: "storage", Name: "main", Endpoint: fs.URL, Bucket: "bk", AccessKey: "k", Secret: "s"})
+	st.AddAccount(store.Account{ID: "a1", Kind: "storage", Name: "main", Endpoint: fs.URL, Bucket: "bk", AccessKey: "k", Secret: "s"}, "u_1")
 	srv := New(&config.Config{DataDir: dir, AppNetwork: "veronica"}, keys, st, audit.Open(dir), web.FS())
 
 	do := func(h http.HandlerFunc, method, target, body string) int {
@@ -108,7 +108,7 @@ func TestShareLinkLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	keys := secure.NewKeys(make([]byte, 32))
 	st, _ := store.Open(dir, keys)
-	st.AddAccount(store.Account{ID: "a1", Kind: "storage", Name: "main", Endpoint: fs.URL, Bucket: "bk", AccessKey: "k", Secret: "s"})
+	st.AddAccount(store.Account{ID: "a1", Kind: "storage", Name: "main", Endpoint: fs.URL, Bucket: "bk", AccessKey: "k", Secret: "s"}, "u_1")
 	srv := New(&config.Config{DataDir: dir, AppNetwork: "veronica"}, keys, st, audit.Open(dir), web.FS())
 	h := srv.Handler()
 
@@ -170,6 +170,7 @@ func TestAccountsAPIAndSelection(t *testing.T) {
 	if rec := post(`{"kind":"storage","name":"x","bucket":"bk-x","accessKey":"k"}`); rec.Code != 400 {
 		t.Fatal("missing secret accepted:", rec.Code)
 	}
+	time.Sleep(30 * time.Millisecond) // a later creation time, also where the clock moves in 15 ms steps
 	if rec := post(mk("media", "bk-two")); rec.Code != 200 {
 		t.Fatal(rec.Code, rec.Body)
 	}

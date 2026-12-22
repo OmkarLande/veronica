@@ -20,7 +20,7 @@ export function FleetTopology({
   }
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-3">
       {graph.servers.map((sv) => {
         const sid = normServer(sv.id);
         const sProjects = graph.projects.filter((p) => normServer(p.serverId) === sid);
@@ -51,9 +51,9 @@ export function FleetTopology({
                 <Server className="w-3.5 h-3.5 text-muted" />
                 <span>{sv.local ? "local" : sv.name}</span>
                 {sv.local ? (
-                  <OgBadge variant={6} className="text-[10px]">control</OgBadge>
+                  <OgBadge variant={6} className="text-xs">control</OgBadge>
                 ) : (
-                  <span className="font-mono text-[11px] font-normal text-muted">{st.host(sv.host)}</span>
+                  <span className="font-mono text-xs font-normal text-muted">{st.host(sv.host)}</span>
                 )}
               </a>
               <OgChip
@@ -65,7 +65,7 @@ export function FleetTopology({
                 {unreachable ? "unreachable" : total !== null ? `${running}/${total} up` : "containers →"}
               </OgChip>
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {hasAny ? (
                 <>
                   {sProjects.map((p) => <ProjectChip key={p.id} project={p} />)}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -32,21 +33,25 @@ type Project struct {
 	TestImage   string            `json:"testImage"`
 	TestCommand string            `json:"testCommand"`
 	AutoDeploy  bool              `json:"autoDeploy"`
-	HealthURL   string            `json:"healthUrl,omitempty"` // monitored every minute; any status below 400 is healthy
-	CreatedAt   time.Time         `json:"createdAt"`
-	ServerID    string            `json:"serverId"`    // "" = local (this machine)
-	Mode        string            `json:"mode"`        // "image" (Veronica builds/runs) | "compose" (git pull + compose up on the server)
-	RemoteDir   string            `json:"remoteDir"`   // compose mode: repo checkout on the server
-	ComposeFile string            `json:"composeFile"` // compose mode: file inside RemoteDir (default docker-compose.yml)
-	Services    string            `json:"services"`    // compose mode: optional space-separated services to rebuild
-	HostSteps   bool              `json:"hostSteps"`   // allow veronica.yml "on: server" stages (host shell)
-	Builds      int               `json:"builds"`      // build counter (#N)
-	Current     string            `json:"current"`     // running container name
-	CurrentImg  string            `json:"currentImage"`
-	GitToken    string            `json:"-"`
-	WebhookKey  string            `json:"-"`
-	Env         map[string]string `json:"-"`
-	Notify      ProjectNotify     `json:"notify"`
+	// DeployBranches are the branches someone with Deploy may ship; empty = Branch only.
+	DeployBranches []string          `json:"deployBranches,omitempty"`
+	HealthURL      string            `json:"healthUrl,omitempty"` // monitored every minute; any status below 400 is healthy
+	CreatedAt      time.Time         `json:"createdAt"`
+	ServerID       string            `json:"serverId"`    // "" = local (this machine)
+	Mode           string            `json:"mode"`        // "image" (Veronica builds/runs) | "compose" (git pull + compose up on the server)
+	RemoteDir      string            `json:"remoteDir"`   // compose mode: repo checkout on the server
+	ComposeFile    string            `json:"composeFile"` // compose mode: file inside RemoteDir (default docker-compose.yml)
+	Services       string            `json:"services"`    // compose mode: optional space-separated services to rebuild
+	HostSteps      bool              `json:"hostSteps"`   // allow veronica.yml "on: server" stages (host shell)
+	Builds         int               `json:"builds"`      // build counter (#N)
+	Current        string            `json:"current"`     // running container name
+	CurrentImg     string            `json:"currentImage"`
+	GitToken       string            `json:"-"`
+	WebhookKey     string            `json:"-"`
+	Env            map[string]string `json:"-"`
+	Notify         ProjectNotify     `json:"notify"`
+	CreatedBy      string            `json:"createdBy,omitempty"` // user ID
+	UpdatedAt      time.Time         `json:"updatedAt"`
 }
 
 // ProjectNotify overrides the global notification settings for one project's events
@@ -103,6 +108,8 @@ type Service struct {
 	Container string    `json:"container"`
 	ServerID  string    `json:"serverId"`
 	CreatedAt time.Time `json:"createdAt"`
+	CreatedBy string    `json:"createdBy,omitempty"` // user ID
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // Server is a machine Veronica manages over SSH.
@@ -116,6 +123,8 @@ type Server struct {
 	Fingerprints []string  `json:"fingerprints"` // SHA256:… for display
 	Network      string    `json:"network"`      // default docker network for services/DB clients
 	CreatedAt    time.Time `json:"createdAt"`
+	CreatedBy    string    `json:"createdBy,omitempty"` // user ID
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 type diskProject struct {
@@ -177,6 +186,8 @@ type Account struct {
 	Project   string    `json:"project,omitempty"`  // notify: owning project ID; empty = a global channel
 	Secret    string    `json:"-"`                  // s3 secret key, or the vercel/render token
 	CreatedAt time.Time `json:"createdAt"`
+	CreatedBy string    `json:"createdBy,omitempty"` // user ID
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 type diskAccount struct {
@@ -203,6 +214,8 @@ type DBConn struct {
 	LastBackupAt   time.Time `json:"lastBackupAt"`
 	CreatedAt      time.Time `json:"createdAt"`
 	Password       string    `json:"-"`
+	CreatedBy      string    `json:"createdBy,omitempty"` // user ID
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 type Backup struct {
@@ -445,6 +458,47 @@ func (s *Store) save() error {
 	return os.Rename(tmp, s.path)
 }
 
+// stampNew fills in who made a row and when, whatever the caller put there.
+func stampNew(by string, createdBy *string, created, updated *time.Time) {
+	now := time.Now().UTC()
+	*createdBy, *created, *updated = by, now, now
+}
+
+// AdoptRows gives rows from before teams, which don't say who made them, to the owner:
+// nobody else could sign in then.
+func (s *Store) AdoptRows(ownerID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := false
+	fill := func(by *string, created time.Time, updated *time.Time) {
+		if *by == "" {
+			*by, changed = ownerID, true
+		}
+		if updated.IsZero() {
+			*updated, changed = created, true
+		}
+	}
+	for _, p := range s.projects {
+		fill(&p.CreatedBy, p.CreatedAt, &p.UpdatedAt)
+	}
+	for _, x := range s.services {
+		fill(&x.CreatedBy, x.CreatedAt, &x.UpdatedAt)
+	}
+	for _, x := range s.servers {
+		fill(&x.CreatedBy, x.CreatedAt, &x.UpdatedAt)
+	}
+	for _, x := range s.dbconns {
+		fill(&x.CreatedBy, x.CreatedAt, &x.UpdatedAt)
+	}
+	for _, x := range s.accounts {
+		fill(&x.CreatedBy, x.CreatedAt, &x.UpdatedAt)
+	}
+	if !changed {
+		return nil
+	}
+	return s.save()
+}
+
 // ---- projects ----
 
 func (s *Store) Projects() []Project {
@@ -479,15 +533,18 @@ func (s *Store) ProjectByName(name string) (Project, bool) {
 	return Project{}, false
 }
 
-func (s *Store) PutProject(p Project) error {
+// AddProject stores a new project created by a person (user ID).
+func (s *Store) AddProject(p Project, by string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cp := copyProject(&p)
+	stampNew(by, &cp.CreatedBy, &cp.CreatedAt, &cp.UpdatedAt)
 	s.projects[p.ID] = &cp
 	return s.save()
 }
 
-// UpdateProject applies fn to the stored project atomically.
+// UpdateProject applies fn to the stored project atomically. UpdatedAt moves when
+// settings change, not when a deploy only moves the build number or live container.
 func (s *Store) UpdateProject(id string, fn func(*Project)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -495,7 +552,12 @@ func (s *Store) UpdateProject(id string, fn func(*Project)) error {
 	if !ok {
 		return ErrNotFound
 	}
+	old := copyProject(p)
 	fn(p)
+	old.Builds, old.Current, old.CurrentImg = p.Builds, p.Current, p.CurrentImg
+	if !reflect.DeepEqual(old, copyProject(p)) {
+		p.UpdatedAt = time.Now().UTC()
+	}
 	return s.save()
 }
 
@@ -617,9 +679,14 @@ func (s *Store) Service(id string) (Service, error) {
 	return *sv, nil
 }
 
-func (s *Store) PutService(sv Service) error {
+// PutService adds a service (created by user ID by) or replaces one.
+func (s *Store) PutService(sv Service, by string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	stampNew(by, &sv.CreatedBy, &sv.CreatedAt, &sv.UpdatedAt)
+	if old, ok := s.services[sv.ID]; ok {
+		sv.CreatedBy, sv.CreatedAt = old.CreatedBy, old.CreatedAt
+	}
 	s.services[sv.ID] = &sv
 	return s.save()
 }
@@ -753,9 +820,10 @@ func (s *Store) ResolveAccount(kind, ref string) (Account, bool) {
 	return Account{}, false
 }
 
-func (s *Store) AddAccount(a Account) error {
+func (s *Store) AddAccount(a Account, by string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	stampNew(by, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt)
 	s.accounts = append(s.accounts, &a)
 	return s.save()
 }
@@ -765,7 +833,9 @@ func (s *Store) UpdateAccount(id string, fn func(*Account)) error {
 	defer s.mu.Unlock()
 	for _, a := range s.accounts {
 		if a.ID == id {
+			by, at := a.CreatedBy, a.CreatedAt
 			fn(a)
+			a.CreatedBy, a.CreatedAt, a.UpdatedAt = by, at, time.Now().UTC()
 			return s.save()
 		}
 	}
@@ -889,9 +959,10 @@ func (s *Store) DBConn(id string) (DBConn, error) {
 	return *c, nil
 }
 
-func (s *Store) PutDBConn(c DBConn) error {
+func (s *Store) AddDBConn(c DBConn, by string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	stampNew(by, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt)
 	s.dbconns[c.ID] = &c
 	return s.save()
 }
@@ -903,7 +974,12 @@ func (s *Store) UpdateDBConn(id string, fn func(*DBConn)) error {
 	if !ok {
 		return ErrNotFound
 	}
+	old := *c
 	fn(c)
+	old.LastBackupAt = c.LastBackupAt // a finished backup isn't a change to the connection
+	if old != *c {
+		c.UpdatedAt = time.Now().UTC()
+	}
 	return s.save()
 }
 
@@ -1014,11 +1090,14 @@ func (s *Store) Server(id string) (Server, error) {
 	return Server{}, ErrNotFound
 }
 
-func (s *Store) PutServer(sv Server) error {
+// PutServer adds a server (created by user ID by) or replaces one.
+func (s *Store) PutServer(sv Server, by string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	stampNew(by, &sv.CreatedBy, &sv.CreatedAt, &sv.UpdatedAt)
 	for i, x := range s.servers {
 		if x.ID == sv.ID {
+			sv.CreatedBy, sv.CreatedAt = x.CreatedBy, x.CreatedAt
 			s.servers[i] = &sv
 			return s.save()
 		}

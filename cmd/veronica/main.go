@@ -19,6 +19,7 @@ import (
 	"github.com/OmkarLande/veronica/internal/secure"
 	"github.com/OmkarLande/veronica/internal/server"
 	"github.com/OmkarLande/veronica/internal/store"
+	"github.com/OmkarLande/veronica/internal/team"
 	"github.com/OmkarLande/veronica/web"
 )
 
@@ -33,12 +34,15 @@ func main() {
 		case "gen-key":
 			fmt.Println(secure.RandomToken(32))
 			return
+		case "reset-2fa":
+			resetTwoFactor()
+			return
 		case "version":
 			fmt.Println("veronica", version)
 			return
 		case "serve":
 		default:
-			fmt.Fprintln(os.Stderr, "usage: veronica [serve|hash-password|gen-key|version]")
+			fmt.Fprintln(os.Stderr, "usage: veronica [serve|hash-password|gen-key|reset-2fa|version]")
 			os.Exit(2)
 		}
 	}
@@ -58,6 +62,28 @@ func hashPassword() {
 		log.Fatal(err)
 	}
 	fmt.Println(h)
+}
+
+// resetTwoFactor switches off the owner's two-factor login for when the phone and the
+// recovery codes are gone. The running server notices and asks for a new setup.
+func resetTwoFactor() {
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	t, err := team.Open(cfg.DataDir, secure.NewKeys(cfg.SecretKey), cfg.AdminUser, cfg.AdminPasswordHash)
+	if err != nil {
+		log.Fatal(err)
+	}
+	o := t.Owner()
+	if err := t.DisableTwoFactor(o.ID); err != nil {
+		log.Fatal(err)
+	}
+	if err := t.SignOut(o.ID); err != nil {
+		log.Fatal(err)
+	}
+	audit.Open(cfg.DataDir).Write(audit.Entry{User: "server", IP: "-", Action: "2fa.reset", Target: o.Username})
+	fmt.Printf("Two-factor login is off for %s and every session is signed out.\nSign in with the password to set it up again.\n", o.Username)
 }
 
 func serve() {

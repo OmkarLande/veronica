@@ -12,6 +12,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -58,12 +59,13 @@ func CheckPassword(encoded, pw string) bool {
 
 // Keys derives independent sub-keys from the master secret.
 type Keys struct {
-	session []byte
-	enc     []byte
+	session  []byte // signed form tokens; login cookies before teams
+	session2 []byte // login cookies
+	enc      []byte
 }
 
 func NewKeys(master []byte) *Keys {
-	return &Keys{session: derive(master, "session"), enc: derive(master, "encrypt")}
+	return &Keys{session: derive(master, "session"), session2: derive(master, "session-v2"), enc: derive(master, "encrypt")}
 }
 
 func derive(master []byte, label string) []byte {
@@ -72,38 +74,37 @@ func derive(master []byte, label string) []byte {
 	return m.Sum(nil)
 }
 
-// SignSession creates "user|expiryUnix|sig".
-func (k *Keys) SignSession(user string, ttl time.Duration) string {
-	payload := user + "|" + strconv.FormatInt(time.Now().Add(ttl).Unix(), 10)
-	return base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." + k.mac(payload)
+// Session is what the login cookie carries.
+type Session struct {
+	User  string    `json:"u"` // user ID
+	Epoch int       `json:"e"` // must match the user's, see team.User
+	At    time.Time `json:"a"` // when the password was last entered
+	Exp   time.Time `json:"x"`
 }
 
-func (k *Keys) VerifySession(tok string) (string, bool) {
-	enc, sig, ok := strings.Cut(tok, ".")
-	if !ok {
-		return "", false
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(enc)
-	if err != nil {
-		return "", false
-	}
-	payload := string(raw)
-	if !hmac.Equal([]byte(sig), []byte(k.mac(payload))) {
-		return "", false
-	}
-	user, exp, ok := strings.Cut(payload, "|")
-	if !ok {
-		return "", false
-	}
-	e, err := strconv.ParseInt(exp, 10, 64)
-	if err != nil || time.Now().Unix() > e {
-		return "", false
-	}
-	return user, true
+// SignSession returns the cookie value. Its key is separate from the one older versions
+// used, so they reject each other's cookies.
+func (k *Keys) SignSession(s Session) string {
+	b, _ := json.Marshal(s)
+	enc := base64.RawURLEncoding.EncodeToString(b)
+	return enc + "." + sign(k.session2, enc)
 }
 
-func (k *Keys) mac(s string) string {
-	m := hmac.New(sha256.New, k.session)
+func (k *Keys) VerifySession(tok string) (Session, bool) {
+	var s Session
+	enc, sig, _ := strings.Cut(tok, ".")
+	if !hmac.Equal([]byte(sig), []byte(sign(k.session2, enc))) {
+		return s, false
+	}
+	b, err := base64.RawURLEncoding.DecodeString(enc)
+	if err != nil || json.Unmarshal(b, &s) != nil || time.Now().After(s.Exp) {
+		return Session{}, false
+	}
+	return s, true
+}
+
+func sign(key []byte, s string) string {
+	m := hmac.New(sha256.New, key)
 	m.Write([]byte(s))
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
@@ -179,4 +180,4 @@ func RandomToken(n int) string {
 }
 
 // MAC returns an HMAC of s with the session key (for signed form tokens).
-func (k *Keys) MAC(s string) string { return k.mac(s) }
+func (k *Keys) MAC(s string) string { return sign(k.session, s) }

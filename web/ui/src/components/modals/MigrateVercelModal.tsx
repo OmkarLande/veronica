@@ -123,7 +123,7 @@ export function MigrateVercelModal({
         err ? <OgAlert variant="danger">{err}</OgAlert> : <PageSkeleton cards={2} />
       ) : (
         <div className="space-y-4">
-          <div className="og-surface og-surface--inset grid grid-cols-2 md:grid-cols-4 gap-2.5 rounded-xl border border-border px-3 py-2.5 text-xs">
+          <div className="og-surface og-surface--inset grid grid-cols-2 md:grid-cols-4 gap-3 rounded-xl border border-border px-3 py-3 text-xs">
             <Info label="Framework" value={plan.framework || "none"} />
             <Info label="Repo" value={plan.repo || "—"} mono />
             <Info label="Root directory" value={plan.rootDirectory || "/"} mono />
@@ -135,10 +135,10 @@ export function MigrateVercelModal({
           </div>
 
           {plan.warnings.length > 0 && (
-            <ul className="m-0 pl-0 list-none space-y-1.5">
+            <ul className="m-0 pl-0 list-none space-y-2">
               {plan.warnings.map((w) => (
                 <li key={w} className="flex gap-2 text-xs text-gold">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-1" aria-hidden="true" />
                   <span>{w}</span>
                 </li>
               ))}
@@ -182,10 +182,10 @@ export function MigrateVercelModal({
           </div>
 
           <div>
-            <div className="text-[10.5px] uppercase tracking-wider text-muted mb-1.5">
+            <div className="text-xs uppercase tracking-wider text-muted mb-2">
               Environment (production) · {plan.env.length} vars · copied server-side, values never shown
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {plan.env.map((e) => (
                 <OgBadge key={e.key} variant={e.readable ? undefined : "warning"}>
                   {!e.readable && <Lock className="w-3 h-3" aria-hidden="true" />}
@@ -231,7 +231,7 @@ export function MigrateVercelModal({
 function Info({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="min-w-0">
-      <span className="text-[11px] text-muted block">{label}</span>
+      <span className="text-xs text-muted block">{label}</span>
       <span className={`block truncate ${mono ? "font-mono" : ""}`} title={value}>{value}</span>
     </div>
   );

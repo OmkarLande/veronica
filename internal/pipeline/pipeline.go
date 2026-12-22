@@ -50,7 +50,7 @@ type Params struct {
 // EnqueueOpts describes a run request.
 type EnqueueOpts struct {
 	Trigger  string // manual | webhook | rollback | mcp
-	By       string // user, "github", "mcp:Claude"
+	By       string // "raj", "raj via Claude" or "github"
 	Commit   string // known commit (webhook)
 	Message  string
 	Rollback string // image tag (image mode) or RollbackRef+sha (compose mode)

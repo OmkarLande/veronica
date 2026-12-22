@@ -1,5 +1,52 @@
+export type Role = "owner" | "admin" | "member";
+
+/** A member's access to one project or database. */
+export interface GrantInfo {
+  kind: "project" | "database";
+  id: string;
+  level: string;
+}
+
+export interface Person {
+  id: string;
+  username: string;
+  email: string;
+  role: Role;
+  grants: GrantInfo[];
+  disabled: boolean;
+  twoFactor: boolean;
+  /** Whether you may change this person. */
+  canChange: boolean;
+  lastSeenAt: string;
+  updatedAt: string;
+}
+
+export interface TeamInvite {
+  id: string;
+  name: string;
+  email: string;
+  kind: "join" | "reset";
+  role: Role;
+  grants: GrantInfo[];
+  canCancel: boolean;
+  createdBy: string;
+  expiresAt: string;
+}
+
+export interface TeamResp {
+  people: Person[];
+  invites: TeamInvite[];
+}
+
 export interface MeInfo {
   user: string;
+  id: string;
+  role: Role;
+  grants: GrantInfo[];
+  twoFactor: boolean;
+  /** The owner and admins can only open the setup page until two-factor login is on. */
+  mustSetUp2fa: boolean;
+  recoveryLeft: number;
   routing: boolean;
   publicUrl: string;
   dashboardDomain: string;
@@ -54,6 +101,8 @@ export interface Project {
   testImage: string;
   testCommand: string;
   autoDeploy: boolean;
+  /** Branches people with Deploy access may ship; absent = only branch. */
+  deployBranches?: string[];
   healthUrl?: string;
   createdAt: string;
   serverId: string;
@@ -221,7 +270,7 @@ export interface VercelDeployment {
   inspectorUrl?: string;
 }
 
-export type AccountKind = "vercel" | "render" | "storage" | "backup" | "notify";
+export type AccountKind = "vercel" | "render" | "storage" | "backup";
 export type NotifyType = "webhook" | "discord" | "telegram" | "email";
 
 export interface HealthCheck {
@@ -245,13 +294,21 @@ export interface Account {
   prefix?: string;
   accessKey?: string;
   teamId?: string;
-  type?: NotifyType;
-  target?: string;
-  from?: string;
-  template?: string;
-  /** notify: the project that owns this channel; absent = a global channel */
-  project?: string;
   createdAt: string;
+  hasSecret: boolean;
+}
+
+/** Where alerts go. The address and secret never leave the server. */
+export interface NotifyChannel {
+  id: string;
+  projectId?: string;
+  name: string;
+  type: NotifyType;
+  username?: string;
+  sender?: string;
+  target?: string;
+  template?: string;
+  hasEndpoint: boolean;
   hasSecret: boolean;
 }
 
@@ -325,6 +382,8 @@ export interface MCPAppsResp {
 export interface AuditEntry {
   time: string;
   user: string;
+  /** The MCP client the person worked through. Older entries have "mcp:<client>" as user instead. */
+  client?: string;
   ip: string;
   action: string;
   target: string;

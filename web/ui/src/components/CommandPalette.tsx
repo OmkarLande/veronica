@@ -12,6 +12,7 @@ import {
   Settings,
   SunMoon,
 } from "lucide-react";
+import { isAdmin } from "@/lib/access";
 import { serverNameOf } from "@/lib/api";
 import { normServer } from "@/lib/graph";
 import { useStreamer } from "@/lib/streamer";
@@ -120,12 +121,16 @@ export function CommandPalette({
     },
   ];
 
+  const admin = isAdmin();
+  const memberItems = ["p-ov", "p-hm", "p-pr", "p-db", "p-st", "a-sm", "a-th", "a-kb"];
+  if (!admin) items.splice(0, items.length, ...items.filter((i) => memberItems.includes(i.id)));
+
   for (const p of graph.projects) {
     items.push({
       id: `pr-${p.id}`,
       group: "Projects",
       label: p.name,
-      meta: `${serverNameOf(p.serverId, graph.servers)} · ${p.mode || "image"}`,
+      meta: admin ? `${serverNameOf(p.serverId, graph.servers)} · ${p.mode || "image"}` : p.branch,
       icon: <BrandIcon name={p.mode === "compose" ? "compose" : "projects"} className="text-arc" />,
       href: `#/projects/${p.id}`,
     });
@@ -166,7 +171,7 @@ export function CommandPalette({
       open={open}
       onOpenChange={onOpenChange}
       items={items}
-      placeholder="Jump to projects, services, databases, servers, or actions…"
+      placeholder={admin ? "Jump to projects, services, databases, servers, or actions…" : "Jump to projects, databases, or actions…"}
       emptyText="No matching resources."
     />
   );

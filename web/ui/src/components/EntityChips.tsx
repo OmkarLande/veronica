@@ -1,5 +1,6 @@
 import { OgChip, OgCopyField, OgStatus } from "@og-ui/react";
 import { Database, Server, Shield } from "lucide-react";
+import { isAdmin } from "@/lib/access";
 import { serverNameOf } from "@/lib/api";
 import { normServer } from "@/lib/graph";
 import { useStreamer } from "@/lib/streamer";
@@ -27,6 +28,7 @@ export function StatusDot({ state, pulse = false }: { state: string; pulse?: boo
 }
 
 export function ServerChip({ serverId, servers }: { serverId?: string; servers: ServerItem[] }) {
+  if (!isAdmin()) return null; // members don't get to know the servers
   const sid = normServer(serverId);
   const label = serverNameOf(serverId, servers);
   return (
@@ -95,7 +97,7 @@ export function ContainerChip({
       variant={variant}
       dot={!!state}
       icon={!state ? <BrandIcon name="containers" className="w-3 h-3" /> : undefined}
-      href={`#/containers/${sid}`}
+      href={isAdmin() ? `#/containers/${sid}` : undefined}
       className="font-mono"
     >
       {label || name}

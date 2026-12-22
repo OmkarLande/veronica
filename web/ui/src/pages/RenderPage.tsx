@@ -93,7 +93,7 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
         }
       />
 
-      <div className="space-y-2.5 mb-3">
+      <div className="space-y-3 mb-3">
         <div className="relative flex-1 min-w-[240px] max-w-[380px]">
           <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
           <OgInput
@@ -102,7 +102,7 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
             onChange={(e) => setQ(e.target.value)}
             placeholder="Filter Render services… (Press F)"
             aria-label="Filter Render services"
-            className="!pl-10"
+            className="vero-input-icon"
           />
         </div>
         <div className="flex items-center gap-2 flex-wrap">
@@ -180,7 +180,7 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
               footer={
                 <div className="og-card__footer--divided flex items-center gap-2">
                   <span className="text-xs text-muted">{s.updatedAt ? `updated ${ago(Date.parse(s.updatedAt))}` : ""}</span>
-                  <div className="flex gap-1.5">
+                  <div className="flex gap-2">
                     {s.dashboardUrl && (
                       <a
                         href={s.dashboardUrl}
@@ -209,14 +209,14 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
                     </a>
                     <div className="font-mono text-xs text-muted truncate">{s.repo ? st.repo(s.repo) : "No git repo"}</div>
                   </div>
-                  <div className="flex gap-1.5 shrink-0">
+                  <div className="flex gap-2 shrink-0">
                     {s.suspended && <OgBadge variant="warning">Suspended</OgBadge>}
                     <OgBadge>{RENDER_TYPE[s.type] || s.type}</OgBadge>
                   </div>
                 </div>
-                <div className="og-surface og-surface--inset grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
+                <div className="og-surface og-surface--inset grid grid-cols-2 gap-3 !rounded-[var(--og-radius-md)] px-3 py-3 text-xs">
                   <div className="min-w-0">
-                    <span className="text-[11px] text-muted block">URL</span>
+                    <span className="text-xs text-muted block">URL</span>
                     {s.url ? (
                       <a href={s.url} target="_blank" rel="noopener" className="text-arc hover:underline truncate block">
                         {st.domain(s.url.replace(/^https?:\/\//, ""))}
@@ -226,7 +226,7 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
                     )}
                   </div>
                   <div className="min-w-0">
-                    <span className="text-[11px] text-muted block">Runtime · region</span>
+                    <span className="text-xs text-muted block">Runtime · region</span>
                     <span className="text-muted-fg block truncate">{[s.runtime, s.region].filter(Boolean).join(" · ") || "—"}</span>
                   </div>
                 </div>

@@ -20,15 +20,18 @@ import {
 } from "lucide-react";
 import { DatabaseChip, ServerChip, StatusDot } from "@/components/EntityChips";
 import { EnvVarsSection } from "@/components/EnvVarsSection";
+import { ProjectAccessCard } from "@/components/ProjectAccessCard";
 import { ProjectNotifySection } from "@/components/ProjectNotifySection";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { StageMatrix } from "@/components/StageView";
 import { BrandIcon } from "@/components/TechIcon";
+import { can, isAdmin } from "@/lib/access";
 import { api, loadTopology, serverNameOf } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { matchContainer, normServer, projectContainers, projectDatabases } from "@/lib/graph";
 import { useStreamer } from "@/lib/streamer";
+import { cn } from "@/lib/utils";
 import type { Container, Deployment, HealthCheck, Project, ProjectDetailResp, TopologyGraph } from "@/types";
 
 export function ProjectDetailPage({
@@ -78,6 +81,7 @@ export function ProjectDetailPage({
     if (p.mode === "compose" && d.commits.length > 1) setRollbackVal(d.commits[1].commit);
     else if (p.mode !== "compose" && d.images.length) setRollbackVal(p.currentImage || d.images[0]);
 
+    if (!isAdmin()) return; // the rest is about the server
     const sid = normServer(p.serverId);
     setCtrErr("");
     setContainers(null);
@@ -140,6 +144,9 @@ export function ProjectDetailPage({
 
   const { project: p, deployments, images, commits } = detail;
   const compose = p.mode === "compose";
+  const admin = isAdmin();
+  const mayDeploy = can("project.deploy", p.id);
+  const mayEdit = can("project.edit", p.id);
   const sid = normServer(p.serverId);
   const matched = containers ? projectContainers(p, containers) : [];
   const linkedDbs = projectDatabases(p, graph.databases, matched);
@@ -201,12 +208,9 @@ export function ProjectDetailPage({
   };
 
   const saveDomain = async (svc: string, value: string) => {
-    const next = { ...(p.domains || {}) };
     const clean = value.trim();
-    if (clean) next[svc] = clean;
-    else delete next[svc];
     try {
-      await api("PUT", `/api/projects/${p.id}/domains`, next);
+      await api("PUT", `/api/projects/${p.id}/domains`, { domains: { [svc]: clean } });
       onToast(clean ? `Saved ${clean}` : "Domain cleared");
       setDomEdit(null);
       load().catch(() => {});
@@ -256,36 +260,36 @@ export function ProjectDetailPage({
         }
         actions={
           <>
-            <OgButton variant="primary" shine onClick={() => onBuildProject(p)}>
+            {mayDeploy && <OgButton variant="primary" shine onClick={() => onBuildProject(p)}>
               <Zap className="w-3.5 h-3.5" aria-hidden="true" />
               Build
-            </OgButton>
-            <OgButton onClick={() => onBuildOptions(p)} title="Build a specific branch or commit">
+            </OgButton>}
+            {mayDeploy && <OgButton onClick={() => onBuildOptions(p)} title="Build a specific branch or commit">
               Options
-            </OgButton>
-            <OgButton className="og-button--warning" onClick={() => onOpenWebhook(p.id)}>
+            </OgButton>}
+            {mayEdit && <OgButton className="og-button--warning" onClick={() => onOpenWebhook(p.id)}>
               <Webhook className="w-3.5 h-3.5" aria-hidden="true" />
               Webhook
-            </OgButton>
-            <OgButton onClick={() => onEditProject(p)}>
+            </OgButton>}
+            {mayEdit && <OgButton onClick={() => onEditProject(p)}>
               <Settings className="w-3.5 h-3.5" aria-hidden="true" />
               Settings
-            </OgButton>
-            <OgButton variant="danger" onClick={handleDelete}>
+            </OgButton>}
+            {admin && <OgButton variant="danger" onClick={handleDelete}>
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
               Delete
-            </OgButton>
+            </OgButton>}
           </>
         }
       />
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className={cn("grid grid-cols-1 gap-4", mayDeploy ? "md:grid-cols-3" : "md:grid-cols-2")}>
         {compose ? (
           <OgCard>
             <div className="og-card__head-row">
               <h3 className="og-card__title flex items-center gap-2">
                 <Server className="w-4 h-4 text-arc" aria-hidden="true" />
-                On {serverNameOf(p.serverId, graph.servers)}
+                {admin ? `On ${serverNameOf(p.serverId, graph.servers)}` : "Live on the server"}
               </h3>
             </div>
             <dl className="grid grid-cols-[120px_1fr] gap-y-2 gap-x-3 text-[13px] m-0">
@@ -335,7 +339,7 @@ export function ProjectDetailPage({
             <dt className="text-muted">Auto-deploy</dt>
             <dd className="m-0">{p.autoDeploy ? <OgBadge variant="success">on push</OgBadge> : <OgBadge>manual only</OgBadge>}</dd>
             <dt className="text-muted">Health</dt>
-            <dd className="m-0 flex flex-wrap gap-1.5">
+            <dd className="m-0 flex flex-wrap gap-2">
               {health.length === 0 ? (
                 <span className="text-xs text-muted">{p.healthUrl ? "waiting for first check" : "no URL set"}</span>
               ) : (
@@ -351,7 +355,7 @@ export function ProjectDetailPage({
           </dl>
         </OgCard>
 
-        <OgCard>
+        {mayDeploy && <OgCard>
           <div className="og-card__head-row">
             <h3 className="og-card__title flex items-center gap-2">
               <RotateCcw className="w-4 h-4 text-primary" aria-hidden="true" />
@@ -388,18 +392,21 @@ export function ProjectDetailPage({
           ) : (
             <p className="text-xs text-muted m-0">No previous images yet.</p>
           )}
-        </OgCard>
+        </OgCard>}
       </div>
 
-      <EnvVarsSection
+      {can("project.env", p.id) && <EnvVarsSection
         projectId={p.id}
         keys={p.envKeys || []}
         onChanged={() => load().catch(() => {})}
         onToast={onToast}
-      />
+      />}
 
-      <ProjectNotifySection project={p} onSaved={() => load().catch(() => {})} onToast={onToast} />
+      {mayEdit && <ProjectNotifySection project={p} onSaved={() => load().catch(() => {})} onToast={onToast} />}
 
+      {can("team.manage") && <ProjectAccessCard projectId={p.id} onToast={onToast} />}
+
+      {admin && (<>
       <SectionTitle icon={<Box className="w-3.5 h-3.5 text-arc" />}>
         Connected Containers on {serverNameOf(p.serverId, graph.servers)}
       </SectionTitle>
@@ -454,7 +461,7 @@ export function ProjectDetailPage({
                       <span className="text-muted">—</span>
                     ) : domEdit?.svc === link.composeService ? (
                       <form
-                        className="flex items-center gap-1.5"
+                        className="flex items-center gap-2"
                         onSubmit={(e) => {
                           e.preventDefault();
                           saveDomain(domEdit.svc, domEdit.value);
@@ -473,7 +480,7 @@ export function ProjectDetailPage({
                         <OgButton size="sm" type="button" onClick={() => setDomEdit(null)}>Cancel</OgButton>
                       </form>
                     ) : (
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-2">
                         {svcDom ? (
                           <a
                             className="text-arc text-xs inline-flex items-center gap-1 hover:underline"
@@ -502,7 +509,7 @@ export function ProjectDetailPage({
                   <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.cpu || "—"}</td>
                   <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.mem || "—"}</td>
                   <td className="align-middle">
-                    <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                    <div className="flex items-center justify-end gap-2 flex-wrap">
                       {full.databases.map((d) => <DatabaseChip key={d.id} db={d} />)}
                       {full.databases.length === 0 && full.dbCandidate && (
                         <OgButton
@@ -539,6 +546,7 @@ export function ProjectDetailPage({
           </tbody>
         </OgTable>
       )}
+      </>)}
 
       {linkedDbs.length > 0 && (
         <>

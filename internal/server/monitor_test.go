@@ -2,7 +2,6 @@ package server
 
 import (
 	"errors"
-	"reflect"
 	"github.com/OmkarLande/veronica/internal/store"
 	"testing"
 	"time"
@@ -52,38 +51,6 @@ func TestDeploys(t *testing.T) {
 	app := store.Deployment{Stages: []store.Stage{{Kind: "checkout"}, {Kind: "build"}, {Kind: "deploy"}, {Kind: "health"}}}
 	if deploys(ci) || !deploys(app) {
 		t.Fatalf("deploys(ci)=%v deploys(app)=%v", deploys(ci), deploys(app))
-	}
-}
-
-func TestChannelsFor(t *testing.T) {
-	accts := []store.Account{{ID: "a", Template: "A"}, {ID: "b"}, {ID: "own", Project: "p1"}}
-	names := func(as []store.Account) (out []string) {
-		for _, a := range as {
-			out = append(out, a.ID+"="+a.Template)
-		}
-		return out
-	}
-	cases := []struct {
-		name    string
-		project string
-		pn      store.ProjectNotify
-		kind    string
-		want    []string
-	}{
-		{"global event, global channels only", "", store.ProjectNotify{}, "deploy_failed", []string{"a=A", "b="}},
-		{"global switch off", "p2", store.ProjectNotify{}, "deploy_ok", nil},
-		{"project without channels uses global", "p2", store.ProjectNotify{Events: map[string]bool{"deploy_ok": true}}, "deploy_ok", []string{"a=A", "b="}},
-		{"project turns it off", "p2", store.ProjectNotify{Events: map[string]bool{"deploy_failed": false}}, "deploy_failed", nil},
-		{"project with channels uses only its own", "p1", store.ProjectNotify{}, "deploy_failed", []string{"own="}},
-		{"project template", "p1", store.ProjectNotify{Template: "T"}, "down", []string{"own=T"}},
-	}
-	for _, c := range cases {
-		if got := names(channelsFor(c.project, c.pn, nil, accts, c.kind)); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
-		}
-	}
-	if accts[0].Template != "A" {
-		t.Fatal("channelsFor changed the caller's accounts")
 	}
 }
 

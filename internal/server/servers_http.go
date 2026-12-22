@@ -11,18 +11,19 @@ import (
 	"github.com/OmkarLande/veronica/internal/secure"
 	"github.com/OmkarLande/veronica/internal/servers"
 	"github.com/OmkarLande/veronica/internal/store"
+	"github.com/OmkarLande/veronica/internal/team"
 )
 
 var networkRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
 
-func (s *Server) registerServers(api *http.ServeMux) {
-	api.HandleFunc("GET /api/servers", s.listServers)
-	api.HandleFunc("POST /api/servers/scan", s.scanServer)
-	api.HandleFunc("POST /api/servers", s.createServer)
-	api.HandleFunc("PUT /api/servers/{id}", s.updateServer)
-	api.HandleFunc("DELETE /api/servers/{id}", s.deleteServer)
-	api.HandleFunc("POST /api/servers/{id}/test", s.testServer)
-	api.HandleFunc("GET /api/servers/{id}/networks", s.serverNetworks)
+func (s *Server) registerServers(api *apiMux) {
+	api.route("GET /api/servers", need(team.InfraManage, global), s.listServers)
+	api.route("POST /api/servers/scan", need(team.InfraManage, global), s.scanServer)
+	api.route("POST /api/servers", need(team.InfraManage, global), s.createServer)
+	api.route("PUT /api/servers/{id}", need(team.InfraManage, global), s.updateServer)
+	api.route("DELETE /api/servers/{id}", need(team.InfraManage, global), s.deleteServer)
+	api.route("POST /api/servers/{id}/test", needRead(team.InfraManage, global), s.testServer)
+	api.route("GET /api/servers/{id}/networks", need(team.InfraManage, global), s.serverNetworks)
 }
 
 // serverCtx binds a request context to a server's Docker daemon.
@@ -159,7 +160,7 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "the server's host key changed since you confirmed it — scan again and check carefully")
 		return
 	}
-	if err := s.store.PutServer(sv); err != nil {
+	if err := s.store.PutServer(sv, actorOf(r).User.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -197,7 +198,7 @@ func (s *Server) updateServer(w http.ResponseWriter, r *http.Request) {
 		sv.User = in.User
 	}
 	sv.Network = in.Network
-	if err := s.store.PutServer(sv); err != nil {
+	if err := s.store.PutServer(sv, actorOf(r).User.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}

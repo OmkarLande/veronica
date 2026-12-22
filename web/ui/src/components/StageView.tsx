@@ -71,7 +71,7 @@ export function StageMatrix({
                   </a>
                   <StatusDot state={d.status} pulse />
                 </div>
-                <div className="font-mono text-[11.5px] text-muted mt-0.5">
+                <div className="font-mono text-xs text-muted mt-1">
                   {d.branch || ""}
                   {d.commit ? ` · ${shortHash(d.commit)}` : ""}
                 </div>
@@ -97,7 +97,7 @@ export function StageMatrix({
                     )}
                   >
                     <span className="block text-[13px]">{stageIcon[st.status] || ""}</span>
-                    <span className="font-mono text-[11px] opacity-85">{stageDuration(st)}</span>
+                    <span className="font-mono text-xs opacity-85">{stageDuration(st)}</span>
                   </td>
                 );
               })}
@@ -129,15 +129,15 @@ export function PipelineBar({
 }) {
   const stages = deployment.stages || [];
   return (
-    <div className="flex items-stretch gap-1.5 flex-wrap my-3.5">
+    <div className="flex items-stretch gap-2 flex-wrap my-4">
       {stages.map((st, i) => (
-        <div key={`${st.name}-${i}`} className="flex items-center gap-1.5">
+        <div key={`${st.name}-${i}`} className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => onSelect(i)}
             title={st.error || ""}
             className={cn(
-              "og-surface flex flex-col gap-0.5 min-w-[96px] px-3 py-2 rounded-[10px] border border-border text-foreground text-left cursor-pointer transition-colors",
+              "og-surface flex flex-col gap-1 min-w-[96px] px-3 py-2 rounded-[10px] border border-border text-foreground text-left cursor-pointer transition-colors",
               pStageCls[st.status],
               activeStage === i && "outline-2 outline-arc outline-offset-1"
             )}
@@ -145,7 +145,7 @@ export function PipelineBar({
             <span className="font-semibold text-[13px] whitespace-nowrap">
               {stageIcon[st.status] || ""} {st.name}
             </span>
-            <span className="font-mono text-[11px] text-muted">{stageDuration(st) || st.status}</span>
+            <span className="font-mono text-xs text-muted">{stageDuration(st) || st.status}</span>
           </button>
           {i < stages.length - 1 && <span className="text-muted text-sm">→</span>}
         </div>
@@ -154,7 +154,7 @@ export function PipelineBar({
         type="button"
         onClick={() => onSelect(-1)}
         className={cn(
-          "og-surface ml-auto flex flex-col justify-center min-w-[110px] px-3.5 py-2 rounded-[10px] border border-border text-foreground text-left cursor-pointer font-semibold text-[13px] transition-colors",
+          "og-surface ml-auto flex flex-col justify-center min-w-[110px] px-4 py-2 rounded-[10px] border border-border text-foreground text-left cursor-pointer font-semibold text-[13px] transition-colors",
           activeStage === -1 && "outline-2 outline-arc outline-offset-1"
         )}
       >

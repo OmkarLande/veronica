@@ -15,6 +15,7 @@ import (
 
 	"github.com/OmkarLande/veronica/internal/oauth"
 	"github.com/OmkarLande/veronica/internal/store"
+	"github.com/OmkarLande/veronica/internal/team"
 )
 
 // MCP over Streamable HTTP (JSON responses, stateless). Tools call the same
@@ -28,7 +29,7 @@ const mcpInstructions = `Veronica is a self-hosted control panel for deploying a
 - deploy_project and rollback_project are asynchronous: they return a deployment id; poll get_deployment until status is success or failed.
 - query_database is read-only unless you pass write: true (needs the "make changes" grant). Prefer SELECTs with LIMIT.
 - Services installed by Veronica are reachable from apps at vero-svc-<name>:<port>.
-- Changes are audited as mcp:<client name>. Deleting projects/services is only possible in the dashboard.`
+- Changes are audited under the name of the person who connected you, with your client name. Deleting projects/services is only possible in the dashboard.`
 
 type rpcReq struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -99,6 +100,17 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 		s.mcpUnauthorized(w, r, true)
 		return
 	}
+	user, ok := s.team.Get(grant.User)
+	if !ok || user.Disabled {
+		s.mcpUnauthorized(w, r, true)
+		return
+	}
+	// The owner is let through so connections from before two-factor login keep working.
+	if user.Role != team.Owner && user.MustSetUpTwoFactor() {
+		writeErr(w, http.StatusForbidden, "set up two-factor login in Veronica first")
+		return
+	}
+	s.team.Seen(user)
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "body too large")
@@ -106,7 +118,7 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	body = bytes.TrimSpace(body)
 	ctx := context.WithValue(r.Context(), mcpCtxKey{}, grant)
-	ctx = context.WithValue(ctx, ctxKey{}, "mcp:"+grant.ClientName)
+	ctx = context.WithValue(ctx, ctxKey{}, team.Actor{User: user, Via: grant.ClientName, Write: grant.CanWrite()})
 	r = r.WithContext(ctx)
 
 	var out []rpcResp
@@ -188,8 +200,8 @@ func (s *Server) rpcDispatch(r *http.Request, g oauth.Grant, m rpcReq) (any, *rp
 	case "tools/list":
 		tools := []map[string]any{}
 		for _, t := range s.mcpTools() {
-			if t.Write && !g.CanWrite() {
-				continue // read-only grants don't even see write tools
+			if t.Write && !g.CanWrite() || !mayUse(r, t.Name) {
+				continue // people only see the tools they can use
 			}
 			tools = append(tools, map[string]any{
 				"name": t.Name, "title": t.Title, "description": t.Description, "inputSchema": t.Schema,
@@ -210,7 +222,10 @@ func (s *Server) rpcDispatch(r *http.Request, g oauth.Grant, m rpcReq) (any, *rp
 				continue
 			}
 			if t.Write && !g.CanWrite() {
-				return toolError("This connection is read-only. Reconnect Veronica and choose \"Read + make changes\" to allow this."), nil
+				return toolError(readOnlyMsg), nil
+			}
+			if !mayUse(r, t.Name) {
+				return toolError(needsMsg(toolPerm(t.Name), "")), nil
 			}
 			if p.Arguments == nil {
 				p.Arguments = map[string]any{}
@@ -275,7 +290,7 @@ func (a args) boolean(k string) bool { v, _ := a[k].(bool); return v }
 
 // ---------------------------------------------------------------- calling the API
 
-// call invokes the internal API as the MCP client (audited as mcp:<name>).
+// call invokes the internal API as the MCP client (audited as the person, with the client name).
 func (s *Server) call(r *http.Request, method, path string, body any) (any, error) {
 	var rd io.Reader
 	if body != nil {
@@ -316,8 +331,8 @@ func (s *Server) call(r *http.Request, method, path string, body any) (any, erro
 	return out, nil
 }
 
-func (s *Server) projectByName(name string) (store.Project, error) {
-	for _, p := range s.store.Projects() {
+func (s *Server) projectByName(r *http.Request, name string) (store.Project, error) {
+	for _, p := range s.projectsFor(r) {
 		if p.Name == name || p.ID == name {
 			return p, nil
 		}
@@ -325,8 +340,8 @@ func (s *Server) projectByName(name string) (store.Project, error) {
 	return store.Project{}, fmt.Errorf("no project named %q (use list_projects)", name)
 }
 
-func (s *Server) serviceByName(name string) (store.Service, error) {
-	for _, sv := range s.store.Services() {
+func (s *Server) serviceByName(r *http.Request, name string) (store.Service, error) {
+	for _, sv := range s.servicesFor(r) {
 		if sv.Name == name || sv.ID == name || sv.Container == name {
 			return sv, nil
 		}
@@ -334,8 +349,8 @@ func (s *Server) serviceByName(name string) (store.Service, error) {
 	return store.Service{}, fmt.Errorf("no service named %q (use list_services)", name)
 }
 
-func (s *Server) dbByName(name string) (store.DBConn, error) {
-	for _, c := range s.store.DBConns() {
+func (s *Server) dbByName(r *http.Request, name string) (store.DBConn, error) {
+	for _, c := range s.dbsFor(r) {
 		if c.Name == name || c.ID == name {
 			return c, nil
 		}

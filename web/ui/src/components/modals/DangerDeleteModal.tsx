@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pause, Trash2 } from "lucide-react";
 import { OgAlert, OgButton, OgDialog, OgInput } from "@og-ui/react";
+import { dialogFocus } from "@/lib/utils";
 
 export type LostStat = { label: string; value: string };
 
@@ -83,7 +84,7 @@ export function DangerDeleteModal({
           <ul className="m-0 pl-0 list-none grid grid-cols-3 gap-2 text-xs">
             {(stats || [{ label: "…", value: "…" }, { label: "…", value: "…" }, { label: "…", value: "…" }]).map((s, i) => (
               <li key={i} className="rounded-xl border border-bad/20 bg-bad/[0.05] px-3 py-2">
-                <span className="block text-[11px] text-muted">{s.label}</span>
+                <span className="block text-xs text-muted">{s.label}</span>
                 <span className="block text-base font-semibold text-foreground tabular-nums">{s.value}</span>
               </li>
             ))}
@@ -92,7 +93,7 @@ export function DangerDeleteModal({
         {note && <div className="m-0 text-xs text-muted">{note}</div>}
 
         {reversible && (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-gold/35 bg-gold/[0.07] px-3.5 py-2.5 text-xs">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-gold/35 bg-gold/[0.07] px-4 py-3 text-xs">
             <span className="text-muted-fg">
               <strong className="text-gold">Not sure yet?</strong> {reversible.text}
             </span>
@@ -109,7 +110,7 @@ export function DangerDeleteModal({
               Type <code className="font-mono text-foreground select-all">{name}</code> to confirm
             </span>
           }
-          autoFocus
+          ref={dialogFocus}
           autoComplete="off"
           spellCheck={false}
           value={typed}

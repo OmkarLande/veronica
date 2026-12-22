@@ -199,7 +199,7 @@ export function ContainersPage({
               <div className="text-xs text-muted">{c.status}</div>
             </td>
             <td className="align-middle">
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {selectedServer === "all" && <ServerChip serverId={sid} servers={graph.servers} />}
                 {link.project && (
                   <ProjectChip project={link.project} extra={link.composeService || undefined} />
@@ -219,7 +219,7 @@ export function ContainersPage({
             <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.cpu || "—"}</td>
             <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.mem || "—"}</td>
             <td className="align-middle">
-              <div className="flex items-center justify-end gap-1.5">
+              <div className="flex items-center justify-end gap-2">
                 {link.databases.length === 0 && link.dbCandidate && (
                   <OgButton
                     size="sm"
@@ -310,7 +310,7 @@ export function ContainersPage({
         }
       />
 
-      <div className="space-y-2.5 mb-3">
+      <div className="space-y-3 mb-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <OgSegmented
             label="Filter by server"
@@ -359,7 +359,7 @@ export function ContainersPage({
               onChange={(e) => setQ(e.target.value)}
               placeholder="Filter container, image, project, or DB… (Press F)"
               aria-label="Filter containers"
-              className="!pl-10"
+              className="vero-input-icon"
             />
           </div>
 
@@ -415,8 +415,8 @@ export function ContainersPage({
 
       {err ? (
         <OgAlert variant="danger" role="alert" title="Could not fetch containers">
-          <div className="flex items-center justify-between gap-4">
-            <span>{err}</span>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="min-w-0 break-words">{err}</span>
             <OgButton size="sm" onClick={onRefresh}>Retry</OgButton>
           </div>
         </OgAlert>

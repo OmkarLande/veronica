@@ -12,6 +12,7 @@ import (
 	"github.com/OmkarLande/veronica/internal/pipeline"
 	"github.com/OmkarLande/veronica/internal/render"
 	"github.com/OmkarLande/veronica/internal/store"
+	"github.com/OmkarLande/veronica/internal/team"
 	"github.com/OmkarLande/veronica/internal/templates"
 	"github.com/OmkarLande/veronica/internal/vercel"
 )
@@ -19,21 +20,21 @@ import (
 var slugBadRe = regexp.MustCompile(`[^a-z0-9-]+`)
 
 // Vercel controls, the Vercel -> VPS migration, and Render.
-func (s *Server) registerCloud(api *http.ServeMux) {
-	api.HandleFunc("POST /api/vercel/projects/{pid}/pause", s.vercelPause)
-	api.HandleFunc("POST /api/vercel/projects/{pid}/unpause", s.vercelPause)
-	api.HandleFunc("POST /api/vercel/deployments/{did}/cancel", s.vercelCancel)
-	api.HandleFunc("DELETE /api/vercel/projects/{pid}", s.vercelDelete) // dashboard only: no MCP tool on purpose
-	api.HandleFunc("GET /api/vercel/projects/{pid}/migration", s.vercelMigrationPlan)
-	api.HandleFunc("POST /api/vercel/projects/{pid}/migrate", s.vercelMigrate)
+func (s *Server) registerCloud(api *apiMux) {
+	api.route("POST /api/vercel/projects/{pid}/pause", need(team.InfraManage, global), s.vercelPause)
+	api.route("POST /api/vercel/projects/{pid}/unpause", need(team.InfraManage, global), s.vercelPause)
+	api.route("POST /api/vercel/deployments/{did}/cancel", need(team.InfraManage, global), s.vercelCancel)
+	api.route("DELETE /api/vercel/projects/{pid}", need(team.InfraManage, global), s.vercelDelete) // dashboard only: no MCP tool on purpose
+	api.route("GET /api/vercel/projects/{pid}/migration", need(team.InfraManage, global), s.vercelMigrationPlan)
+	api.route("POST /api/vercel/projects/{pid}/migrate", need(team.InfraManage, global), s.vercelMigrate)
 
-	api.HandleFunc("GET /api/render/services", s.renderServices)
-	api.HandleFunc("GET /api/render/services/{id}/deploys", s.renderDeploys)
-	api.HandleFunc("POST /api/render/services/{id}/deploy", s.renderAction)
-	api.HandleFunc("POST /api/render/services/{id}/suspend", s.renderAction)
-	api.HandleFunc("POST /api/render/services/{id}/resume", s.renderAction)
-	api.HandleFunc("POST /api/render/services/{id}/rollback/{did}", s.renderAction)
-	api.HandleFunc("DELETE /api/render/services/{id}", s.renderDelete) // dashboard only: no MCP tool on purpose
+	api.route("GET /api/render/services", need(team.InfraManage, global), s.renderServices)
+	api.route("GET /api/render/services/{id}/deploys", need(team.InfraManage, global), s.renderDeploys)
+	api.route("POST /api/render/services/{id}/deploy", need(team.InfraManage, global), s.renderAction)
+	api.route("POST /api/render/services/{id}/suspend", need(team.InfraManage, global), s.renderAction)
+	api.route("POST /api/render/services/{id}/resume", need(team.InfraManage, global), s.renderAction)
+	api.route("POST /api/render/services/{id}/rollback/{did}", need(team.InfraManage, global), s.renderAction)
+	api.route("DELETE /api/render/services/{id}", need(team.InfraManage, global), s.renderDelete) // dashboard only: no MCP tool on purpose
 }
 
 // ---------- vercel controls ----------
@@ -277,7 +278,7 @@ func (s *Server) vercelMigrate(w http.ResponseWriter, r *http.Request) {
 		Context: first(root, "."), Dockerfile: path.Join(root, "Dockerfile"),
 		Port: in.Port, Domain: in.Domain, ServerID: in.ServerID, Mode: "image", Env: env,
 	}
-	p, code, err := s.newProject(r.Context(), pin, func(p *store.Project) {
+	p, code, err := s.newProject(r, pin, func(p *store.Project) {
 		p.Preset, p.BuildCmd, p.OutputDir = in.Preset, in.BuildCommand, in.OutputDir
 	})
 	if err != nil {
@@ -286,7 +287,7 @@ func (s *Server) vercelMigrate(w http.ResponseWriter, r *http.Request) {
 	}
 	s.record(r, "vercel.migrate", p.Name, fmt.Sprintf("from Vercel %s, preset %s, %d env vars copied", plan.ProjectDetail.Name, first(p.Preset, "repo Dockerfile"), len(env)))
 	sort.Strings(missing)
-	writeJSON(w, map[string]any{"project": view(p), "copiedEnv": len(env), "missingEnv": missing})
+	writeJSON(w, map[string]any{"project": s.view(p), "copiedEnv": len(env), "missingEnv": missing})
 }
 
 func slugName(name string) string {

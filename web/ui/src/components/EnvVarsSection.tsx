@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Eye, EyeOff, KeyRound, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { OgAlert, OgButton, OgCard, OgDialog, OgEmptyState, OgInput, OgTextarea } from "@og-ui/react";
+import { OgAlert, OgButton, OgDialog, OgEmptyState, OgInput, OgTextarea } from "@og-ui/react";
 import { SectionTitle } from "@/components/PageHeader";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
-import { parseEnv } from "@/lib/utils";
+import { dialogFocus, parseEnv } from "@/lib/utils";
 
 // Per-variable env editor: changes are merged server-side (PATCH), so adding one
 // variable never touches the others. Values are fetched only when first revealed or edited.
@@ -135,7 +135,7 @@ export function EnvVarsSection({
           description="Stored encrypted and passed to every build and container of this project."
         />
       ) : (
-        <OgCard className="!p-0 overflow-hidden">
+        <div className="og-surface overflow-hidden">
           {keys.length > 6 && (
             <div className="relative border-b border-[var(--og-color-divider)] p-2">
               <Search className="w-3.5 h-3.5 absolute left-5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
@@ -152,12 +152,12 @@ export function EnvVarsSection({
             {rows.map((k) => (
               <li
                 key={k}
-                className="flex items-center gap-3 px-4 py-2.5 border-b border-[var(--og-color-divider)] last:border-b-0"
+                className="flex items-center gap-3 px-4 py-3 border-b border-[var(--og-color-divider)] last:border-b-0"
               >
                 <code className="font-mono text-[13px] font-semibold w-[38%] min-w-0 truncate" title={k}>{k}</code>
                 {edit?.key === k ? (
                   <form
-                    className="flex flex-1 items-center gap-1.5 min-w-0"
+                    className="flex flex-1 items-center gap-2 min-w-0"
                     onSubmit={(e) => {
                       e.preventDefault();
                       saveEdit();
@@ -217,7 +217,7 @@ export function EnvVarsSection({
             ))}
             {rows.length === 0 && <li className="px-4 py-3 text-xs text-muted">No variables match “{q}”.</li>}
           </ul>
-        </OgCard>
+        </div>
       )}
 
       <OgDialog
@@ -228,10 +228,10 @@ export function EnvVarsSection({
         }}
         title="Add environment variables"
       >
-        <form onSubmit={add} className="space-y-3">
+        <form onSubmit={add} className="flex flex-col gap-4">
           <OgTextarea
             label="One KEY=value per line — paste a whole .env to add many at once"
-            autoFocus
+            ref={dialogFocus}
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder={"DATABASE_URL=postgres://app:pass@pg:5432/app\nNODE_ENV=production"}

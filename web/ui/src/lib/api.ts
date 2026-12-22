@@ -7,8 +7,22 @@ import type {
   Service,
   TopologyGraph,
 } from "@/types";
+import { isAdmin } from "./access";
 import { normServer } from "./graph";
 import { storage } from "./utils";
+
+/** An API refusal. code is set when the dashboard should react to it, not only show the message. */
+export class ApiError extends Error {
+  constructor(message: string, readonly code = "") {
+    super(message);
+  }
+}
+
+// Sensitive changes need a recent password: ask for it, then repeat the call. Set by PasswordCheck.
+let askPassword: (() => Promise<boolean>) | null = null;
+export function setPasswordPrompt(fn: (() => Promise<boolean>) | null) {
+  askPassword = fn;
+}
 
 let onUnauthorized: (() => void) | null = null;
 export function setUnauthorizedHandler(fn: () => void) {
@@ -52,7 +66,9 @@ export async function api<T>(
   }
   if (!res.ok) {
     const msg = (data && typeof data.error === "string" && data.error) || `${res.status} ${res.statusText}`;
-    throw new Error(msg);
+    const code = typeof data?.code === "string" ? data.code : "";
+    if (code === "confirm" && askPassword && (await askPassword())) return api<T>(method, path, body, signal);
+    throw new ApiError(msg, code);
   }
   return data as T;
 }
@@ -61,10 +77,11 @@ export async function loadTopology(signal?: AbortSignal): Promise<{
   graph: TopologyGraph;
   serversMeta: ServersResp | null;
 }> {
+  const admin = isAdmin(); // members would only get a 403
   const [sr, pr, sv, db] = await Promise.allSettled([
-    api<ServersResp>("GET", "/api/servers", undefined, signal),
+    admin ? api<ServersResp>("GET", "/api/servers", undefined, signal) : null,
     api<Project[]>("GET", "/api/projects", undefined, signal),
-    api<Service[]>("GET", "/api/services", undefined, signal),
+    admin ? api<Service[]>("GET", "/api/services", undefined, signal) : [],
     api<DBListResp>("GET", "/api/databases", undefined, signal),
   ]);
   const serversMeta = sr.status === "fulfilled" ? sr.value : null;

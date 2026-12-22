@@ -107,7 +107,7 @@ export function AddServerModal({
       title="Add server"
       className="og-dialog--lg"
     >
-      <form onSubmit={submit} className="space-y-3">
+      <form onSubmit={submit} className="flex flex-col gap-4">
         <p className="text-xs text-muted m-0">
           1. On the server, authorize Veronica's SSH key (see the Servers page). 2. Fill this in and scan. 3. Confirm the fingerprint.
         </p>
@@ -136,7 +136,7 @@ export function AddServerModal({
               <div
                 key={k.fingerprint}
                 onClick={() => toggleFp(k.fingerprint)}
-                className="og-surface og-surface--inset flex items-start gap-2.5 rounded-xl border border-border p-2.5 cursor-pointer has-[input:checked]:border-arc"
+                className="og-surface og-surface--inset flex items-start gap-3 rounded-xl border border-border p-3 cursor-pointer has-[input:checked]:border-arc"
               >
                 <OgCheckbox
                   checked={selected.has(k.fingerprint)}

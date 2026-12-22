@@ -9,6 +9,7 @@ import { ProjectChip, ServerChip, StatusDot } from "@/components/EntityChips";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
+import { isAdmin } from "@/lib/access";
 import { api, fetchServerContainers, loadTopology, serverNameOf } from "@/lib/api";
 import { ago, cn, duration, shortHash } from "@/lib/utils";
 import type { Container, Deployment, MeInfo, OverviewResp, TopologyGraph } from "@/types";
@@ -71,6 +72,7 @@ export function OverviewPage({
     return <PageSkeleton cards={4} />;
   }
 
+  const admin = isAdmin();
   const projectMap = Object.fromEntries(graph.projects.map((p) => [p.id, p]));
   const latestByProj = new Map<string, Deployment>();
   for (const d of deps) {
@@ -119,8 +121,8 @@ export function OverviewPage({
       <PageHeader
         title="Mission Control"
         micro="FLEET TELEMETRY"
-        sub="Real-time deployments, server topology, and container health across your infrastructure."
-        actions={
+        sub={admin ? "Real-time deployments, server topology, and container health across your infrastructure." : "The latest builds of your projects."}
+        actions={admin && (
           <>
             <OgButton variant="primary" shine onClick={onNewProject}>
               <Plus className="w-4 h-4" aria-hidden="true" />
@@ -132,16 +134,16 @@ export function OverviewPage({
               One-click services
             </a>
           </>
-        }
+        )}
       />
 
-      {!ov.dockerOk && (
+      {admin && !ov.dockerOk && (
         <OgAlert variant="warning" title="Docker is not reachable on local host" className="mb-4">
           {ov.dockerError}
         </OgAlert>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-stretch">
+      <div className={cn("grid grid-cols-1 gap-4 items-stretch", admin && "xl:grid-cols-[minmax(0,1fr)_340px]")}>
         <div className="flex flex-col gap-4 min-w-0">
           <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-4">
             <OgCard>
@@ -150,12 +152,12 @@ export function OverviewPage({
                   <Activity className="w-4 h-4 text-primary" aria-hidden="true" />
                   Deployment Velocity
                 </h3>
-                <div className="flex items-center gap-3 text-[11.5px] text-muted">
-                  <span className="inline-flex items-center gap-1.5">
+                <div className="flex items-center gap-3 text-xs text-muted">
+                  <span className="inline-flex items-center gap-2">
                     <span className="w-2 h-2 rounded-xs bg-arc inline-block" />
                     Total
                   </span>
-                  <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-2">
                     <span className="w-2 h-2 rounded-xs bg-primary inline-block" />
                     Succeeded
                   </span>
@@ -170,7 +172,7 @@ export function OverviewPage({
                   <LayoutGrid className="w-4 h-4 text-arc" aria-hidden="true" />
                   Build Matrix
                 </h3>
-                <div className="flex items-center gap-2 text-[11px] text-muted">
+                <div className="flex items-center gap-2 text-xs text-muted">
                   <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-xs bg-ok" />OK</span>
                   <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-xs bg-bad" />Fail</span>
                   <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-xs bg-arc" />Run</span>
@@ -180,19 +182,19 @@ export function OverviewPage({
             </OgCard>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.25fr] gap-4">
-            <OgCard>
+          <div className={cn("grid grid-cols-1 gap-4", admin && "lg:grid-cols-[1fr_1.25fr]")}>
+            {admin && <OgCard>
               <div className="og-card__head-row">
                 <h3 className="og-card__title flex items-center gap-2">
                   <Network className="w-4 h-4 text-arc" aria-hidden="true" />
                   Fleet Topology
                 </h3>
-                <a href="#/servers" className="font-mono text-[11px] uppercase tracking-wider text-muted hover:text-foreground">
+                <a href="#/servers" className="font-mono text-xs uppercase tracking-wider text-muted hover:text-foreground">
                   Servers →
                 </a>
               </div>
               <FleetTopology graph={graph} serverContainers={ctrMap} />
-            </OgCard>
+            </OgCard>}
 
             <OgCard>
               <div className="og-card__head-row">
@@ -200,12 +202,12 @@ export function OverviewPage({
                   <Layers className="w-4 h-4 text-gold" aria-hidden="true" />
                   Project Units
                 </h3>
-                <a href="#/projects" className="font-mono text-[11px] uppercase tracking-wider text-muted hover:text-foreground">
+                <a href="#/projects" className="font-mono text-xs uppercase tracking-wider text-muted hover:text-foreground">
                   All {graph.projects.length} →
                 </a>
               </div>
               {graph.projects.length ? (
-                <div className={cn("grid gap-2.5", projectUnitsGrid)}>
+                <div className={cn("grid gap-3", projectUnitsGrid)}>
                   {graph.projects.slice(0, 6).map((p) => {
                     const ld = latestByProj.get(p.id);
                     const st = ld?.status || "idle";
@@ -225,12 +227,12 @@ export function OverviewPage({
                           <div className="text-[13px] font-semibold text-foreground truncate" title={p.name}>
                             {p.name}
                           </div>
-                          <div className="flex items-center gap-1 text-[11px] text-muted mt-0.5">
+                          <div className="flex items-center gap-1 text-xs text-muted mt-1">
                             <BrandIcon name={p.mode === "compose" ? "compose" : "projects"} className="w-3 h-3" />
-                            <span className="truncate">{serverNameOf(p.serverId, graph.servers)}</span>
+                            <span className="truncate">{admin ? serverNameOf(p.serverId, graph.servers) : p.branch}</span>
                           </div>
                         </div>
-                        <OgSurface variant="inset" className="!rounded-[var(--og-radius-sm)] py-1.5 px-2 text-center font-mono text-[13px] font-bold">
+                        <OgSurface variant="inset" className="!rounded-[var(--og-radius-sm)] py-2 px-2 text-center font-mono text-[13px] font-bold">
                           <span
                             className={cn(
                               isFail
@@ -250,13 +252,13 @@ export function OverviewPage({
                   })}
                 </div>
               ) : (
-                <OgEmptyState compact title="No projects yet" description="Create a project to populate your fleet." />
+                <OgEmptyState compact title="No projects yet" description={admin ? "Create a project to populate your fleet." : "Ask an admin to give you access to one."} />
               )}
             </OgCard>
           </div>
         </div>
 
-        <aside className="og-card og-beam flex flex-col justify-between gap-4">
+        {admin && <aside className="og-card og-beam flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <OgStatus variant={ov.dockerOk ? "success" : "danger"} pulse={ov.dockerOk} pill>
               {ov.dockerOk ? "LIVE FLEET" : "OFFLINE"}
@@ -272,7 +274,7 @@ export function OverviewPage({
           </div>
 
           <div>
-            <div className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+            <div className="font-mono text-xs uppercase tracking-[0.12em] text-muted">
               {fleetLabel}
             </div>
             <div className="text-[40px] font-extrabold leading-[1.05] tracking-tight tabular-nums mt-1">
@@ -287,7 +289,7 @@ export function OverviewPage({
                 <button
                   type="button"
                   onClick={() => setCtrEpoch((e) => e + 1)}
-                  className="inline-flex items-center gap-1 text-[11px] text-gold hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs text-gold hover:underline cursor-pointer"
                   title="Remote server container poll timed out or aborted; click to retry"
                 >
                   <RefreshCw className="w-3 h-3" />
@@ -297,7 +299,7 @@ export function OverviewPage({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-3">
             <OgStat
               label="Projects"
               value={ov.projects ?? graph.projects.length}
@@ -331,7 +333,7 @@ export function OverviewPage({
               icon={<Server className="w-3.5 h-3.5" />}
             />
           </div>
-        </aside>
+        </aside>}
       </div>
 
       <SectionTitle icon={<Zap className="w-3.5 h-3.5 text-primary" />}>Recent deployments</SectionTitle>
@@ -370,7 +372,7 @@ export function OverviewPage({
             <tr>
               <th>Build</th>
               <th>Project</th>
-              <th>Server</th>
+              {admin && <th>Server</th>}
               <th>Commit</th>
               <th>Trigger</th>
               <th>When</th>
@@ -389,13 +391,13 @@ export function OverviewPage({
                   className="cursor-pointer transition-colors"
                 >
                   <td className="whitespace-nowrap align-middle">
-                    {d.number ? <b className="font-mono mr-1.5">#{d.number}</b> : null}
+                    {d.number ? <b className="font-mono mr-2">#{d.number}</b> : null}
                     <StatusDot state={d.status} pulse />
                   </td>
                   <td className="align-middle">{p ? <ProjectChip project={p} /> : d.projectId}</td>
-                  <td className="align-middle"><ServerChip serverId={d.serverId || p?.serverId} servers={graph.servers} /></td>
+                  {admin && <td className="align-middle"><ServerChip serverId={d.serverId || p?.serverId} servers={graph.servers} /></td>}
                   <td className="align-middle">
-                    <span className="font-mono text-xs mr-1.5">{shortHash(d.commit)}</span>
+                    <span className="font-mono text-xs mr-2">{shortHash(d.commit)}</span>
                     <span className="text-muted">{d.message}</span>
                   </td>
                   <td className="align-middle"><OgBadge>{d.trigger}</OgBadge></td>
@@ -409,7 +411,7 @@ export function OverviewPage({
       ) : (
         <OgEmptyState
           title={recentBase.length ? "No matching deployments" : "No deployments yet"}
-          description={recentBase.length ? "Adjust the status or trigger filter above." : "Create a project and hit Deploy."}
+          description={recentBase.length ? "Adjust the status or trigger filter above." : admin ? "Create a project and hit Deploy." : "Builds of your projects show up here."}
         />
       )}
     </div>

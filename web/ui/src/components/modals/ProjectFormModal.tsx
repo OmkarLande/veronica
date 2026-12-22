@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { OgAlert, OgButton, OgCheckbox, OgDialog, OgInput, OgSelect, OgTextarea } from "@og-ui/react";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
+import { can } from "@/lib/access";
 import { api } from "@/lib/api";
 import { parseEnv } from "@/lib/utils";
 import type { Project, ServerItem } from "@/types";
@@ -30,6 +31,7 @@ export function ProjectFormModal({
   const [hostSteps, setHostSteps] = useState(false);
   const [repoUrl, setRepoUrl] = useState("");
   const [branch, setBranch] = useState("main");
+  const [deployBranches, setDeployBranches] = useState("");
   const [port, setPort] = useState("");
   const [domain, setDomain] = useState("");
   const [dockerfile, setDockerfile] = useState("Dockerfile");
@@ -55,6 +57,7 @@ export function ProjectFormModal({
     setHostSteps(!!project?.hostSteps);
     setRepoUrl(project?.repoUrl || "");
     setBranch(project?.branch || "main");
+    setDeployBranches((project?.deployBranches ?? []).join(", "));
     setPort(project?.port ? String(project.port) : "");
     setDomain(project?.domain || "");
     setDockerfile(project?.dockerfile || "Dockerfile");
@@ -66,6 +69,8 @@ export function ProjectFormModal({
     setAutoDeploy(project ? !!project.autoDeploy : true);
     setHealthUrl(project?.healthUrl ?? "");
   }, [open, project]);
+
+  const place = can("project.place"); // where it comes from, where it runs and how it is built
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,6 +87,7 @@ export function ProjectFormModal({
         hostSteps,
         repoUrl: repoUrl.trim(),
         branch: branch.trim(),
+        deployBranches: deployBranches.split(/[\s,]+/).filter(Boolean),
         port: mode === "compose" ? 0 : port ? Number(port) : 0,
         domain: mode === "compose" ? "" : domain.trim(),
         dockerfile: dockerfile.trim(),
@@ -122,7 +128,7 @@ export function ProjectFormModal({
       title={editing ? `Settings · ${project?.name}` : "New project"}
       className="og-dialog--lg"
     >
-      <form onSubmit={submit} className="space-y-3">
+      <form onSubmit={submit} className="flex flex-col gap-4">
         {!editing && (
           <OgInput
             label="Name"
@@ -133,7 +139,8 @@ export function ProjectFormModal({
             pattern="[a-z][a-z0-9-]{1,30}[a-z0-9]"
           />
         )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {place && (<>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <OgSelect label="Server" value={serverId} onChange={(e) => setServerId(e.target.value)}>
             {servers.map((s) => (
               <option key={s.id} value={s.id}>
@@ -148,7 +155,7 @@ export function ProjectFormModal({
         </div>
 
         {mode === "compose" && (
-          <div className="space-y-3">
+          <div className="flex flex-col gap-4">
             <OgAlert variant="warning">
               On deploy, Veronica runs on the server: <span className="font-mono">cd &lt;dir&gt; &amp;&amp; git fetch &amp;&amp; git reset --hard origin/&lt;branch&gt; &amp;&amp; docker compose up -d --build</span>.
             </OgAlert>
@@ -158,7 +165,7 @@ export function ProjectFormModal({
               onChange={(e) => setRemoteDir(e.target.value)}
               placeholder="/home/deploy/myapp"
             />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <OgInput
                 label="Compose file"
                 value={composeFile}
@@ -187,30 +194,40 @@ export function ProjectFormModal({
           placeholder="https://github.com/you/app"
           hint={mode === "compose" ? "Optional for compose projects: only needed to run tests here before deploying." : undefined}
         />
+        </>)}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <OgInput label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)} />
           {mode === "image" && (
             <OgInput label="App port" type="number" value={port} onChange={(e) => setPort(e.target.value)} placeholder="8080" />
           )}
         </div>
 
+        <OgInput
+          label="Branches people with Deploy access may ship (optional)"
+          value={deployBranches}
+          onChange={(e) => setDeployBranches(e.target.value)}
+          placeholder={branch || "main"}
+          hint={`Separate them with commas. Empty means only ${branch || "main"}; with a list, add ${branch || "main"} too if they may ship it. Manage access can ship any branch.`}
+        />
+
+        {place && (<>
         {mode === "image" && (
-          <div className="space-y-3">
+          <div className="flex flex-col gap-4">
             <OgInput
               label="Domain (optional, local server only)"
               value={domain}
               onChange={(e) => setDomain(e.target.value)}
               placeholder="api.example.com"
             />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <OgInput label="Dockerfile" value={dockerfile} onChange={(e) => setDockerfile(e.target.value)} />
               <OgInput label="Build context" value={context} onChange={(e) => setContext(e.target.value)} />
             </div>
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <OgInput label="Test image" value={testImage} onChange={(e) => setTestImage(e.target.value)} placeholder="golang:1.24" />
           <OgInput label="Test command" value={testCommand} onChange={(e) => setTestCommand(e.target.value)} placeholder="go test ./..." />
         </div>
@@ -222,6 +239,7 @@ export function ProjectFormModal({
           onChange={(e) => setGitToken(e.target.value)}
           placeholder={project?.hasGitToken ? "•••••• saved — leave empty to keep" : "fine-grained token, read-only Contents"}
         />
+        </>)}
 
         {editing ? (
           <p className="text-xs text-muted m-0">
@@ -252,7 +270,7 @@ export function ProjectFormModal({
         />
 
         {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex justify-end gap-2">
           <OgButton variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</OgButton>
           <OgButton variant="primary" type="submit" loading={busy}>
             {busy ? "Saving…" : editing ? "Save" : "Create project"}

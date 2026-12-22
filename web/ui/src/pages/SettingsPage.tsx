@@ -8,22 +8,23 @@ import {
   OgEmptyState,
   OgInput,
   OgSegmented,
-  OgSelect,
   OgSwitch,
-  OgTextarea,
   useOgTheme,
 } from "@og-ui/react";
-import { Bell, Cloud, Cpu, EyeOff, HardDrive, Pencil, Plus, Shield, SunMoon, Trash2 } from "lucide-react";
+import { Bell, Cloud, Cpu, EyeOff, HardDrive, KeyRound, LogOut, Pencil, Plus, Shield, SunMoon, Trash2, Users } from "lucide-react";
 import { SecretCopyBox } from "@/components/EntityChips";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
+import { NotifyChannels } from "@/components/NotifyChannels";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
+import { TwoFactorSetup } from "@/components/TwoFactorSetup";
+import { isAdmin } from "@/lib/access";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { useStreamer } from "@/lib/streamer";
-import { ago, cn, storage } from "@/lib/utils";
-import type { Account, AccountKind, MCPAppsResp, NotifyType } from "@/types";
+import { ago, cn, storage, dialogFocus } from "@/lib/utils";
+import type { Account, AccountKind, MCPAppsResp, MeInfo, TeamResp } from "@/types";
 
 const OG_THEMES = [
   { id: "clean", label: "Clean SaaS", desc: "Crisp borders & quiet hierarchy" },
@@ -60,19 +61,6 @@ const KINDS: { kind: AccountKind; title: string; blurb: string; icon: React.Reac
     blurb: "Where database backups go (AWS S3, Cloudflare R2, MinIO…). Each database picks one; the first is the default.",
     icon: <BrandIcon name="s3" className="w-4 h-4" />,
   },
-  {
-    kind: "notify",
-    title: "Notification channels",
-    blurb: "Alerts go to every channel here; pick which events under Notification events. Discord and generic webhooks are just a URL.",
-    icon: <Bell className="w-4 h-4" />,
-  },
-];
-
-const NOTIFY_TYPES: { id: NotifyType; label: string }[] = [
-  { id: "discord", label: "Discord webhook" },
-  { id: "webhook", label: "Generic webhook (JSON POST)" },
-  { id: "telegram", label: "Telegram bot" },
-  { id: "email", label: "Email (SMTP)" },
 ];
 
 const NOTIFY_EVENTS: { group: string; items: [string, string][] }[] = [
@@ -85,9 +73,13 @@ const NOTIFY_EVENTS: { group: string; items: [string, string][] }[] = [
 const msg = (ex: unknown) => (ex instanceof Error ? ex.message : String(ex));
 
 export function SettingsPage({
+  me,
+  onMeChanged,
   refreshKey,
   onToast,
 }: {
+  me: MeInfo;
+  onMeChanged: () => void;
   refreshKey: number;
   onToast: (msg: string, bad?: boolean) => void;
 }) {
@@ -104,18 +96,29 @@ export function SettingsPage({
   const [editing, setEditing] = useState<{ kind: AccountKind; account: Account | null } | null>(null);
   const [deleting, setDeleting] = useState<Account | null>(null);
   const [testing, setTesting] = useState("");
+  const [team, setTeam] = useState<TeamResp | null>(null);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [setup2fa, setSetup2fa] = useState(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
-    const [a, s, m] = await Promise.all([
+    if (!isAdmin()) {
+      const m = await api<MCPAppsResp>("GET", "/api/mcp/apps", undefined, signal);
+      if (!signal?.aborted) setMcp(m);
+      return;
+    }
+    const [a, s, n, m, t] = await Promise.all([
       api<Account[]>("GET", "/api/accounts", undefined, signal),
-      api<{ hasGitToken: boolean; notify: Record<string, boolean> }>("GET", "/api/settings", undefined, signal),
+      api<{ hasGitToken: boolean }>("GET", "/api/settings", undefined, signal),
+      api<Record<string, boolean>>("GET", "/api/notifications/settings", undefined, signal),
       api<MCPAppsResp>("GET", "/api/mcp/apps", undefined, signal),
+      api<TeamResp>("GET", "/api/team", undefined, signal),
     ]);
     if (signal?.aborted) return;
     setAccounts(a);
     setHasGit(s.hasGitToken);
-    setNotifyOn(s.notify);
+    setNotifyOn(n);
     setMcp(m);
+    setTeam(t);
   }, []);
 
   useEffect(() => {
@@ -144,7 +147,6 @@ export function SettingsPage({
   const summary = (a: Account): string => {
     if (a.kind === "vercel") return a.teamId ? `team ${st.enabled ? "team_••••••" : a.teamId}` : "personal account";
     if (a.kind === "render") return "API key saved";
-    if (a.kind === "notify") return `${NOTIFY_TYPES.find((n) => n.id === a.type)?.label ?? a.type} · ${a.type === "email" || a.type === "telegram" ? st.enabled ? "••••" : a.target : "URL saved"}`;
     return [
       a.bucket ? st.bucket(a.bucket) : "",
       a.region,
@@ -194,7 +196,7 @@ export function SettingsPage({
   const toggleNotify = async (kind: string, on: boolean) => {
     setNotifyOn((m) => ({ ...m, [kind]: on }));
     try {
-      await api("PUT", "/api/settings", { notify: { [kind]: on } });
+      await api("PUT", "/api/notifications/settings", { [kind]: on });
     } catch (ex) {
       setNotifyOn((m) => ({ ...m, [kind]: !on }));
       onToast(msg(ex), true);
@@ -214,15 +216,98 @@ export function SettingsPage({
     load();
   };
 
-  if (!accounts || !mcp) return <PageSkeleton cards={4} />;
+  const signOutAll = async () => {
+    const { confirmed } = await confirmDialog({
+      title: "Sign out everywhere?",
+      description: "Every browser signed in as you, this one included, has to sign in again. Claude and other connected apps stay connected.",
+      confirmLabel: "Sign out everywhere",
+      variant: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      await api("POST", "/api/me/signout-all");
+      onMeChanged();
+    } catch (ex) {
+      onToast(msg(ex), true);
+    }
+  };
+
+  const turnOff2fa = async () => {
+    const { confirmed } = await confirmDialog({
+      title: "Turn off two-factor login?",
+      description: "Your password alone will be enough to sign in.",
+      confirmLabel: "Turn off",
+      variant: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      await api("DELETE", "/api/me/2fa");
+      onToast("Two-factor login is off");
+      onMeChanged();
+    } catch (ex) {
+      onToast(msg(ex), true);
+    }
+  };
+
+  const admin = isAdmin();
+  if ((admin && !accounts) || !mcp) return <PageSkeleton cards={4} />;
 
   return (
     <div>
       <PageHeader
         title="Settings"
-        micro="ACCOUNTS, APPEARANCE & MCP"
-        sub="Secrets are AES-GCM encrypted at rest on the server and never returned in plain text."
+        micro={admin ? "ACCOUNTS, APPEARANCE & MCP" : undefined}
+        sub={admin ? "Secrets are AES-GCM encrypted at rest on the server and never returned in plain text." : "Your sign-in, the look of the dashboard, and the apps you connected."}
       />
+
+      <SectionTitle icon={<Shield className="w-3.5 h-3.5 text-arc" />}>Your sign-in</SectionTitle>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <OgCard>
+          <div className="og-card__head-row">
+            <h3 className="og-card__title flex items-center gap-2"><Shield className="w-4 h-4 text-arc" aria-hidden="true" />Two-factor login</h3>
+            <OgBadge variant={me.twoFactor ? "success" : undefined}>{me.twoFactor ? "On" : "Off"}</OgBadge>
+          </div>
+          <p className="text-xs text-muted m-0 mb-4">
+            {me.twoFactor
+              ? `Signing in needs your password and a code from your phone. You have ${me.recoveryLeft} of 10 recovery codes left. Setting it up again moves it to a new phone and gives you new recovery codes.`
+              : "Ask for a code from your phone after the password."}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <OgButton size="sm" onClick={() => setSetup2fa(true)}>{me.twoFactor ? "Set up again" : "Set up"}</OgButton>
+            {me.twoFactor && me.role === "member" && <OgButton size="sm" variant="ghost" onClick={turnOff2fa}>Turn off</OgButton>}
+          </div>
+        </OgCard>
+        <OgCard>
+          <div className="og-card__head-row">
+            <h3 className="og-card__title flex items-center gap-2"><LogOut className="w-4 h-4 text-arc" aria-hidden="true" />Sessions</h3>
+          </div>
+          <p className="text-xs text-muted m-0 mb-4">
+            Signed in as <b>{st.user(me.user)}</b>. A session ends by itself after 12 hours. If you left Veronica open somewhere, end all of them now.
+          </p>
+          <OgButton size="sm" onClick={signOutAll}>Sign out everywhere</OgButton>
+        </OgCard>
+        {me.role !== "owner" && (
+          <OgCard>
+            <div className="og-card__head-row">
+              <h3 className="og-card__title flex items-center gap-2"><KeyRound className="w-4 h-4 text-arc" aria-hidden="true" />Password</h3>
+            </div>
+            <p className="text-xs text-muted m-0 mb-4">A new password signs you out in every other browser.</p>
+            <OgButton size="sm" onClick={() => setPasswordOpen(true)}>Change password</OgButton>
+          </OgCard>
+        )}
+        {team && (
+          <OgCard>
+            <div className="og-card__head-row">
+              <h3 className="og-card__title flex items-center gap-2"><Users className="w-4 h-4 text-arc" aria-hidden="true" />Team</h3>
+            </div>
+            <p className="text-xs text-muted m-0 mb-4">
+              {team.people.length === 1 ? "Only you can sign in" : `${team.people.length} people can sign in`}
+              {team.invites.length > 0 && `, ${team.invites.length} open link${team.invites.length === 1 ? "" : "s"}`}. Invite people and choose which projects and databases they can reach.
+            </p>
+            <a href="#/settings/team" className="og-button og-button--sm">Manage team</a>
+          </OgCard>
+        )}
+      </div>
 
       <SectionTitle icon={<SunMoon className="w-3.5 h-3.5 text-arc" />}>Appearance &amp; Streamer Mode</SectionTitle>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -234,7 +319,7 @@ export function SettingsPage({
           <div className="space-y-4">
             <div>
               <div className="text-sm font-medium mb-1">Design theme</div>
-              <div className="text-xs text-muted mb-2.5">
+              <div className="text-xs text-muted mb-3">
                 Switch OG UI theme across the entire panel without losing preferences.
               </div>
               <div
@@ -252,7 +337,7 @@ export function SettingsPage({
                       aria-checked={selected}
                       onClick={() => changeTheme(t.id)}
                       className={cn(
-                        "og-surface !rounded-[var(--og-radius-md)] px-2.5 py-2 text-left transition-all cursor-pointer flex items-center gap-2.5 border",
+                        "og-surface !rounded-[var(--og-radius-md)] px-3 py-2 text-left transition-all cursor-pointer flex items-center gap-3 border",
                         selected
                           ? "!border-[var(--og-color-accent)] !bg-[color-mix(in_oklab,var(--og-color-accent)_8%,var(--og-surface-raised-fill))]"
                           : "hover:!border-[var(--og-color-focus-ring)]"
@@ -263,7 +348,7 @@ export function SettingsPage({
                         aria-hidden="true"
                         className="w-8 h-6 shrink-0 rounded-[var(--og-radius-sm)] border border-[var(--og-surface-raised-border)] bg-[var(--og-color-bg)] flex items-center justify-center p-1 overflow-hidden"
                       >
-                        <span className="w-full h-full rounded-[3px] bg-[var(--og-surface-raised-fill)] border border-[var(--og-surface-raised-border)] flex items-center px-1 gap-0.5">
+                        <span className="w-full h-full rounded-[3px] bg-[var(--og-surface-raised-fill)] border border-[var(--og-surface-raised-border)] flex items-center px-1 gap-1">
                           <span className="w-1.5 h-1.5 rounded-full bg-[var(--og-color-accent)]" />
                           <span className="w-2.5 h-1 rounded-full bg-[var(--og-color-text-muted)] opacity-45" />
                         </span>
@@ -272,7 +357,7 @@ export function SettingsPage({
                         <span className="block text-xs font-semibold text-foreground leading-tight">
                           {t.label}
                         </span>
-                        <span className="block text-[10.5px] text-muted truncate mt-0.5">
+                        <span className="block text-xs text-muted truncate mt-1">
                           {t.desc}
                         </span>
                       </span>
@@ -333,6 +418,7 @@ export function SettingsPage({
         </OgCard>
       </div>
 
+      {accounts && (<>
       <SectionTitle icon={<Cloud className="w-3.5 h-3.5 text-arc" />}>Connected accounts</SectionTitle>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         {KINDS.map((k) => {
@@ -349,11 +435,11 @@ export function SettingsPage({
               ) : (
                 <div className="og-surface og-surface--inset divide-y divide-[var(--og-color-divider)] !rounded-[var(--og-radius-md)]">
                   {mine.map((a, i) => (
-                    <div key={a.id} className="flex items-center gap-3 px-3 py-2.5">
+                    <div key={a.id} className="flex items-center gap-3 px-3 py-3">
                       <div className="min-w-0 flex-1">
                         <div className="font-semibold text-sm truncate">
                           {st.account(a.name)}
-                          {i === 0 && mine.length > 1 && <span className="ml-2 text-[10px] font-medium uppercase tracking-wider text-muted">default</span>}
+                          {i === 0 && mine.length > 1 && <span className="ml-2 text-xs font-medium uppercase tracking-wider text-muted">default</span>}
                         </div>
                         <div className="text-xs text-muted truncate">{summary(a)}</div>
                       </div>
@@ -388,14 +474,28 @@ export function SettingsPage({
 
         <OgCard>
           <div className="og-card__head-row">
+            <h3 className="og-card__title flex items-center gap-2"><Bell className="w-4 h-4" aria-hidden="true" />Notification channels</h3>
+          </div>
+          <p className="text-xs text-muted mb-3">Alerts go to every channel here, except for projects with channels of their own. Pick the events under Notification events.</p>
+          <NotifyChannels
+            base="/api/notifications/channels"
+            empty="Add Discord, a webhook, Telegram or email to get alerts."
+            deleteNote="Veronica stops sending alerts to it."
+            refreshKey={refreshKey}
+            onToast={onToast}
+          />
+        </OgCard>
+
+        <OgCard>
+          <div className="og-card__head-row">
             <h3 className="og-card__title flex items-center gap-2"><Bell className="w-4 h-4" aria-hidden="true" />Notification events</h3>
           </div>
           <p className="text-xs text-muted mb-3">Choose which events reach the notification channels. Env variable values are never sent, only names.</p>
           <div className="space-y-3">
             {NOTIFY_EVENTS.map((g) => (
               <div key={g.group}>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">{g.group}</div>
-                <div className="space-y-1.5">
+                <div className="text-xs font-semibold uppercase tracking-wider text-muted mb-2">{g.group}</div>
+                <div className="flex flex-col items-start gap-2">
                   {g.items.map(([kind, label]) => (
                     <OgSwitch key={kind} checked={!!notifyOn[kind]} onChange={(e) => void toggleNotify(kind, e.target.checked)} label={label} />
                   ))}
@@ -413,7 +513,7 @@ export function SettingsPage({
           <p className="text-xs text-muted mb-3">
             Fallback for projects without their own token, used only for github.com repos. Create a fine-grained token with read-only <b>Contents</b>.
           </p>
-          <form onSubmit={(e) => { e.preventDefault(); void saveGit(); }} className="space-y-3">
+          <form onSubmit={(e) => { e.preventDefault(); void saveGit(); }} className="flex flex-col gap-4">
             <OgPasswordInput
               label="Access token"
               autoComplete="new-password"
@@ -421,10 +521,11 @@ export function SettingsPage({
               onChange={(e) => setGitToken(e.target.value)}
               placeholder={hasGit ? "•••••• saved — type a new one to replace" : "github_pat_…"}
             />
-            <OgButton size="sm" type="submit" disabled={!gitToken} loading={busy}>{busy ? "Saving…" : "Save token"}</OgButton>
+            <OgButton size="sm" type="submit" className="self-start" disabled={!gitToken} loading={busy}>{busy ? "Saving…" : "Save token"}</OgButton>
           </form>
         </OgCard>
       </div>
+      </>)}
 
       <SectionTitle icon={<Cpu className="w-3.5 h-3.5 text-arc" />}>Claude &amp; AI apps (MCP)</SectionTitle>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -451,7 +552,7 @@ export function SettingsPage({
           {mcp.apps.length ? (
             <div className="divide-y divide-[var(--og-color-divider)]">
               {mcp.apps.map((a) => (
-                <div key={a.clientId} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                <div key={a.clientId} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
                   <div>
                     <strong className="text-sm">{a.name}</strong>
                     <div className="text-xs text-muted">
@@ -470,6 +571,17 @@ export function SettingsPage({
         </OgCard>
       </div>
 
+      {passwordOpen && <PasswordDialog user={me.user} onClose={() => setPasswordOpen(false)} onSaved={() => { setPasswordOpen(false); onToast("Password changed"); }} />}
+      {setup2fa && (
+        <OgDialog open onOpenChange={(o) => !o && setSetup2fa(false)} title="Set up two-factor login">
+          <TwoFactorSetup
+            onDone={() => {
+              setSetup2fa(false);
+              onMeChanged();
+            }}
+          />
+        </OgDialog>
+      )}
       {editing && (
         <AccountDialog
           kind={editing.kind}
@@ -498,8 +610,41 @@ export function SettingsPage({
   );
 }
 
-/** Add or edit an account. With project, a new notification channel belongs to that project. */
-export function AccountDialog({ kind, account, project, onClose, onSaved }: { kind: AccountKind; account: Account | null; project?: string; onClose: () => void; onSaved: (name: string) => void }) {
+function PasswordDialog({ user, onClose, onSaved }: { user: string; onClose: () => void; onSaved: () => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr("");
+    try {
+      await api("PUT", "/api/me/password", { current, new: next });
+      onSaved();
+    } catch (ex) {
+      setErr(msg(ex));
+      setBusy(false);
+    }
+  };
+  return (
+    <OgDialog open onOpenChange={(o) => !o && onClose()} title="Change password">
+      <form onSubmit={save} className="flex flex-col gap-4">
+        <input type="hidden" name="username" autoComplete="username" value={user} readOnly />
+        <OgPasswordInput ref={dialogFocus} label="Current password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
+        <OgPasswordInput label="New password" autoComplete="new-password" required minLength={12} hint="At least 12 characters." value={next} onChange={(e) => setNext(e.target.value)} />
+        {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
+        <div className="flex justify-end gap-2">
+          <OgButton onClick={onClose}>Cancel</OgButton>
+          <OgButton variant="primary" type="submit" loading={busy}>Change password</OgButton>
+        </div>
+      </form>
+    </OgDialog>
+  );
+}
+
+/** Add or edit an account. */
+function AccountDialog({ kind, account, onClose, onSaved }: { kind: AccountKind; account: Account | null; onClose: () => void; onSaved: (name: string) => void }) {
   const meta = KINDS.find((k) => k.kind === kind)!;
   const isS3 = kind === "storage" || kind === "backup";
   const [f, setF] = useState({
@@ -510,21 +655,17 @@ export function AccountDialog({ kind, account, project, onClose, onSaved }: { ki
     prefix: account?.prefix ?? "",
     accessKey: account?.accessKey ?? "",
     teamId: account?.teamId ?? "",
-    type: (account?.type ?? "discord") as NotifyType,
-    target: account?.target ?? "",
-    from: account?.from ?? "",
-    template: account?.template ?? "",
     secret: "",
   });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
 
   const save = async () => {
     setBusy(true);
     setErr("");
     try {
-      const body = { ...f, kind, project: project ?? "", secret: f.secret ? f.secret : null };
+      const body = { ...f, kind, secret: f.secret ? f.secret : null };
       const a = account ? await api<Account>("PUT", `/api/accounts/${account.id}`, body) : await api<Account>("POST", "/api/accounts", body);
       onSaved(a.name);
     } catch (ex) {
@@ -533,13 +674,10 @@ export function AccountDialog({ kind, account, project, onClose, onSaved }: { ki
     }
   };
 
-  const nt = f.type;
   const secretLabel = isS3
     ? "Secret access key"
     : kind === "vercel"
     ? "Access token"
-    : kind === "notify"
-    ? nt === "telegram" ? "Bot token" : nt === "email" ? "SMTP password" : "Bearer token (optional)"
     : "API key";
   return (
     <OgDialog
@@ -550,8 +688,8 @@ export function AccountDialog({ kind, account, project, onClose, onSaved }: { ki
       }}
       title={`${account ? "Edit" : "Add"} ${meta.title.replace(/s$/, "")}`}
     >
-      <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="space-y-3">
-        <OgInput label="Name" autoFocus value={f.name} onChange={set("name")} placeholder={isS3 ? "e.g. assets" : "e.g. personal"} />
+      <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="flex flex-col gap-4">
+        <OgInput label="Name" ref={dialogFocus} value={f.name} onChange={set("name")} placeholder={isS3 ? "e.g. assets" : "e.g. personal"} />
         {isS3 && (
           <>
             <OgInput label="Endpoint (empty = AWS S3)" value={f.endpoint} onChange={set("endpoint")} placeholder="https://<account>.r2.cloudflarestorage.com" />
@@ -563,51 +701,14 @@ export function AccountDialog({ kind, account, project, onClose, onSaved }: { ki
             <OgInput label="Access key ID" value={f.accessKey} onChange={set("accessKey")} autoComplete="off" />
           </>
         )}
-        {kind === "notify" && (
-          <>
-            <OgSelect label="Type" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as NotifyType })}>
-              {NOTIFY_TYPES.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
-            </OgSelect>
-            {(nt === "discord" || nt === "webhook") && (
-              <OgInput
-                label={nt === "discord" ? "Discord webhook URL" : "Webhook URL"}
-                value={f.endpoint}
-                onChange={set("endpoint")}
-                placeholder={nt === "discord" ? "https://discord.com/api/webhooks/…" : "https://example.com/hooks/veronica"}
-              />
-            )}
-            {nt === "telegram" && <OgInput label="Chat ID" value={f.target} onChange={set("target")} placeholder="123456789" />}
-            {nt === "email" && (
-              <>
-                <OgInput label="SMTP server (host:port)" value={f.endpoint} onChange={set("endpoint")} placeholder="smtp.resend.com:587" />
-                <OgInput label="SMTP username" value={f.accessKey} onChange={set("accessKey")} autoComplete="off" placeholder="resend" />
-                <div className="grid grid-cols-2 gap-3">
-                  <OgInput label="From" value={f.from} onChange={set("from")} placeholder="veronica@example.com" />
-                  <OgInput label="To" value={f.target} onChange={set("target")} placeholder="you@example.com" />
-                </div>
-              </>
-            )}
-            <OgTextarea
-              label="Message template (optional)"
-              rows={3}
-              value={f.template}
-              onChange={set("template")}
-              placeholder={"{{kind}}: {{name}}\n{{detail}}"}
-              className="font-mono text-[12.5px]"
-              hint="Replaces the default message. Placeholders: {{kind}} (down, recovered, deploy_failed, backup_failed), {{name}}, {{detail}}, {{title}}, {{body}}. Empty keeps the default."
-            />
-          </>
-        )}
         {kind === "vercel" && <OgInput label="Team ID (optional)" value={f.teamId} onChange={set("teamId")} placeholder="team_…" />}
-        {(kind !== "notify" || nt === "telegram" || nt === "email" || nt === "webhook") && (
-          <OgPasswordInput
-            label={secretLabel}
-            autoComplete="new-password"
-            value={f.secret}
-            onChange={set("secret")}
-            placeholder={account ? "•••••• saved — leave empty to keep" : kind === "render" ? "rnd_…" : ""}
-          />
-        )}
+        <OgPasswordInput
+          label={secretLabel}
+          autoComplete="new-password"
+          value={f.secret}
+          onChange={set("secret")}
+          placeholder={account ? "•••••• saved — leave empty to keep" : kind === "render" ? "rnd_…" : ""}
+        />
         {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
         <div className="flex justify-end gap-2 pt-1">
           <OgButton onClick={onClose} disabled={busy}>Cancel</OgButton>

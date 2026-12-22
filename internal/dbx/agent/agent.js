@@ -1,7 +1,7 @@
 "use strict";
 // Veronica DB agent. One JSON request on stdin → one JSON response on stdout.
 //
-// Request:  { op: "query" | "schema" | "ping", conn: {...}, sql?, readOnly?, maxRows? }
+// Request:  { op: "query" | "schema" | "ping", conn: {...}, sql?, readOnly?, maxRows?, onlyReader? }
 // Response: { ok, ms, results?: [...], tables?: [...], notices?: [...], error?: {...} }
 //
 // Credentials arrive on stdin, so they never appear in argv, env or `docker inspect`.
@@ -28,6 +28,12 @@ async function main() {
     return reply({ ok: false, error: { message: connectMessage(e), code: e.code } }, started);
   }
   try {
+    if (req.onlyReader) {
+      const why = await db.canWrite();
+      if (why) {
+        return reply({ ok: false, error: { code: "can_write", message: `Read access needs a database user that can't change anything, but this one ${why}. Ask an admin to connect it with a read-only user.` } }, started);
+      }
+    }
     if (req.op === "ping") {
       await db.exec("SELECT 1");
       return reply({ ok: true }, started);
@@ -97,6 +103,7 @@ const pgDriver = {
       notices,
       exec: (sql) => client.query(sql),
       close: () => client.end(),
+      canWrite: async () => (await client.query({ text: PG_CAN_WRITE, rowMode: "array" })).rows[0]?.[0] || "",
       async query(sql, maxRows) {
         const res = await client.query({ text: sql, rowMode: "array" });
         const list = Array.isArray(res) ? res : [res]; // a single "statement" can still yield several
@@ -153,6 +160,33 @@ const pgDriver = {
   },
 };
 
+// One row saying how this login could change something, or none. It looks at every role the
+// login may switch to, not only the current one. Temporary tables don't count.
+const PG_CAN_WRITE = `
+  WITH me AS (
+    SELECT oid, rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls, rolname
+    FROM pg_catalog.pg_roles WHERE pg_catalog.pg_has_role(session_user, oid, 'MEMBER')
+  ), sch AS (
+    SELECT oid, nspname, nspowner, nspacl FROM pg_catalog.pg_namespace
+    WHERE nspname NOT IN ('pg_catalog', 'information_schema') AND nspname NOT LIKE 'pg_toast%' AND nspname NOT LIKE 'pg_temp%'
+  )
+  SELECT why FROM (
+    SELECT 1 AS n, 'is a superuser' AS why FROM me WHERE rolsuper
+    UNION ALL SELECT 2, 'can manage roles, databases or replication' FROM me WHERE rolcreaterole OR rolcreatedb OR rolreplication
+    UNION ALL SELECT 3, 'has the role ' || rolname FROM me
+      WHERE rolname IN ('pg_write_all_data', 'pg_write_server_files', 'pg_execute_server_program', 'pg_read_server_files', 'pg_maintain', 'pg_database_owner', 'pg_signal_backend', 'pg_create_subscription')
+    UNION ALL SELECT 4, 'can create schemas' FROM me WHERE pg_catalog.has_database_privilege(me.oid, pg_catalog.current_database(), 'CREATE')
+    UNION ALL SELECT 5, 'can create tables in schema ' || nspname FROM me, sch WHERE pg_catalog.has_schema_privilege(me.oid, sch.oid, 'CREATE')
+    UNION ALL SELECT 6, 'can change ' || sch.nspname || '.' || c.relname FROM me, sch JOIN pg_catalog.pg_class c ON c.relnamespace = sch.oid
+      WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f') AND (c.relowner = me.oid
+        OR pg_catalog.has_table_privilege(me.oid, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')
+        OR pg_catalog.has_any_column_privilege(me.oid, c.oid, 'INSERT, UPDATE'))
+    UNION ALL SELECT 7, 'can change sequence ' || sch.nspname || '.' || c.relname FROM me, sch JOIN pg_catalog.pg_class c ON c.relnamespace = sch.oid
+      WHERE CASE WHEN c.relkind = 'S' THEN c.relowner = me.oid OR pg_catalog.has_sequence_privilege(me.oid, c.oid, 'USAGE, UPDATE') ELSE false END
+    UNION ALL SELECT 8, 'can run ' || sch.nspname || '.' || p.proname || ', which works with its owner''s rights' FROM me, sch JOIN pg_catalog.pg_proc p ON p.pronamespace = sch.oid
+      WHERE p.prosecdef AND pg_catalog.has_function_privilege(me.oid, p.oid, 'EXECUTE')
+  ) x ORDER BY n LIMIT 1`;
+
 async function resolveTypes(client, cache, oids) {
   const missing = [...new Set(oids)].filter((o) => !cache.has(o));
   if (!missing.length) return;
@@ -182,6 +216,7 @@ const mysqlDriver = {
       notices,
       exec: (sql) => conn.query(sql),
       close: () => conn.end(),
+      canWrite: async () => mysqlCanWrite((await conn.query("SHOW GRANTS"))[0].map((r) => r[0])),
       async query(sql, maxRows) {
         const [res, fields] = await conn.query(sql);
         if (Array.isArray(res) && fields) {
@@ -227,6 +262,22 @@ const mysqlDriver = {
     };
   },
 };
+
+const MYSQL_READ = new Set(["USAGE", "SELECT", "SHOW VIEW", "SHOW DATABASES", "PROCESS", "REPLICATION CLIENT"]);
+
+// mysqlCanWrite reads SHOW GRANTS and names the first right that isn't about reading.
+// Anything it doesn't recognize, roles included, counts as writing.
+function mysqlCanWrite(grants) {
+  for (const g of grants) {
+    const m = /^GRANT (.+?) ON /.exec(g);
+    if (!m) return "has roles, whose rights can't be checked";
+    if (/ WITH GRANT OPTION/.test(g)) return "can pass its rights on";
+    for (const p of m[1].replace(/\([^)]*\)/g, "").split(",")) {
+      if (!MYSQL_READ.has(p.trim().toUpperCase())) return `has the right ${p.trim()}`;
+    }
+  }
+  return grants.length ? "" : "has rights that can't be checked";
+}
 
 // ---------------------------------------------------------------- helpers
 
@@ -335,5 +386,5 @@ if (require.main === module) {
   watchdog.unref();
   main().catch((e) => reply({ ok: false, error: { message: String(e && e.message || e) } }, Date.now()));
 } else {
-  module.exports = { splitStatements, lineCol, firstWord };
+  module.exports = { splitStatements, lineCol, firstWord, mysqlCanWrite, PG_CAN_WRITE };
 }

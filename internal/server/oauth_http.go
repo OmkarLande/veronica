@@ -11,7 +11,6 @@ import (
 
 	"github.com/OmkarLande/veronica/internal/audit"
 	"github.com/OmkarLande/veronica/internal/oauth"
-	"github.com/OmkarLande/veronica/internal/secure"
 )
 
 // apiBase is the public base URL of the machine-facing endpoints (MCP, token,
@@ -124,7 +123,10 @@ func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
 	case "authorization_code":
 		resp, oe = s.oauth.ExchangeCode(clientID, secret, r.PostForm.Get("code"), r.PostForm.Get("redirect_uri"), r.PostForm.Get("code_verifier"))
 	case "refresh_token":
-		resp, oe = s.oauth.Refresh(clientID, secret, r.PostForm.Get("refresh_token"))
+		resp, oe = s.oauth.Refresh(clientID, secret, r.PostForm.Get("refresh_token"), func(user string) bool {
+			u, ok := s.team.Get(user)
+			return ok && !u.Disabled
+		})
 	default:
 		oauthErr(w, http.StatusBadRequest, "unsupported_grant_type", "use authorization_code or refresh_token")
 		return
@@ -221,48 +223,50 @@ var consentTmpl = template.Must(template.New("consent").Parse(`<!doctype html>
 {{if .Problem}}<p class="error">{{.Problem}}</p>{{else}}
 <p class="tagline">Connection request</p>
 <p><b>{{.Client.Name}}</b> wants to use Veronica's tools.<br><span class="muted">Returns to {{.Client.Host}}</span></p>
-{{if not .LoggedIn}}
+{{if .Step}}
+<input type="hidden" name="step" value="{{.Step}}">
+<label>Code from your authenticator app<input name="code" inputmode="numeric" autocomplete="one-time-code" autofocus></label>
+<details class="recovery"><summary>Use a recovery code</summary><label>Recovery code<input name="recovery" autocomplete="off" spellcheck="false"></label></details>
+{{else if not .User}}
 <label>Username<input name="username" autocomplete="username" required></label>
 <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
 {{else}}<p class="muted">Signed in as {{.User}}</p>{{end}}
 <label class="check consent-opt"><input type="radio" name="access" value="read" {{if not .WantWrite}}checked{{end}}> <span><b>Read only</b><br><span class="muted">See containers, services, projects, deployments, logs, schemas; run read-only SQL.</span></span></label>
 <label class="check consent-opt"><input type="radio" name="access" value="write" {{if .WantWrite}}checked{{end}}> <span><b>Read + make changes</b><br><span class="muted">Also deploy, roll back, start/stop, install services, back up, write SQL (only when a call asks to), Vercel redeploy/rollback.</span></span></label>
 {{range $k, $v := .Hidden}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}
-{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
-<div class="consent-actions"><button class="btn" name="decision" value="deny" formnovalidate>Deny</button><button class="btn primary" name="decision" value="approve">Allow</button></div>
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+<div class="consent-actions"><button class="btn primary" name="decision" value="approve">Allow</button><button class="btn" name="decision" value="deny" formnovalidate>Deny</button></div>
 <p class="muted small-text">You can revoke access anytime in Veronica → Settings.</p>
 {{end}}</form></div></body></html>`))
 
 type consentData struct {
-	Problem, Error, User string
-	LoggedIn, WantWrite  bool
-	Client               *oauthClientView
-	Hidden               map[string]string
+	Problem, Error string
+	User           string // signed in as; "" asks for a login
+	Step           string // the password was right, ask for the code
+	WantWrite      bool
+	Client         *oauthClientView
+	Hidden         map[string]string
 }
 
-func (s *Server) sessionUser(r *http.Request) (string, bool) {
-	c, err := r.Cookie(sessionCookie)
-	if err != nil {
-		return "", false
+// renderConsent shows the page. d carries a problem, an error or the login step.
+func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, p authParams, d consentData, status int) {
+	a, signedIn := s.session(r)
+	if d.Problem == "" {
+		d.Client, d.Problem = s.validateAuth(p, "code")
 	}
-	return s.keys.VerifySession(c.Value)
-}
-
-func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, p authParams, problem, errMsg string, status int) {
-	d := consentData{Problem: problem, Error: errMsg}
-	if problem == "" {
-		cv, prob := s.validateAuth(p, "code")
-		if prob != "" {
-			d.Problem = prob
-		} else {
-			d.Client = cv
-			d.User, d.LoggedIn = s.sessionUser(r)
-			d.WantWrite = p.Scope == "" || oauth.HasScope(p.Scope, oauth.ScopeWrite)
-			d.Hidden = map[string]string{
-				"client_id": p.ClientID, "redirect_uri": p.RedirectURI, "state": p.State, "code_challenge": p.Challenge,
-				"code_challenge_method": p.Method, "scope": p.Scope, "resource": p.Resource,
-				"req": s.formToken(p, time.Now().Add(15*time.Minute).Unix()),
-			}
+	if d.Problem == "" && signedIn && a.User.MustSetUpTwoFactor() {
+		d.Problem = needsTwoFactor
+	}
+	if d.Problem == "" {
+		d.User = a.User.Username
+		d.WantWrite = p.Scope == "" || oauth.HasScope(p.Scope, oauth.ScopeWrite)
+		if v := r.PostForm.Get("access"); v != "" { // keep the choice when the page comes back
+			d.WantWrite = v == "write"
+		}
+		d.Hidden = map[string]string{
+			"client_id": p.ClientID, "redirect_uri": p.RedirectURI, "state": p.State, "code_challenge": p.Challenge,
+			"code_challenge_method": p.Method, "scope": p.Scope, "resource": p.Resource,
+			"req": s.formToken(p, time.Now().Add(15*time.Minute).Unix()),
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -271,14 +275,16 @@ func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, p authPar
 	_ = consentTmpl.Execute(w, d)
 }
 
+const needsTwoFactor = "Sign in to the dashboard and set up two-factor login first, then connect again."
+
 func (s *Server) oauthAuthorizePage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	p := readAuthParams(q)
 	if q.Get("response_type") != "code" {
-		s.renderConsent(w, r, p, "Unsupported response_type (only \"code\").", "", http.StatusBadRequest)
+		s.renderConsent(w, r, p, consentData{Problem: "Unsupported response_type (only \"code\")."}, http.StatusBadRequest)
 		return
 	}
-	s.renderConsent(w, r, p, "", "", http.StatusOK)
+	s.renderConsent(w, r, p, consentData{}, http.StatusOK)
 }
 
 func (s *Server) oauthAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
@@ -289,11 +295,11 @@ func (s *Server) oauthAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	p := readAuthParams(r.PostForm)
 	if _, prob := s.validateAuth(p, "code"); prob != "" {
-		s.renderConsent(w, r, p, prob, "", http.StatusBadRequest)
+		s.renderConsent(w, r, p, consentData{Problem: prob}, http.StatusBadRequest)
 		return
 	}
 	if !s.checkFormToken(p, r.PostForm.Get("req")) {
-		s.renderConsent(w, r, p, "This sign-in page expired. Start the connection again from Claude.", "", http.StatusBadRequest)
+		s.renderConsent(w, r, p, consentData{Problem: "This sign-in page expired. Start the connection again from Claude."}, http.StatusBadRequest)
 		return
 	}
 	redirect := func(params url.Values) {
@@ -313,46 +319,59 @@ func (s *Server) oauthAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		redirect(url.Values{"error": {"access_denied"}})
 		return
 	}
-	user, ok := s.sessionUser(r)
+	a, ok := s.session(r)
+	user := a.User
 	if !ok {
-		ip := clientIP(r)
-		if s.limiter.blocked(ip) {
-			s.renderConsent(w, r, p, "", "Too many failed attempts; try again in 15 minutes.", http.StatusTooManyRequests)
+		f := r.PostForm
+		c := credentials{Username: f.Get("username"), Password: f.Get("password"), Step: f.Get("step"), Code: firstOf(f.Get("recovery"), f.Get("code"))}
+		u, step, err := s.authenticate(r, c, "oauth consent")
+		if err != nil {
+			d := consentData{Error: err.Error()}
+			if err == errCode {
+				d.Step = c.Step // a wrong code stays on the code step
+			}
+			s.renderConsent(w, r, p, d, authStatus(err))
 			return
 		}
-		u, pw := r.PostForm.Get("username"), r.PostForm.Get("password")
-		if u != s.cfg.AdminUser || !secure.CheckPassword(s.cfg.AdminPasswordHash, pw) {
-			s.limiter.fail(ip)
-			s.audit.Write(audit.Entry{User: u, IP: ip, Action: "login.failed", Detail: "oauth consent"})
-			time.Sleep(500 * time.Millisecond)
-			s.renderConsent(w, r, p, "", "Wrong username or password.", http.StatusUnauthorized)
+		if step != "" {
+			s.renderConsent(w, r, p, consentData{Step: step}, http.StatusOK)
 			return
 		}
 		user = u
+	}
+	if user.MustSetUpTwoFactor() {
+		s.renderConsent(w, r, p, consentData{Problem: needsTwoFactor}, http.StatusForbidden)
+		return
 	}
 	scope := oauth.ScopeRead
 	if r.PostForm.Get("access") == "write" {
 		scope += " " + oauth.ScopeWrite
 	}
 	c, _ := s.oauth.Client(p.ClientID)
-	code := s.oauth.IssueCode(p.ClientID, p.RedirectURI, p.Challenge, scope, user)
-	s.audit.Write(audit.Entry{User: user, IP: clientIP(r), Action: "oauth.authorize", Target: c.Name, Detail: scope})
+	code := s.oauth.IssueCode(p.ClientID, p.RedirectURI, p.Challenge, scope, user.ID)
+	s.audit.Write(audit.Entry{User: user.Username, UserID: user.ID, IP: clientIP(r), Action: "oauth.authorize", Target: c.Name, Detail: scope})
 	redirect(url.Values{"code": {code}})
 }
 
 // ---------------------------------------------------------------- settings API
 
 func (s *Server) listConnectedApps(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]any{"apps": s.oauth.Connected(), "mcpUrl": s.apiBase(r) + "/mcp"})
+	writeJSON(w, map[string]any{"apps": s.oauth.Connected(actorOf(r).User.ID), "mcpUrl": s.apiBase(r) + "/mcp"})
 }
 
 func (s *Server) revokeConnectedApp(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	name := id
-	if c, ok := s.oauth.Client(id); ok {
-		name = c.Name
+	id, user := r.PathValue("id"), actorOf(r).User.ID
+	name := ""
+	for _, a := range s.oauth.Connected(user) {
+		if a.ClientID == id {
+			name = a.Name
+		}
 	}
-	if err := s.oauth.Revoke(id); err != nil {
+	if name == "" {
+		writeErr(w, http.StatusNotFound, "connection not found")
+		return
+	}
+	if err := s.oauth.Revoke(id, user); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}

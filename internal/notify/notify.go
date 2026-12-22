@@ -16,13 +16,26 @@ import (
 	"strings"
 	"time"
 
-	"github.com/OmkarLande/veronica/internal/store"
+	"github.com/OmkarLande/veronica/internal/netguard"
 )
 
-// Types are the values of Account.Type for kind "notify".
+// Types are the values of Channel.Type.
 var Types = map[string]bool{"webhook": true, "discord": true, "telegram": true, "email": true}
 
-var client = &http.Client{Timeout: 15 * time.Second}
+// A project's channels are edited by people who aren't admins, so they reach only the
+// public internet. Global ones may reach other machines, but never the control network.
+var clients = map[netguard.Scope]*http.Client{
+	netguard.NoControl:  netguard.Client(netguard.NoControl, 15*time.Second),
+	netguard.PublicOnly: netguard.Client(netguard.PublicOnly, 15*time.Second),
+}
+
+// Scope is how far the channel may connect.
+func (c Channel) Scope() netguard.Scope {
+	if c.ProjectID != "" {
+		return netguard.PublicOnly
+	}
+	return netguard.NoControl
+}
 
 // Event is one alert. Title and Body are Veronica's default wording; a channel with a
 // Template replaces the whole message with it, filling {{kind}}, {{name}}, {{detail}},
@@ -35,41 +48,40 @@ type Event struct {
 	Body   string
 }
 
-// Kinds are the event kinds a user can switch off in Settings, with their default.
-// Events that notified before the switches existed default to on.
-var Kinds = map[string]bool{
-	"backup_ok": false, "backup_failed": true, "db_write": false,
-	"build_started": false, "deploy_ok": false, "deploy_failed": true,
-	"down": true, "recovered": true,
-	"cloud_started": false, "cloud_ok": false, "cloud_failed": false,
+// Kind describes an event that can be switched on and off.
+type Kind struct {
+	Project   bool // a project can have its own switch for it
+	DefaultOn bool // used when nobody chose
 }
 
-// Enabled reports whether an event of kind is sent, given the saved choices.
-// Kinds that cannot be switched (test) are always sent.
-func Enabled(saved map[string]bool, kind string) bool {
-	if on, ok := saved[kind]; ok {
-		return on
-	}
-	def, known := Kinds[kind]
-	return def || !known
+// Kinds are the events with a switch. Those that notified before the switches existed
+// default to on.
+var Kinds = map[string]Kind{
+	"deploy_failed": {true, true}, "down": {true, true}, "recovered": {true, true},
+	"build_started": {true, false}, "deploy_ok": {true, false},
+	"backup_failed": {false, true},
+	"backup_ok":     {}, "db_write": {}, "cloud_started": {}, "cloud_ok": {}, "cloud_failed": {},
 }
 
 func (e Event) render(tpl string) string {
 	return strings.NewReplacer("{{kind}}", e.Kind, "{{name}}", e.Name, "{{detail}}", e.Detail, "{{title}}", e.Title, "{{body}}", e.Body).Replace(tpl)
 }
 
-// Send delivers one event through the channel described by a.
+// Send delivers one event through a channel.
 //
 //	webhook:  Endpoint = URL, Secret = optional bearer token
 //	discord:  Endpoint = Discord webhook URL
 //	telegram: Secret = bot token, Target = chat id
-//	email:    Endpoint = smtp host:port, AccessKey = user, Secret = password, From = sender, Target = recipient
-func Send(ctx context.Context, a store.Account, ev Event) error {
+//	email:    Endpoint = smtp host:port, Username = user, Secret = password, Sender = from, Target = recipient
+func Send(ctx context.Context, a Channel, ev Event) error {
 	title, body := ev.Title, ev.Body
 	text, discord := title+"\n"+body, "**"+title+"**\n"+body
 	if a.Template != "" {
 		body = ev.render(a.Template)
 		text, discord = body, body
+	}
+	postJSON := func(ctx context.Context, url string, hdr map[string]string, v any) error {
+		return postJSON(ctx, clients[a.Scope()], url, hdr, v)
 	}
 	switch a.Type {
 	case "webhook":
@@ -89,7 +101,7 @@ func Send(ctx context.Context, a store.Account, ev Event) error {
 	return fmt.Errorf("unknown notification type %q", a.Type)
 }
 
-func postJSON(ctx context.Context, url string, hdr map[string]string, v any) error {
+func postJSON(ctx context.Context, client *http.Client, url string, hdr map[string]string, v any) error {
 	b, _ := json.Marshal(v)
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(b))
 	if err != nil {
@@ -114,16 +126,15 @@ func postJSON(ctx context.Context, url string, hdr map[string]string, v any) err
 // scrub removes a URL (which can embed a bot token or webhook secret) from an error.
 func scrub(msg, url string) string { return strings.ReplaceAll(msg, url, "<url>") }
 
-func sendMail(ctx context.Context, a store.Account, title, body string) error {
+func sendMail(ctx context.Context, a Channel, title, body string) error {
 	host, _, err := net.SplitHostPort(a.Endpoint)
 	if err != nil {
 		return errors.New("SMTP server must look like host:port")
 	}
-	from := a.From
+	from := a.Sender
 	msg := "From: Veronica <" + from + ">\r\nTo: " + a.Target + "\r\nSubject: " + strings.NewReplacer("\r", " ", "\n", " ").Replace(title) +
 		"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + body + "\r\n"
-	d := net.Dialer{Timeout: 15 * time.Second}
-	conn, err := d.DialContext(ctx, "tcp", a.Endpoint)
+	conn, err := netguard.Dialer(a.Scope()).DialContext(ctx, "tcp", a.Endpoint)
 	if err != nil {
 		return err
 	}
@@ -142,7 +153,7 @@ func sendMail(ctx context.Context, a store.Account, title, body string) error {
 		}
 	}
 	if a.Secret != "" {
-		if err := c.Auth(smtp.PlainAuth("", a.AccessKey, a.Secret, host)); err != nil {
+		if err := c.Auth(smtp.PlainAuth("", a.Username, a.Secret, host)); err != nil {
 			return err
 		}
 	}

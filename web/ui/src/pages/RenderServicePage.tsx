@@ -164,7 +164,7 @@ export function RenderServicePage({
             <span
               aria-live="polite"
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-[color,background-color,border-color] duration-200 ease-snappy",
+                "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium transition-[color,background-color,border-color] duration-200 ease-snappy",
                 suspended ? "border-gold/40 bg-gold/10 text-gold" : "border-ok/30 bg-ok/10 text-ok"
               )}
             >
@@ -176,7 +176,7 @@ export function RenderServicePage({
                 href={svc.url}
                 target="_blank"
                 rel="noopener"
-                className="inline-flex items-center gap-1.5 rounded-full border border-arc/25 bg-arc/10 px-2.5 py-0.5 text-xs text-arc hover:underline"
+                className="inline-flex items-center gap-2 rounded-full border border-arc/25 bg-arc/10 px-3 py-1 text-xs text-arc hover:underline"
               >
                 <Globe className="w-3 h-3" />
                 <span>{stream.domain(svc.url.replace(/^https?:\/\//, ""))}</span>
@@ -205,7 +205,7 @@ export function RenderServicePage({
               {/* keyed so each label swap enters with a short blur-crossfade */}
               <span
                 key={toggling ? pending : suspended ? "resume" : "suspend"}
-                className="inline-flex items-center gap-1.5 transition-[opacity,filter] duration-200 ease-snappy starting:opacity-0 starting:blur-[2px]"
+                className="inline-flex items-center gap-2 transition-[opacity,filter] duration-200 ease-snappy starting:opacity-0 starting:blur-[2px]"
               >
                 {toggling ? (
                   pending === "suspend" ? "Suspending…" : "Resuming…"
@@ -258,7 +258,7 @@ export function RenderServicePage({
                   <tr key={d.id}>
                     <td className="align-middle"><StatusDot state={d.status} pulse={st === "running"} /></td>
                     <td className="align-middle">
-                      <span className="font-mono text-xs mr-1.5">{shortHash(d.commit)}</span>
+                      <span className="font-mono text-xs mr-2">{shortHash(d.commit)}</span>
                       <span>{d.message}</span>
                     </td>
                     <td className="align-middle"><OgBadge>{d.trigger || "—"}</OgBadge></td>
@@ -284,7 +284,7 @@ export function RenderServicePage({
         </OgTable>
       </div>
 
-      <section className="mt-10 flex items-center justify-between gap-4 flex-wrap rounded-2xl border border-bad/25 bg-bad/[0.03] px-5 py-4">
+      <section className="mt-8 flex items-center justify-between gap-4 flex-wrap rounded-2xl border border-bad/25 bg-bad/[0.03] px-6 py-4">
         <div>
           <h3 className="m-0 text-sm font-semibold text-bad">Delete this service</h3>
           <p className="m-0 mt-1 text-xs text-muted">

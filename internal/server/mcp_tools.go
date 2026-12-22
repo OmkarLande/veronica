@@ -4,13 +4,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/OmkarLande/veronica/internal/dockerx"
 	"github.com/OmkarLande/veronica/internal/oauth"
-	"github.com/OmkarLande/veronica/internal/templates"
+	"github.com/OmkarLande/veronica/internal/store"
+	"github.com/OmkarLande/veronica/internal/team"
 )
 
 type mcpTool struct {
@@ -18,6 +20,30 @@ type mcpTool struct {
 	Schema                   map[string]any
 	Write, Destructive       bool
 	Run                      func(r *http.Request, g oauth.Grant, a args) (any, error)
+}
+
+// toolPerms is what each tool needs, on at least one project or database; the route behind
+// it checks the exact one. Tools left out are about servers and accounts: admins only.
+var toolPerms = map[string]team.Perm{
+	"list_projects": team.ProjectView, "get_project": team.ProjectView, "get_deployment": team.ProjectView,
+	"deploy_project": team.ProjectDeploy, "rollback_project": team.ProjectDeploy,
+	"update_project": team.ProjectEdit, "set_project_notifications": team.ProjectEdit,
+	"set_container_domain": team.ProjectPlace, "create_project": team.ProjectAdmin,
+	"list_databases": team.DBRead, "database_schema": team.DBRead, "query_database": team.DBRead, "list_backups": team.DBRead,
+	"backup_database": team.DBWrite, "add_database_from_service": team.DBAdmin, "add_database_from_container": team.DBAdmin,
+	"audit_log": team.AuditView,
+}
+
+func toolPerm(name string) team.Perm {
+	if p, ok := toolPerms[name]; ok {
+		return p
+	}
+	return team.InfraManage
+}
+
+// mayUse reports whether the person has anything to use the tool on.
+func mayUse(r *http.Request, name string) bool {
+	return name == "whoami" || name == "overview" || actorOf(r).User.CanAny(toolPerm(name))
 }
 
 func obj(props map[string]any, required ...string) map[string]any {
@@ -47,12 +73,17 @@ func (s *Server) mcpTools() []mcpTool {
 				if g.CanWrite() {
 					access = "read + make changes"
 				}
+				u := actorOf(r).User
+				counts := map[string]int{"projects": len(s.projectsFor(r)), "databases": len(s.dbsFor(r))}
+				if u.Can(team.InfraManage, "") {
+					counts["services"] = len(s.servicesFor(r))
+				}
 				dockerOK := dockerx.Ping(r.Context()) == nil
 				return map[string]any{
-					"user": g.User, "client": g.ClientName, "access": access, "scope": g.Scope,
+					"user": u.Username, "role": u.Role, "client": g.ClientName, "access": access, "scope": g.Scope,
 					"veronica": s.Version, "dashboard": s.dashBase(r), "mcp": s.apiBase(r) + "/mcp",
 					"dockerReachable": dockerOK, "routing": s.caddy.Enabled(),
-					"counts": map[string]int{"projects": len(s.store.Projects()), "services": len(s.store.Services()), "databases": len(s.store.DBConns())},
+					"counts": counts,
 				}, nil
 			}},
 		{Name: "overview", Title: "Overview", Description: "Container counts, projects, services and the latest deployments.",
@@ -63,7 +94,11 @@ func (s *Server) mcpTools() []mcpTool {
 			Schema: obj(map[string]any{"limit": integer("How many entries (default 30, max 200)")}),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
 				n := clamp(a.num("limit", 30), 1, 200)
-				return s.audit.Recent(n), nil
+				res, err := s.call(r, "GET", "/api/audit", nil)
+				if list, ok := res.([]any); ok {
+					return list[:min(len(list), n)], err
+				}
+				return res, err
 			}},
 
 		{Name: "list_accounts", Title: "List accounts", Description: "Connected Vercel and Render accounts, storage buckets and backup buckets (no secrets). Pass an account's name or id as `account` to the vercel_*, render_* and storage_* tools to pick one; without it the first is used.",
@@ -84,7 +119,7 @@ func (s *Server) mcpTools() []mcpTool {
 		{Name: "test_server", Title: "Test server", Description: "Check SSH + Docker on a managed server.",
 			Schema: obj(map[string]any{"server": str("Server name")}, "server"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				id, err := s.serverID(a.str("server"))
+				id, err := s.serverID(r, a.str("server"))
 				if err != nil || id == "" {
 					return nil, errors.New("pick a remote server from list_servers")
 				}
@@ -98,7 +133,7 @@ func (s *Server) mcpTools() []mcpTool {
 				"user":    str("SSH user"),
 			}, "server"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				id, err := s.serverID(a.str("server"))
+				id, err := s.serverID(r, a.str("server"))
 				if err != nil || id == "" {
 					return nil, errors.New("pick a remote server from list_servers")
 				}
@@ -115,7 +150,7 @@ func (s *Server) mcpTools() []mcpTool {
 		{Name: "list_server_networks", Title: "Server networks", Description: "Docker networks on a managed server.",
 			Schema: obj(map[string]any{"server": str("Server name")}, "server"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				id, err := s.serverID(a.str("server"))
+				id, err := s.serverID(r, a.str("server"))
 				if err != nil || id == "" {
 					return nil, errors.New("pick a remote server from list_servers")
 				}
@@ -126,7 +161,7 @@ func (s *Server) mcpTools() []mcpTool {
 		{Name: "list_containers", Title: "List containers", Description: "Docker containers on a server with state, image, CPU and memory.",
 			Schema: obj(map[string]any{"server": str("Server name (default: local, this server). See list_servers")}),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				id, err := s.serverID(a.str("server"))
+				id, err := s.serverID(r, a.str("server"))
 				if err != nil {
 					return nil, err
 				}
@@ -140,7 +175,7 @@ func (s *Server) mcpTools() []mcpTool {
 				if err != nil {
 					return nil, err
 				}
-				id, err := s.serverID(a.str("server"))
+				id, err := s.serverID(r, a.str("server"))
 				if err != nil {
 					return nil, err
 				}
@@ -158,7 +193,7 @@ func (s *Server) mcpTools() []mcpTool {
 				if err != nil {
 					return nil, err
 				}
-				id, err := s.serverID(a.str("server"))
+				id, err := s.serverID(r, a.str("server"))
 				if err != nil {
 					return nil, err
 				}
@@ -167,7 +202,9 @@ func (s *Server) mcpTools() []mcpTool {
 
 		// ---------------------------------------------------------------- services
 		{Name: "list_service_templates", Title: "One-click catalog", Description: "Services that can be installed in one click (Postgres, MySQL, Redis, MongoDB, MinIO, n8n, Uptime Kuma, …) with their settings.",
-			Schema: none, Run: func(r *http.Request, g oauth.Grant, a args) (any, error) { return templates.List(), nil }},
+			Schema: none, Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
+				return s.call(r, "GET", "/api/templates", nil)
+			}},
 		{Name: "list_services", Title: "List services", Description: "Installed one-click services with internal address (container:port) and domain.",
 			Schema: none, Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
 				return s.call(r, "GET", "/api/services", nil)
@@ -188,7 +225,7 @@ func (s *Server) mcpTools() []mcpTool {
 						vals[k] = fmt.Sprint(v)
 					}
 				}
-				id, err := s.serverID(a.str("server"))
+				id, err := s.serverID(r, a.str("server"))
 				if err != nil {
 					return nil, err
 				}
@@ -198,7 +235,7 @@ func (s *Server) mcpTools() []mcpTool {
 			Description: "Control a one-click service. update pulls the latest image and recreates it.",
 			Schema:      obj(map[string]any{"service": str("Service name"), "action": enum("What to do", "start", "stop", "restart", "update")}, "service", "action"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				sv, err := s.serviceByName(a.str("service"))
+				sv, err := s.serviceByName(r, a.str("service"))
 				if err != nil {
 					return nil, err
 				}
@@ -207,7 +244,7 @@ func (s *Server) mcpTools() []mcpTool {
 		{Name: "service_logs", Title: "Service logs", Description: "Recent logs of a one-click service.",
 			Schema: obj(map[string]any{"service": str("Service name"), "tail": integer("Lines (default 100, max 300)")}, "service"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				sv, err := s.serviceByName(a.str("service"))
+				sv, err := s.serviceByName(r, a.str("service"))
 				if err != nil {
 					return nil, err
 				}
@@ -227,7 +264,7 @@ func (s *Server) mcpTools() []mcpTool {
 		{Name: "get_project", Title: "Project details", Description: "A project's settings, recent deployments and images available for rollback.",
 			Schema: obj(map[string]any{"project": str("Project name")}, "project"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				p, err := s.projectByName(a.str("project"))
+				p, err := s.projectByName(r, a.str("project"))
 				if err != nil {
 					return nil, err
 				}
@@ -237,7 +274,7 @@ func (s *Server) mcpTools() []mcpTool {
 			Description: "Register a project. mode \"image\" (default): Veronica clones repo_url, builds the Dockerfile and runs it. mode \"compose\": an app already checked out on a remote server; deploy = git fetch/reset to the branch + docker compose up -d --build in remote_dir. Then call deploy_project.",
 			Schema:      obj(projectProps(true), "name"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				sid, err := s.serverID(a.str("server"))
+				sid, err := s.serverID(r, a.str("server"))
 				if err != nil {
 					return nil, err
 				}
@@ -245,7 +282,7 @@ func (s *Server) mcpTools() []mcpTool {
 					"serverId": sid, "mode": a.str("mode"), "remoteDir": a.str("remote_dir"), "composeFile": a.str("compose_file"), "services": a.str("services"),
 					"domain": a.str("domain"), "dockerfile": a.str("dockerfile"), "context": a.str("context"),
 					"testImage": a.str("test_image"), "testCommand": a.str("test_command"), "autoDeploy": !a.has("auto_deploy") || a.boolean("auto_deploy"),
-					"gitToken": a.str("git_token"), "env": envArg(a["env"])}
+					"gitToken": a.str("git_token"), "env": envArg(a["env"]), "deployBranches": a["deploy_branches"]}
 				return s.call(r, "POST", "/api/projects", in)
 			}},
 		{Name: "update_project", Title: "Update project", Write: true,
@@ -260,7 +297,7 @@ func (s *Server) mcpTools() []mcpTool {
 				return p
 			}(), "project"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				p, err := s.projectByName(a.str("project"))
+				p, err := s.projectByName(r, a.str("project"))
 				if err != nil {
 					return nil, err
 				}
@@ -270,19 +307,10 @@ func (s *Server) mcpTools() []mcpTool {
 					}
 					return cur
 				}
-				env := p.Env
-				for k, v := range envArg(a["env_set"]) {
-					env[k] = v
-				}
-				if list, ok := a["env_unset"].([]any); ok {
-					for _, k := range list {
-						delete(env, fmt.Sprint(k))
-					}
-				}
 				// mode and server are in the schema, so honour them (they used to be ignored).
 				serverID := p.ServerID
 				if a.has("server") {
-					if serverID, err = s.serverID(a.str("server")); err != nil {
+					if serverID, err = s.serverID(r, a.str("server")); err != nil {
 						return nil, err
 					}
 				}
@@ -291,7 +319,21 @@ func (s *Server) mcpTools() []mcpTool {
 					"domain": pick("domain", p.Domain), "dockerfile": pick("dockerfile", p.Dockerfile), "context": pick("context", p.Context),
 					"testImage": pick("test_image", p.TestImage), "testCommand": pick("test_command", p.TestCommand),
 					// Keep "Allow host steps": apply() resets it when it's missing from the input.
-					"autoDeploy": p.AutoDeploy, "hostSteps": p.HostSteps, "env": env}
+					"autoDeploy": p.AutoDeploy, "hostSteps": p.HostSteps, "healthUrl": p.HealthURL}
+				if a.has("env_set") || a.has("env_unset") {
+					env := map[string]string{}
+					maps.Copy(env, p.Env)
+					maps.Copy(env, envArg(a["env_set"]))
+					if list, ok := a["env_unset"].([]any); ok {
+						for _, k := range list {
+							delete(env, fmt.Sprint(k))
+						}
+					}
+					in["env"] = env
+				}
+				if a.has("deploy_branches") {
+					in["deployBranches"] = a["deploy_branches"]
+				}
 				if a.has("auto_deploy") {
 					in["autoDeploy"] = a.boolean("auto_deploy")
 				}
@@ -308,7 +350,7 @@ func (s *Server) mcpTools() []mcpTool {
 				"domain":  str("Domain, or empty to clear it"),
 			}, "project", "service"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				p, err := s.projectByName(a.str("project"))
+				p, err := s.projectByName(r, a.str("project"))
 				if err != nil {
 					return nil, err
 				}
@@ -323,11 +365,11 @@ func (s *Server) mcpTools() []mcpTool {
 				"template": str("Message template for this project; empty = each channel's own"),
 			}, "project"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				p, err := s.projectByName(a.str("project"))
+				p, err := s.projectByName(r, a.str("project"))
 				if err != nil {
 					return nil, err
 				}
-				n := p.Notify
+				n := store.ProjectNotify{Events: s.notes.Settings(p.ID), Template: p.Notify.Template}
 				if m, ok := a["events"].(map[string]any); ok {
 					n.Events = map[string]bool{}
 					for k, v := range m {
@@ -345,7 +387,7 @@ func (s *Server) mcpTools() []mcpTool {
 			Schema: obj(map[string]any{"project": str("Project name"), "branch": str("Branch to build (default: project branch)"), "commit": str("Exact commit SHA to build"),
 				"env": map[string]any{"type": "object", "description": "Extra env vars for this run", "additionalProperties": map[string]any{"type": "string"}}}, "project"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				p, err := s.projectByName(a.str("project"))
+				p, err := s.projectByName(r, a.str("project"))
 				if err != nil {
 					return nil, err
 				}
@@ -359,17 +401,13 @@ func (s *Server) mcpTools() []mcpTool {
 				if err != nil {
 					return nil, err
 				}
-				d, err := s.store.Deployment(id)
-				if err != nil {
-					return nil, errors.New("deployment not found")
-				}
-				return map[string]any{"deployment": d, "log": tailFile(s.pipeline.LogPath(d.ID), clamp(a.num("log_lines", 60), 1, 400))}, nil
+				return s.call(r, "GET", fmt.Sprintf("/api/deployments/%s/log?tail=%d", url.PathEscape(id), clamp(a.num("log_lines", 60), 1, 400)), nil)
 			}},
 		{Name: "rollback_project", Title: "Roll back project", Write: true,
 			Description: "Roll back. Image projects: pass image (from get_project → images), no rebuild. Compose projects: pass commit (from get_project → commits); resets the checkout and rebuilds.",
 			Schema:      obj(map[string]any{"project": str("Project name"), "image": str("Image (image-mode projects)"), "commit": str("Commit SHA (compose-mode projects)")}, "project"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				p, err := s.projectByName(a.str("project"))
+				p, err := s.projectByName(r, a.str("project"))
 				if err != nil {
 					return nil, err
 				}
@@ -385,7 +423,7 @@ func (s *Server) mcpTools() []mcpTool {
 			Description: "Register a Postgres/MySQL service installed by Veronica as a database connection (credentials read automatically, daily backups at 03:00).",
 			Schema:      obj(map[string]any{"service": str("Service name")}, "service"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				sv, err := s.serviceByName(a.str("service"))
+				sv, err := s.serviceByName(r, a.str("service"))
 				if err != nil {
 					return nil, err
 				}
@@ -398,7 +436,7 @@ func (s *Server) mcpTools() []mcpTool {
 				"domain":  str("Domain, or empty to clear it"),
 			}, "service"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				sv, err := s.serviceByName(a.str("service"))
+				sv, err := s.serviceByName(r, a.str("service"))
 				if err != nil {
 					return nil, err
 				}
@@ -414,7 +452,7 @@ func (s *Server) mcpTools() []mcpTool {
 				"database":  str("Database to connect to (default: the container's POSTGRES_DB / MYSQL_DATABASE); one server can hold several"),
 			}, "container"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				sid, err := s.serverID(a.str("server"))
+				sid, err := s.serverID(r, a.str("server"))
 				if err != nil {
 					return nil, err
 				}
@@ -424,7 +462,7 @@ func (s *Server) mcpTools() []mcpTool {
 		{Name: "database_schema", Title: "Database schema", Description: "Tables and views with columns, types, primary keys and row estimates.",
 			Schema: obj(map[string]any{"database": str("Connection name")}, "database"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				c, err := s.dbByName(a.str("database"))
+				c, err := s.dbByName(r, a.str("database"))
 				if err != nil {
 					return nil, err
 				}
@@ -437,7 +475,7 @@ func (s *Server) mcpTools() []mcpTool {
 				"write": boolean("Allow INSERT/UPDATE/DELETE/DDL (default false)"), "max_rows": integer("Rows per result (default 100, max 1000)"),
 			}, "database", "sql"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				c, err := s.dbByName(a.str("database"))
+				c, err := s.dbByName(r, a.str("database"))
 				if err != nil {
 					return nil, err
 				}
@@ -454,7 +492,7 @@ func (s *Server) mcpTools() []mcpTool {
 		{Name: "backup_database", Title: "Back up database", Write: true, Description: "Start a backup (pg_dump/mysqldump → S3, or local if S3 isn't set). Check list_backups.",
 			Schema: obj(map[string]any{"database": str("Connection name")}, "database"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				c, err := s.dbByName(a.str("database"))
+				c, err := s.dbByName(r, a.str("database"))
 				if err != nil {
 					return nil, err
 				}
@@ -463,7 +501,7 @@ func (s *Server) mcpTools() []mcpTool {
 		{Name: "list_backups", Title: "List backups", Description: "Recent backups of a database with status, location and size.",
 			Schema: obj(map[string]any{"database": str("Connection name")}, "database"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				c, err := s.dbByName(a.str("database"))
+				c, err := s.dbByName(r, a.str("database"))
 				if err != nil {
 					return nil, err
 				}
@@ -548,7 +586,7 @@ func (s *Server) mcpTools() []mcpTool {
 				"env":           map[string]any{"type": "object", "description": "Values for sensitive vars, or overrides", "additionalProperties": map[string]any{"type": "string"}},
 			}, "project_id"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				sid, err := s.serverID(a.str("server"))
+				sid, err := s.serverID(r, a.str("server"))
 				if err != nil {
 					return nil, err
 				}
@@ -677,22 +715,23 @@ func (s *Server) mcpTools() []mcpTool {
 
 func projectProps(withName bool) map[string]any {
 	p := map[string]any{
-		"repo_url":     str("https:// git URL (image mode; optional for compose mode, needed only for tests)"),
-		"branch":       str("Branch to deploy (default main)"),
-		"port":         integer("Port the app listens on inside the container (needed for a domain)"),
-		"domain":       str("Public domain; DNS must point at this server"),
-		"dockerfile":   str("Dockerfile path (default Dockerfile)"),
-		"context":      str("Build context (default .)"),
-		"test_image":   str("Image for tests, e.g. golang:1.24 or node:22"),
-		"test_command": str("Test command, e.g. go test ./...; empty skips tests"),
-		"auto_deploy":  boolean("Deploy on GitHub push (default true)"),
-		"git_token":    str("Read-only GitHub token for private repos"),
-		"env":          map[string]any{"type": "object", "description": "Environment variables (image mode)", "additionalProperties": map[string]any{"type": "string"}},
-		"server":       str("Server name (default: local). Compose mode needs a remote server"),
-		"mode":         enum("image (default) or compose", "image", "compose"),
-		"remote_dir":   str("Compose mode: absolute path of the app's git checkout on the server"),
-		"compose_file": str("Compose mode: compose file inside remote_dir (default docker-compose.yml)"),
-		"services":     str("Compose mode: optional space-separated services to rebuild"),
+		"repo_url":        str("https:// git URL (image mode; optional for compose mode, needed only for tests)"),
+		"branch":          str("Branch to deploy (default main)"),
+		"port":            integer("Port the app listens on inside the container (needed for a domain)"),
+		"domain":          str("Public domain; DNS must point at this server"),
+		"dockerfile":      str("Dockerfile path (default Dockerfile)"),
+		"context":         str("Build context (default .)"),
+		"test_image":      str("Image for tests, e.g. golang:1.24 or node:22"),
+		"test_command":    str("Test command, e.g. go test ./...; empty skips tests"),
+		"auto_deploy":     boolean("Deploy on GitHub push (default true)"),
+		"git_token":       str("Read-only GitHub token for private repos"),
+		"env":             map[string]any{"type": "object", "description": "Environment variables (image mode)", "additionalProperties": map[string]any{"type": "string"}},
+		"server":          str("Server name (default: local). Compose mode needs a remote server"),
+		"mode":            enum("image (default) or compose", "image", "compose"),
+		"remote_dir":      str("Compose mode: absolute path of the app's git checkout on the server"),
+		"compose_file":    str("Compose mode: compose file inside remote_dir (default docker-compose.yml)"),
+		"deploy_branches": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Branches people with Deploy access may ship; empty = only branch"},
+		"services":        str("Compose mode: optional space-separated services to rebuild"),
 	}
 	if withName {
 		p["name"] = str("Project name: 3–32 lowercase letters, digits, dashes")
@@ -778,11 +817,11 @@ func trimQuery(res any, maxRows int) any {
 }
 
 // serverID resolves a server name ("" / "local" = this machine).
-func (s *Server) serverID(name string) (string, error) {
+func (s *Server) serverID(r *http.Request, name string) (string, error) {
 	if name == "" || name == "local" {
 		return "", nil
 	}
-	for _, sv := range s.store.Servers() {
+	for _, sv := range s.serversFor(r) {
 		if sv.Name == name || sv.ID == name {
 			return sv.ID, nil
 		}

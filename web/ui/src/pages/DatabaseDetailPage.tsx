@@ -5,6 +5,7 @@ import { ServerChip } from "@/components/EntityChips";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { SqlWorkbench } from "@/components/SqlWorkbench";
+import { can, isAdmin } from "@/lib/access";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { useStreamer } from "@/lib/streamer";
@@ -33,7 +34,7 @@ export function DatabaseDetailPage({
   const load = useCallback(async (signal?: AbortSignal) => {
     const [dbRes, srvRes] = await Promise.all([
       api<DBListResp>("GET", "/api/databases", undefined, signal),
-      api<{ servers: ServerItem[] }>("GET", "/api/servers", undefined, signal).catch(() => ({ servers: [] })),
+      isAdmin() ? api<{ servers: ServerItem[] }>("GET", "/api/servers", undefined, signal).catch(() => ({ servers: [] })) : { servers: [] },
     ]);
     if (signal?.aborted) return;
     const found = (dbRes.databases || []).find((x) => x.id === id);
@@ -105,24 +106,24 @@ export function DatabaseDetailPage({
           <>
             <ServerChip serverId={db.serverId} servers={servers} />
             <span className="font-mono text-xs">{st.user(db.user)}@{st.host(db.host)}/{db.database}</span>
-            {db.readOnly && <OgBadge variant="warning">read-only</OgBadge>}
+            {(db.readOnly || !can("db.write", db.id)) && <OgBadge variant="warning">read-only</OgBadge>}
           </>
         }
         actions={
           <>
             <OgButton onClick={testDb} loading={testing}>{testing ? "Testing…" : "Test"}</OgButton>
-            <OgButton className="og-button--warning" onClick={backupNow} loading={backingUp}>
+            {can("db.write", db.id) && <OgButton className="og-button--warning" onClick={backupNow} loading={backingUp}>
               {!backingUp && <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />}
               {backingUp ? "Starting…" : "Backup now"}
-            </OgButton>
-            <OgButton onClick={() => onEditDb(db)}>
+            </OgButton>}
+            {can("db.admin") && <OgButton onClick={() => onEditDb(db)}>
               <Settings className="w-3.5 h-3.5" aria-hidden="true" />
               Settings
-            </OgButton>
-            <OgButton variant="danger" onClick={removeDb}>
+            </OgButton>}
+            {can("db.admin") && <OgButton variant="danger" onClick={removeDb}>
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
               Remove
-            </OgButton>
+            </OgButton>}
           </>
         }
       />

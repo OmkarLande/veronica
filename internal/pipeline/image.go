@@ -59,18 +59,7 @@ func (rc *runCtx) runImage(ctx context.Context) error {
 			err = rc.runCustom(ctx, rc.specStage(s.Name), st)
 		case KBuild:
 			st.image = fmt.Sprintf("veronica/%s:%s-%s", p.Name, short(rc.commit), rc.j.deployID[:6])
-			fmt.Fprintf(rc.log, "docker build -t %s\n", st.image)
-			args := []string{"build", "-t", st.image, "-f", filepath.Join(rc.dir, st.dockerfile),
-				"--label", "veronica.project=" + p.Name, "--label", "veronica.commit=" + rc.commit}
-			for _, kv := range st.buildArgs {
-				args = append(args, "--build-arg", kv)
-			}
-			err = dockerx.Stream(e.hostCtx(ctx, p), rc.log, rc.dir, append(args, filepath.Join(rc.dir, st.buildCtx))...)
-			if err != nil {
-				err = errors.New("image build failed")
-			} else {
-				_ = e.store.UpdateDeployment(rc.j.deployID, func(d *store.Deployment) { d.Image = st.image })
-			}
+			err = rc.buildImage(ctx, st)
 		case KDeploy:
 			if rc.j.rollback != "" {
 				fmt.Fprintf(rc.log, "rolling back to %s\n", st.image)
@@ -84,6 +73,30 @@ func (rc *runCtx) runImage(ctx context.Context) error {
 		}
 	}
 	e.pruneImages(e.hostCtx(ctx, p), rc, p.Name)
+	return nil
+}
+
+// buildImage runs docker build on the checkout and records the image.
+func (rc *runCtx) buildImage(ctx context.Context, st *imageState) error {
+	e, p := rc.e, rc.p
+	dockerfile, err := insideRepo(rc.dir, st.dockerfile)
+	if err != nil {
+		return fmt.Errorf("dockerfile %w", err)
+	}
+	buildCtx, err := insideRepo(rc.dir, st.buildCtx)
+	if err != nil {
+		return fmt.Errorf("context %w", err)
+	}
+	fmt.Fprintf(rc.log, "docker build -t %s\n", st.image)
+	args := []string{"build", "-t", st.image, "-f", dockerfile,
+		"--label", "veronica.project=" + p.Name, "--label", "veronica.commit=" + rc.commit}
+	for _, kv := range st.buildArgs {
+		args = append(args, "--build-arg", kv)
+	}
+	if err := dockerx.Stream(e.hostCtx(ctx, p), rc.log, rc.dir, append(args, buildCtx)...); err != nil {
+		return errors.New("image build failed")
+	}
+	_ = e.store.UpdateDeployment(rc.j.deployID, func(d *store.Deployment) { d.Image = st.image })
 	return nil
 }
 
@@ -128,21 +141,46 @@ func (rc *runCtx) imageCheckout(ctx context.Context, st *imageState) error {
 		return errors.New("dockerfile and context must be paths inside the repo")
 	}
 	if p.Preset != "" {
-		if _, err := os.Stat(filepath.Join(rc.dir, st.dockerfile)); errors.Is(err, os.ErrNotExist) {
-			args := PublicBuildArgs(p.Env)
-			df, err := PresetDockerfile(p.Preset, p.BuildCmd, p.OutputDir, args)
-			if err != nil {
-				return err
-			}
-			st.dockerfile = ".veronica.Dockerfile"
-			if err := os.WriteFile(filepath.Join(rc.dir, st.dockerfile), []byte(df), 0o644); err != nil {
-				return err
-			}
-			st.buildArgs = args
-			fmt.Fprintf(rc.log, "no Dockerfile in the repo: using Veronica's %s preset (%d public build args)\n", p.Preset, len(args))
+		if err := rc.presetDockerfile(st); err != nil {
+			return err
 		}
 	}
 	rc.setPlan(buildPlan(sp, st.testCmd != "", false, false))
+	return nil
+}
+
+// presetDockerfile writes the preset's Dockerfile when the repo doesn't have one.
+func (rc *runCtx) presetDockerfile(st *imageState) error {
+	p := rc.p
+	root, err := os.OpenRoot(rc.dir) // refuses links that leave the checkout
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if _, err := root.Stat(st.dockerfile); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("dockerfile: %w", err)
+	}
+	args := PublicBuildArgs(p.Env)
+	df, err := PresetDockerfile(p.Preset, p.BuildCmd, p.OutputDir, args)
+	if err != nil {
+		return err
+	}
+	const name = ".veronica.Dockerfile"
+	f, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return fmt.Errorf("dockerfile: %w", err)
+	}
+	_, err = f.WriteString(df)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	st.dockerfile, st.buildArgs = name, args
+	fmt.Fprintf(rc.log, "no Dockerfile in the repo: using Veronica's %s preset (%d public build args)\n", p.Preset, len(args))
 	return nil
 }
 

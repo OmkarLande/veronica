@@ -14,6 +14,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -718,6 +719,20 @@ func checkHealthURL(ctx context.Context, u string) error {
 	return nil
 }
 
+// withoutLogin drops a user name and password from a repo URL: people who may only see
+// the project, and the audit log, must not get them.
+func withoutLogin(repo string) string {
+	u, err := url.Parse(repo)
+	if err != nil {
+		return "" // can't tell what is secret in it, and git can't use it either
+	}
+	if u.User == nil {
+		return repo
+	}
+	u.User = nil
+	return u.String()
+}
+
 type projectView struct {
 	store.Project
 	HasGitToken bool     `json:"hasGitToken"`
@@ -726,6 +741,7 @@ type projectView struct {
 
 func (s *Server) view(p store.Project) projectView {
 	p.Notify.Events = s.notes.Settings(p.ID)
+	p.RepoURL = withoutLogin(p.RepoURL)
 	v := projectView{Project: p, HasGitToken: p.GitToken != "", EnvKeys: []string{}}
 	for k := range p.Env {
 		v.EnvKeys = append(v.EnvKeys, k)
@@ -771,7 +787,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, code, err.Error())
 		return
 	}
-	s.record(r, "project.create", p.Name, p.RepoURL)
+	s.record(r, "project.create", p.Name, withoutLogin(p.RepoURL))
 	writeJSON(w, s.view(p))
 }
 
@@ -806,7 +822,10 @@ func (s *Server) newProject(r *http.Request, in projectInput, tweak func(*store.
 }
 
 func apply(p *store.Project, in projectInput) {
-	p.RepoURL, p.Branch, p.Dockerfile, p.Context = in.RepoURL, in.Branch, in.Dockerfile, in.Context
+	if in.RepoURL != withoutLogin(p.RepoURL) { // the form sends back what view showed it
+		p.RepoURL = in.RepoURL
+	}
+	p.Branch, p.Dockerfile, p.Context = in.Branch, in.Dockerfile, in.Context
 	p.ServerID, p.Mode, p.RemoteDir, p.ComposeFile, p.Services = in.ServerID, in.Mode, in.RemoteDir, in.ComposeFile, strings.Join(strings.Fields(in.Services), " ")
 	p.HostSteps = in.HostSteps && in.Mode == "compose"
 	p.Port, p.Domain, p.TestImage, p.TestCommand, p.AutoDeploy = in.Port, in.Domain, in.TestImage, strings.TrimSpace(in.TestCommand), in.AutoDeploy

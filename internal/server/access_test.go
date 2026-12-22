@@ -341,6 +341,26 @@ func TestManageCannotMoveAProject(t *testing.T) {
 	s.want(s.do(c, "PUT", "/api/projects/mine", in), 400, "isn't allowed")
 }
 
+// A login written into the repo URL stays on the server, and saving the form keeps it.
+func TestRepoLoginStaysHidden(t *testing.T) {
+	s, users := withTeam(t)
+	const full = "https://bob:s3cret@github.com/a/mine"
+	if err := s.store.UpdateProject("mine", func(p *store.Project) { p.RepoURL = full }); err != nil {
+		t.Fatal(err)
+	}
+	c := s.cookieFor(users["manager"], time.Now())
+	for _, path := range []string{"/api/projects", "/api/projects/mine"} {
+		if w := s.do(c, "GET", path, nil); w.Code != 200 || strings.Contains(w.Body.String(), "s3cret") || strings.Contains(w.Body.String(), "bob") {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	in := map[string]any{"repoUrl": "https://github.com/a/mine", "branch": "main", "mode": "image", "domain": "mine.example.com", "port": 81}
+	s.want(s.do(c, "PUT", "/api/projects/mine", in), 200, `"repoUrl":"https://github.com/a/mine"`)
+	if p, _ := s.store.Project("mine"); p.RepoURL != full || p.Port != 81 {
+		t.Errorf("after saving: %s port %d", p.RepoURL, p.Port)
+	}
+}
+
 func TestDeployBranches(t *testing.T) {
 	s, users := withTeam(t)
 	// Builds run for real, so point them at a port nobody listens on and wait for them to fail.

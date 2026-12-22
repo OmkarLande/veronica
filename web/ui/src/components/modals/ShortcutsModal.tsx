@@ -13,8 +13,8 @@ export function ShortcutsModal({
     <OgDialog open={open} onOpenChange={onOpenChange} title="Keyboard shortcuts" className="og-dialog--wide">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {SHORTCUT_GROUPS.filter((g) => isAdmin() || !g.admin).map((group) => (
-          <OgSurface key={group.title} variant="inset" className="rounded-[var(--og-radius-md)] p-4">
-            <div className="font-mono text-xs uppercase tracking-[0.12em] text-muted mb-3">
+          <OgSurface key={group.title} variant="inset" className="rounded-[var(--og-radius-md)] p-4 flex flex-col gap-3">
+            <div className="font-mono text-xs uppercase tracking-[0.12em] text-muted">
               {group.title}
             </div>
             <div className="space-y-2">

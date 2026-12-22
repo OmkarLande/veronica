@@ -65,22 +65,26 @@ export function StageMatrix({
           return (
             <tr key={d.id}>
               <td className="min-w-[220px] align-middle">
-                <div className="flex items-center gap-2">
-                  <a href={`#/deployments/${d.id}`} className="font-mono font-bold text-arc hover:underline">
-                    #{d.number || "?"}
-                  </a>
-                  <StatusDot state={d.status} pulse />
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center gap-2">
+                    <a href={`#/deployments/${d.id}`} className="font-mono font-bold text-arc hover:underline">
+                      #{d.number || "?"}
+                    </a>
+                    <StatusDot state={d.status} pulse />
+                  </div>
+                  <div className="font-mono text-xs text-muted">
+                    {d.branch || ""}
+                    {d.commit ? ` · ${shortHash(d.commit)}` : ""}
+                  </div>
+                  {d.message && <div className="text-xs text-muted truncate max-w-[260px]">{d.message}</div>}
                 </div>
-                <div className="font-mono text-xs text-muted mt-1">
-                  {d.branch || ""}
-                  {d.commit ? ` · ${shortHash(d.commit)}` : ""}
-                </div>
-                {d.message && <div className="text-xs text-muted truncate max-w-[260px]">{d.message}</div>}
               </td>
               <td className="text-xs whitespace-nowrap align-middle">
-                <OgBadge>{d.trigger}</OgBadge>
-                {d.by && <div className="text-muted mt-1">{d.by}</div>}
-                <div className="text-muted">{ago(d.createdAt)}</div>
+                <div className="flex flex-col items-start gap-1">
+                  <OgBadge>{d.trigger}</OgBadge>
+                  {d.by && <div className="text-muted">{d.by}</div>}
+                  <div className="text-muted">{ago(d.createdAt)}</div>
+                </div>
               </td>
               {cols.map((c) => {
                 const hit = byName.get(c);
@@ -129,7 +133,7 @@ export function PipelineBar({
 }) {
   const stages = deployment.stages || [];
   return (
-    <div className="flex items-stretch gap-2 flex-wrap my-4">
+    <div className="flex items-stretch gap-2 flex-wrap">
       {stages.map((st, i) => (
         <div key={`${st.name}-${i}`} className="flex items-center gap-2">
           <button

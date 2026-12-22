@@ -33,7 +33,7 @@ export function ProjectAccessCard({ projectId, onToast }: { projectId: string; o
   };
 
   return (
-    <>
+    <section className="flex flex-col gap-3">
       <SectionTitle icon={<Users className="w-3.5 h-3.5 text-arc" />}>Access</SectionTitle>
       <OgCard>
         <div className="flex flex-col gap-3">
@@ -61,6 +61,6 @@ export function ProjectAccessCard({ projectId, onToast }: { projectId: string; o
           )}
         </div>
       </OgCard>
-    </>
+    </section>
   );
 }

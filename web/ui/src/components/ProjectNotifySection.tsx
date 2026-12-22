@@ -67,15 +67,15 @@ export function ProjectNotifySection({
   };
 
   return (
-    <>
+    <section className="flex flex-col gap-3">
       <SectionTitle icon={<Bell className="w-3.5 h-3.5 text-gold" />}>Notifications</SectionTitle>
       <OgCard>
-        <p className="text-xs text-muted mt-0 mb-6">
+        <p className="text-xs text-muted m-0">
           Builds, deploys and health alerts of this project. Anything left on default follows Settings → Notifications.
         </p>
         <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-muted mb-3">Channels</div>
+          <div className="flex flex-col gap-3">
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted">Channels</div>
             <NotifyChannels
               base={`/api/projects/${project.id}/channels`}
               empty="Alerts go to the global channels in Settings."
@@ -85,8 +85,8 @@ export function ProjectNotifySection({
               onToast={onToast}
             />
           </div>
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-muted mb-3">Events</div>
+          <div className="flex flex-col gap-3">
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted">Events</div>
             <div className="space-y-4">
               {EVENTS.map(([kind, label]) => (
                 <OgSelect
@@ -103,16 +103,16 @@ export function ProjectNotifySection({
             </div>
           </div>
         </div>
-        <div className="mt-6 pt-6 border-t border-border">
+        <div className="pt-4 border-t border-border">
           <MessageField value={f.template} projectName={project.name} onSave={saveMessage} />
         </div>
-        <div className="mt-6 flex justify-end">
+        <div className="flex justify-end">
           <OgButton variant="primary" size="sm" disabled={busy} onClick={() => void save()}>
             Save notifications
           </OgButton>
         </div>
       </OgCard>
-    </>
+    </section>
   );
 }
 

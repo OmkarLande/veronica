@@ -350,7 +350,7 @@ export function SqlWorkbench({
                     <summary className="flex items-center gap-2 px-4 py-2 cursor-pointer select-none hover:bg-card-2/60 list-none">
                       <span className="text-xs text-muted w-2.5 group-open:hidden">▸</span>
                       <span className="text-xs text-muted w-2.5 hidden group-open:inline">▾</span>
-                      <span className="text-arc mr-1">{t.kind === "view" ? "◫" : "▦"}</span>
+                      <span className="text-arc">{t.kind === "view" ? "◫" : "▦"}</span>
                       <span className="flex-1 font-mono truncate">
                         {multiSchema && <span className="text-muted">{t.schema}.</span>}
                         {t.name}
@@ -380,7 +380,7 @@ export function SqlWorkbench({
                         className="flex w-full items-center justify-between gap-2 text-left pointer-coarse:min-h-11 pl-8 pr-4 py-1 font-mono text-xs cursor-pointer hover:bg-card-2/60 hover:text-arc"
                       >
                         <span className="truncate">
-                          {c.pk && <KeyRound className="inline w-3 h-3 mr-1 text-gold" role="img" aria-label="Primary key" />}
+                          {c.pk && <><KeyRound className="inline w-3 h-3 text-gold" role="img" aria-label="Primary key" />{" "}</>}
                           {c.name}
                         </span>
                         <span className="text-xs text-muted truncate max-w-[50%]">
@@ -451,13 +451,13 @@ export function SqlWorkbench({
                         }}
                         title={r.sql}
                         className={cn(
-                          "px-3 py-2 text-xs border-b-2 whitespace-nowrap cursor-pointer",
+                          "inline-flex items-center gap-2 px-3 py-2 text-xs border-b-2 whitespace-nowrap cursor-pointer",
                           activeTab === i
                             ? "border-arc text-foreground"
                             : "border-transparent text-muted hover:text-foreground"
                         )}
                       >
-                        <span className="inline-block min-w-[18px] px-1 mr-2 rounded bg-card-2 text-xs text-center">
+                        <span className="inline-block min-w-[18px] px-1 rounded bg-card-2 text-xs text-center">
                           {i + 1}
                         </span>
                         {lbl}
@@ -482,7 +482,7 @@ export function SqlWorkbench({
                       type="button"
                       onClick={() => setActiveTab(-1)}
                       className={cn(
-                        "px-3 py-2 text-xs border-b-2 whitespace-nowrap cursor-pointer",
+                        "inline-flex items-center gap-2 px-3 py-2 text-xs border-b-2 whitespace-nowrap cursor-pointer",
                         activeTab === -1 ? "border-arc text-foreground" : "border-transparent text-muted"
                       )}
                     >
@@ -498,31 +498,33 @@ export function SqlWorkbench({
                     {notices.join("\n")}
                   </div>
                 ) : queryErr && activeTab === results.length ? (
-                  <div className="p-4">
-                    <div className="text-bad font-semibold mb-1">
+                  <div className="p-4 flex flex-col gap-2">
+                    <div className="text-bad font-semibold">
                       {queryErr.statement != null ? `Statement ${queryErr.statement + 1}` : "Error"}
                       {queryErr.line ? ` · line ${queryErr.line}${queryErr.column ? `, col ${queryErr.column}` : ""}` : ""}
                       {queryErr.code ? ` · ${queryErr.code}` : ""}
                     </div>
-                    <div className="font-mono text-[13px] mb-2 whitespace-pre-wrap">{queryErr.message}</div>
-                    {queryErr.detail && <div className="text-xs text-muted mb-1"><b>Detail:</b> {queryErr.detail}</div>}
-                    {queryErr.hint && <div className="text-xs text-gold mb-1"><b>Hint:</b> {queryErr.hint}</div>}
+                    <div className="font-mono text-[13px] whitespace-pre-wrap">{queryErr.message}</div>
+                    {queryErr.detail && <div className="text-xs text-muted"><b>Detail:</b> {queryErr.detail}</div>}
+                    {queryErr.hint && <div className="text-xs text-gold"><b>Hint:</b> {queryErr.hint}</div>}
                     {queryErr.sql && (
-                      <pre className="og-surface og-surface--inset border border-border rounded-lg p-3 font-mono text-xs text-foreground whitespace-pre-wrap overflow-auto max-h-40 my-2">
+                      <pre className="og-surface og-surface--inset border border-border rounded-lg p-3 font-mono text-xs text-foreground whitespace-pre-wrap overflow-auto max-h-40">
                         {queryErr.sql}
                       </pre>
                     )}
                   </div>
                 ) : activeResult?.kind === "command" ? (
-                  <div className="p-4">
-                    <span className="text-ok font-medium">✔ {activeResult.command}</span>
-                    {activeResult.affected != null && (
-                      <span> — <b>{activeResult.affected}</b> row{activeResult.affected === 1 ? "" : "s"} affected</span>
-                    )}
-                    {activeResult.insertId && <span> · insert id {activeResult.insertId}</span>}
-                    {activeResult.info && <span className="text-muted"> · {activeResult.info}</span>}
-                    <span className="text-muted"> · {activeResult.ms} ms</span>
-                    <pre className="og-surface og-surface--inset border border-border rounded-lg p-3 font-mono text-xs text-foreground whitespace-pre-wrap mt-2">
+                  <div className="p-4 flex flex-col gap-2">
+                    <div>
+                      <span className="text-ok font-medium">✔ {activeResult.command}</span>
+                      {activeResult.affected != null && (
+                        <span> — <b>{activeResult.affected}</b> row{activeResult.affected === 1 ? "" : "s"} affected</span>
+                      )}
+                      {activeResult.insertId && <span> · insert id {activeResult.insertId}</span>}
+                      {activeResult.info && <span className="text-muted"> · {activeResult.info}</span>}
+                      <span className="text-muted"> · {activeResult.ms} ms</span>
+                    </div>
+                    <pre className="og-surface og-surface--inset border border-border rounded-lg p-3 font-mono text-xs text-foreground whitespace-pre-wrap">
                       {activeResult.sql}
                     </pre>
                   </div>
@@ -690,8 +692,8 @@ export function SqlWorkbench({
                         </div>
 
                         {selectedCell && (
-                          <div className="border-t border-border bg-card-2/35 px-4 py-3">
-                            <div className="flex items-center gap-2 mb-2 text-xs">
+                          <div className="border-t border-border bg-card-2/35 px-4 py-3 flex flex-col gap-2">
+                            <div className="flex items-center gap-2 text-xs">
                               <b>{selectedCell.colName}</b>
                               <span className="text-muted">
                                 {selectedCell.colType} · row {selectedCell.r + 1}
@@ -747,67 +749,71 @@ export function SqlWorkbench({
         </section>
       </div>
 
-      <div className="mt-8 mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted">
-        <span>Backups</span>
-        <span className="h-px flex-1 bg-border" />
-      </div>
-      {backups.length ? (
-        <OgTable>
-          <thead>
-            <tr>
-              <th>Status</th>
-              <th>When</th>
-              <th>Trigger</th>
-              <th>Where</th>
-              <th>Size</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {backups.map((b) => (
-              <tr key={b.id}>
-                <td>
-                  <StatusDot state={b.status} pulse />
-                  {b.error && <span className="ml-2 text-xs text-bad">{b.error}</span>}
-                </td>
-                <td className="whitespace-nowrap">{ago(b.createdAt)}</td>
-                <td><OgBadge>{b.trigger}</OgBadge></td>
-                <td className="font-mono text-xs">
-                  {b.location === "s3"
-                    ? `s3://…/${b.key.split("/").slice(-1)[0]}`
-                    : b.location === "local"
-                    ? "this server"
-                    : "—"}
-                </td>
-                <td className="whitespace-nowrap font-mono text-xs">
-                  {b.size ? fmtBytes(b.size) : "—"}
-                </td>
-                <td className="text-right">
-                  {b.location === "local" && b.status === "success" && can("db.write", db.id) && (
-                    <a
-                      href={`/api/backups/${b.id}/download`}
-                      className="og-button og-button--sm inline-flex items-center"
-                    >
-                      Download
-                    </a>
-                  )}
-                </td>
+      <section className="flex flex-col gap-3">
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted">
+          <span>Backups</span>
+          <span className="h-px flex-1 bg-border" />
+        </div>
+        {backups.length ? (
+          <OgTable>
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>When</th>
+                <th>Trigger</th>
+                <th>Where</th>
+                <th>Size</th>
+                <th />
               </tr>
-            ))}
-          </tbody>
-        </OgTable>
-      ) : (
-        <OgEmptyState
-          compact
-          title="No backups yet"
-          description={can("db.write", db.id) ? 'Hit "Backup now" or turn on a schedule.' : undefined}
-        />
-      )}
+            </thead>
+            <tbody>
+              {backups.map((b) => (
+                <tr key={b.id}>
+                  <td>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <StatusDot state={b.status} pulse />
+                      {b.error && <span className="text-xs text-bad">{b.error}</span>}
+                    </div>
+                  </td>
+                  <td className="whitespace-nowrap">{ago(b.createdAt)}</td>
+                  <td><OgBadge>{b.trigger}</OgBadge></td>
+                  <td className="font-mono text-xs">
+                    {b.location === "s3"
+                      ? `s3://…/${b.key.split("/").slice(-1)[0]}`
+                      : b.location === "local"
+                      ? "this server"
+                      : "—"}
+                  </td>
+                  <td className="whitespace-nowrap font-mono text-xs">
+                    {b.size ? fmtBytes(b.size) : "—"}
+                  </td>
+                  <td className="text-right">
+                    {b.location === "local" && b.status === "success" && can("db.write", db.id) && (
+                      <a
+                        href={`/api/backups/${b.id}/download`}
+                        className="og-button og-button--sm inline-flex items-center"
+                      >
+                        Download
+                      </a>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </OgTable>
+        ) : (
+          <OgEmptyState
+            compact
+            title="No backups yet"
+            description={can("db.write", db.id) ? 'Hit "Backup now" or turn on a schedule.' : undefined}
+          />
+        )}
+      </section>
 
       <OgDialog open={histOpen} onOpenChange={setHistOpen} title="Query history" drawer>
         {hist.length ? (
-          <>
-            <div className="max-h-[75vh] overflow-y-auto space-y-2 mb-3">
+          <div className="flex flex-col gap-3">
+            <div className="max-h-[75vh] overflow-y-auto space-y-2">
               {hist.map((h, i) => (
                 <div
                   key={i}
@@ -816,9 +822,9 @@ export function SqlWorkbench({
                     setHistOpen(false);
                     editorRef.current?.focus();
                   }}
-                  className="og-surface og-surface--inset rounded-xl border border-border p-3 cursor-pointer hover:border-arc"
+                  className="og-surface og-surface--inset rounded-xl border border-border p-3 cursor-pointer hover:border-arc flex flex-col gap-1"
                 >
-                  <div className="text-xs text-muted mb-1">
+                  <div className="text-xs text-muted">
                     <span className={h.ok ? "text-ok" : "text-bad"}>{h.ok ? "✔" : "✖"}</span>{" "}
                     {ago(new Date(h.at).toISOString())} · {h.ms} ms
                   </div>
@@ -829,6 +835,7 @@ export function SqlWorkbench({
               ))}
             </div>
             <OgButton
+              className="self-start"
               size="sm"
               variant="danger"
               onClick={() => {
@@ -840,7 +847,7 @@ export function SqlWorkbench({
             >
               Clear history
             </OgButton>
-          </>
+          </div>
         ) : (
           <OgEmptyState compact title="No queries yet" description="Executed SQL queries will appear here." />
         )}

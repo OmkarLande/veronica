@@ -422,14 +422,14 @@ export function StoragePage({
 
   if (err) {
     return (
-      <div>
+      <div className="flex flex-col gap-6">
         <PageHeader title="Storage" micro="BUCKET BROWSER" actions={<AccountPicker kind="storage" onChange={() => { go(""); onRefresh(); }} />} />
         <OgCard>
-          <h3 className="text-base font-semibold flex items-center gap-2 m-0 mb-2">
+          <h3 className="text-base font-semibold flex items-center gap-2 m-0">
             <HardDrive className="w-4 h-4" aria-hidden="true" />
             Connect your bucket
           </h3>
-          <p className="text-sm text-muted mb-4">{err}</p>
+          <p className="text-sm text-muted">{err}</p>
           <a href="#/settings" className="og-button og-button--primary og-button--sm">
             Open Settings
           </a>
@@ -439,7 +439,7 @@ export function StoragePage({
   }
 
   return (
-    <div>
+    <div className="flex flex-col gap-6">
       <PageHeader
         title="Storage"
         micro="BUCKET BROWSER"
@@ -469,7 +469,7 @@ export function StoragePage({
         }
         actions={
           <>
-            <div className="inline-flex items-center gap-1 mr-1">
+            <div className="inline-flex items-center gap-1">
               <OgButton icon disabled={!canBack} onClick={goBack} title="Go back (Alt+←)" aria-label="Go back">
                 <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
               </OgButton>
@@ -489,133 +489,134 @@ export function StoragePage({
         }
       />
 
-      {picked.length > 0 && (
-        <div className="og-surface flex items-center gap-3 flex-wrap mb-3 rounded-2xl border border-border px-4 py-3">
-          <span className="text-sm text-muted">{picked.length} item{picked.length === 1 ? "" : "s"} selected</span>
-          <button className="text-xs text-muted hover:text-foreground flex items-center gap-1 cursor-pointer" onClick={() => setSel(new Set())}><X className="w-3 h-3" aria-hidden="true" />Clear</button>
-          <div className="flex gap-2 ml-auto flex-wrap">
-            <OgButton size="sm" onClick={() => downloadKeys(picked)}><Download className="w-3.5 h-3.5" aria-hidden="true" />Download selected</OgButton>
-            <OgButton size="sm" variant="danger" onClick={() => setDeleting(picked)}><Trash2 className="w-3.5 h-3.5" aria-hidden="true" />Delete selected</OgButton>
-            <OgButton size="sm" disabled={pickedFiles.length === 0} onClick={() => setSharing(pickedFiles)}><Share2 className="w-3.5 h-3.5" aria-hidden="true" />Share selected</OgButton>
+      <section className="flex flex-col gap-3">
+        {picked.length > 0 && (
+          <div className="og-surface flex items-center gap-3 flex-wrap rounded-2xl border border-border px-4 py-3">
+            <span className="text-sm text-muted">{picked.length} item{picked.length === 1 ? "" : "s"} selected</span>
+            <button className="text-xs text-muted hover:text-foreground flex items-center gap-1 cursor-pointer" onClick={() => setSel(new Set())}><X className="w-3 h-3" aria-hidden="true" />Clear</button>
+            <div className="flex gap-2 ml-auto flex-wrap">
+              <OgButton size="sm" onClick={() => downloadKeys(picked)}><Download className="w-3.5 h-3.5" aria-hidden="true" />Download selected</OgButton>
+              <OgButton size="sm" variant="danger" onClick={() => setDeleting(picked)}><Trash2 className="w-3.5 h-3.5" aria-hidden="true" />Delete selected</OgButton>
+              <OgButton size="sm" disabled={pickedFiles.length === 0} onClick={() => setSharing(pickedFiles)}><Share2 className="w-3.5 h-3.5" aria-hidden="true" />Share selected</OgButton>
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="relative flex-1 min-w-[220px] max-w-[380px]">
+            <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
+            <OgInput data-page-search="true" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search files and folders… (Press F)" aria-label="Search files and folders" className="vero-input-icon" />
+          </div>
+          <div className="flex items-center gap-2 flex-wrap text-xs text-muted">
+            <Filter className="w-3.5 h-3.5" aria-hidden="true" />
+            <OgSelect value={kind} onChange={(e) => setKind(e.target.value)} className="og-select--sm" aria-label="Show">
+              <option value="all">Files &amp; folders</option>
+              <option value="files">Files only</option>
+              <option value="folders">Folders only</option>
+            </OgSelect>
+            <OgSelect value={cat} onChange={(e) => setCat(e.target.value)} className="og-select--sm" aria-label="Type">
+              <option value="all">All types</option>
+              {[...CATEGORIES.map(([n]) => n), "Other"].map((n) => <option key={n} value={n}>{n}</option>)}
+            </OgSelect>
+            <OgSelect value={age} onChange={(e) => setAge(e.target.value)} className="og-select--sm" aria-label="Last edited">
+              {AGES.map(([v, l]) => <option key={v} value={v}>{v === "any" ? "Edited any time" : `Edited ${l.toLowerCase()}`}</option>)}
+            </OgSelect>
+            <OgSelect value={sizeRange} onChange={(e) => setSizeRange(e.target.value)} className="og-select--sm" aria-label="Size">
+              {SIZES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </OgSelect>
+            <span className="h-5 w-px bg-border" />
+            <OgSelect value={sort.by} onChange={(e) => setSortBy(e.target.value as SortBy)} className="og-select--sm" aria-label="Sort by">
+              {SORTS.map(([v, l]) => <option key={v} value={v}>Sort: {l}</option>)}
+            </OgSelect>
+            <OgButton
+              icon
+              title={sort.dir === "asc" ? "Ascending" : "Descending"}
+              aria-label={sort.dir === "asc" ? "Sort ascending (click for descending)" : "Sort descending (click for ascending)"}
+              onClick={flipSort}
+            >
+              {sort.dir === "asc" ? <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" /> : <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />}
+            </OgButton>
+            {filtering && <OgButton size="sm" variant="ghost" onClick={resetFilters}><X className="w-3 h-3" aria-hidden="true" />Reset</OgButton>}
           </div>
         </div>
-      )}
 
-      <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
-        <div className="relative flex-1 min-w-[220px] max-w-[380px]">
-          <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
-          <OgInput data-page-search="true" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search files and folders… (Press F)" aria-label="Search files and folders" className="vero-input-icon" />
+        <input ref={fileInput} type="file" multiple hidden onChange={(e) => onFiles(e.target.files)} />
+        <input ref={folderInput} type="file" hidden onChange={(e) => onFolderPick(e.target.files)} {...{ webkitdirectory: "" }} />
+        <div
+          onDropCapture={(e) => {
+            const items = e.dataTransfer?.items ? Array.from(e.dataTransfer.items) : [];
+            if (items.some((i) => i.webkitGetAsEntry?.()?.isDirectory)) {
+              e.preventDefault();
+              e.stopPropagation();
+              void onDrop(e.dataTransfer);
+            }
+          }}
+        >
+          <OgDropzone
+            multiple
+            disabled={busy}
+            title={busy ? "Working…" : "Drop files or folders, or click to upload"}
+            hint="Press U to upload · Max 64 MB per file"
+            onFiles={uploadBatch}
+          />
         </div>
-        <div className="flex items-center gap-2 flex-wrap text-xs text-muted">
-          <Filter className="w-3.5 h-3.5" aria-hidden="true" />
-          <OgSelect value={kind} onChange={(e) => setKind(e.target.value)} className="og-select--sm" aria-label="Show">
-            <option value="all">Files &amp; folders</option>
-            <option value="files">Files only</option>
-            <option value="folders">Folders only</option>
-          </OgSelect>
-          <OgSelect value={cat} onChange={(e) => setCat(e.target.value)} className="og-select--sm" aria-label="Type">
-            <option value="all">All types</option>
-            {[...CATEGORIES.map(([n]) => n), "Other"].map((n) => <option key={n} value={n}>{n}</option>)}
-          </OgSelect>
-          <OgSelect value={age} onChange={(e) => setAge(e.target.value)} className="og-select--sm" aria-label="Last edited">
-            {AGES.map(([v, l]) => <option key={v} value={v}>{v === "any" ? "Edited any time" : `Edited ${l.toLowerCase()}`}</option>)}
-          </OgSelect>
-          <OgSelect value={sizeRange} onChange={(e) => setSizeRange(e.target.value)} className="og-select--sm" aria-label="Size">
-            {SIZES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </OgSelect>
-          <span className="mx-1 h-5 w-px bg-border" />
-          <OgSelect value={sort.by} onChange={(e) => setSortBy(e.target.value as SortBy)} className="og-select--sm" aria-label="Sort by">
-            {SORTS.map(([v, l]) => <option key={v} value={v}>Sort: {l}</option>)}
-          </OgSelect>
-          <OgButton
-            icon
-            title={sort.dir === "asc" ? "Ascending" : "Descending"}
-            aria-label={sort.dir === "asc" ? "Sort ascending (click for descending)" : "Sort descending (click for ascending)"}
-            onClick={flipSort}
-          >
-            {sort.dir === "asc" ? <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" /> : <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />}
-          </OgButton>
-          {filtering && <OgButton size="sm" variant="ghost" onClick={resetFilters}><X className="w-3 h-3" aria-hidden="true" />Reset</OgButton>}
-        </div>
-      </div>
 
-      <input ref={fileInput} type="file" multiple hidden onChange={(e) => onFiles(e.target.files)} />
-      <input ref={folderInput} type="file" hidden onChange={(e) => onFolderPick(e.target.files)} {...{ webkitdirectory: "" }} />
-      <div
-        className="mb-3"
-        onDropCapture={(e) => {
-          const items = e.dataTransfer?.items ? Array.from(e.dataTransfer.items) : [];
-          if (items.some((i) => i.webkitGetAsEntry?.()?.isDirectory)) {
-            e.preventDefault();
-            e.stopPropagation();
-            void onDrop(e.dataTransfer);
-          }
-        }}
-      >
-        <OgDropzone
-          multiple
-          disabled={busy}
-          title={busy ? "Working…" : "Drop files or folders, or click to upload"}
-          hint="Press U to upload · Max 64 MB per file"
-          onFiles={uploadBatch}
-        />
-      </div>
-
-      {!list ? (
-        <PageSkeleton cards={4} />
-      ) : folders.length + files.length === 0 ? (
-        <OgEmptyState
-          title={filtering ? "Nothing matches these filters" : "This folder is empty"}
-          description={filtering ? "Try clearing your active filters." : "Drop files or folders above to upload into this prefix."}
-          actions={filtering ? <OgButton onClick={resetFilters}>Reset filters</OgButton> : undefined}
-        />
-      ) : (
-        <div className="og-surface overflow-hidden">
-          <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-card-2/45 text-xs text-muted select-none">
-            <OgCheckbox
-              checked={allKeys.length > 0 && sel.size === allKeys.length}
-              indeterminate={sel.size > 0 && sel.size < allKeys.length}
-              onChange={() => setSel(sel.size === allKeys.length ? new Set() : new Set(allKeys))}
-              label={`Select all (${allKeys.length})`}
-            />
-          </div>
-          {folders.map((f) => {
-            const sz = sizes[f];
-            return (
-              <Row key={f} checked={sel.has(f)} onCheck={() => toggle(f)}>
-                <button className="flex items-center gap-3 font-semibold hover:text-arc cursor-pointer min-w-0" onClick={() => go(f)}>
-                  <Folder className="w-4 h-4 shrink-0 text-arc" /><span className="truncate">{base(f)}</span>
+        {!list ? (
+          <PageSkeleton cards={4} />
+        ) : folders.length + files.length === 0 ? (
+          <OgEmptyState
+            title={filtering ? "Nothing matches these filters" : "This folder is empty"}
+            description={filtering ? "Try clearing your active filters." : "Drop files or folders above to upload into this prefix."}
+            actions={filtering ? <OgButton onClick={resetFilters}>Reset filters</OgButton> : undefined}
+          />
+        ) : (
+          <div className="og-surface overflow-hidden">
+            <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-card-2/45 text-xs text-muted select-none">
+              <OgCheckbox
+                checked={allKeys.length > 0 && sel.size === allKeys.length}
+                indeterminate={sel.size > 0 && sel.size < allKeys.length}
+                onChange={() => setSel(sel.size === allKeys.length ? new Set() : new Set(allKeys))}
+                label={`Select all (${allKeys.length})`}
+              />
+            </div>
+            {folders.map((f) => {
+              const sz = sizes[f];
+              return (
+                <Row key={f} checked={sel.has(f)} onCheck={() => toggle(f)}>
+                  <button className="flex items-center gap-3 font-semibold hover:text-arc cursor-pointer min-w-0 flex-1 basis-40" onClick={() => go(f)}>
+                    <Folder className="w-4 h-4 shrink-0 text-arc" /><span className="truncate">{base(f)}</span>
+                  </button>
+                  <div className="ml-auto flex items-center gap-3 shrink-0">
+                    <RowActions onRename={() => setNaming({ mode: "rename", from: f })} onDelete={() => setDeleting([f])} />
+                    <span className="text-xs text-muted w-36 text-right whitespace-nowrap hidden md:block" title="Newest edit inside this folder">
+                      {sz ? fmtDate(sz.latest) : sz === undefined ? "…" : "—"}
+                    </span>
+                    <span className="text-xs text-muted w-28 text-right whitespace-nowrap">
+                      {sz === undefined ? "…" : sz ? `${fmtBytes(sz.bytes)} · ${sz.files} file${sz.files === 1 ? "" : "s"}` : "—"}
+                    </span>
+                    <button title="Download as zip" className="text-muted hover:text-arc cursor-pointer" onClick={() => downloadKeys([f])}><Download className="w-4 h-4" /></button>
+                  </div>
+                </Row>
+              );
+            })}
+            {files.map((f) => (
+              <Row key={f.key} checked={sel.has(f.key)} onCheck={() => toggle(f.key)}>
+                <button className="flex items-center gap-3 font-medium hover:text-arc cursor-pointer min-w-0 flex-1 basis-40" onClick={() => setOpen(f.key)}>
+                  <FileIcon className="w-4 h-4 text-muted shrink-0" /><span className="truncate">{base(f.key)}</span>
                 </button>
                 <div className="ml-auto flex items-center gap-3 shrink-0">
-                  <RowActions onRename={() => setNaming({ mode: "rename", from: f })} onDelete={() => setDeleting([f])} />
-                  <span className="text-xs text-muted w-36 text-right whitespace-nowrap hidden md:block" title="Newest edit inside this folder">
-                    {sz ? fmtDate(sz.latest) : sz === undefined ? "…" : "—"}
-                  </span>
-                  <span className="text-xs text-muted w-28 text-right whitespace-nowrap">
-                    {sz === undefined ? "…" : sz ? `${fmtBytes(sz.bytes)} · ${sz.files} file${sz.files === 1 ? "" : "s"}` : "—"}
-                  </span>
-                  <button title="Download as zip" className="text-muted hover:text-arc cursor-pointer" onClick={() => downloadKeys([f])}><Download className="w-4 h-4" /></button>
+                  <RowActions onRename={() => setNaming({ mode: "rename", from: f.key })} onShare={() => setSharing([f.key])} onDelete={() => setDeleting([f.key])} />
+                  <OgBadge>{category(f.key).toUpperCase()}</OgBadge>
+                  <span className="text-xs text-muted w-36 text-right whitespace-nowrap hidden md:block" title={`Last edited ${ago(f.modified)}`}>{fmtDate(f.modified)}</span>
+                  <span className="text-xs text-muted w-16 text-right whitespace-nowrap">{fmtBytes(f.size)}</span>
+                  <button title="Download" className="text-muted hover:text-arc cursor-pointer" onClick={() => saveUrl(objUrl(f.key, true))}><Download className="w-4 h-4" /></button>
                 </div>
               </Row>
-            );
-          })}
-          {files.map((f) => (
-            <Row key={f.key} checked={sel.has(f.key)} onCheck={() => toggle(f.key)}>
-              <button className="flex items-center gap-3 font-medium hover:text-arc cursor-pointer min-w-0" onClick={() => setOpen(f.key)}>
-                <FileIcon className="w-4 h-4 text-muted shrink-0" /><span className="truncate">{base(f.key)}</span>
-              </button>
-              <div className="ml-auto flex items-center gap-3 shrink-0">
-                <RowActions onRename={() => setNaming({ mode: "rename", from: f.key })} onShare={() => setSharing([f.key])} onDelete={() => setDeleting([f.key])} />
-                <OgBadge>{category(f.key).toUpperCase()}</OgBadge>
-                <span className="text-xs text-muted w-36 text-right whitespace-nowrap hidden md:block" title={`Last edited ${ago(f.modified)}`}>{fmtDate(f.modified)}</span>
-                <span className="text-xs text-muted w-16 text-right whitespace-nowrap">{fmtBytes(f.size)}</span>
-                <button title="Download" className="text-muted hover:text-arc cursor-pointer" onClick={() => saveUrl(objUrl(f.key, true))}><Download className="w-4 h-4" /></button>
-              </div>
-            </Row>
-          ))}
-        </div>
-      )}
-      {list?.next && <div className="mt-3 text-center"><OgButton onClick={more}>Load more</OgButton></div>}
+            ))}
+          </div>
+        )}
+        {list?.next && <div className="text-center"><OgButton onClick={more}>Load more</OgButton></div>}
+      </section>
 
       {naming && (
         <NameDialog
@@ -637,19 +638,21 @@ export function StoragePage({
       )}
       {deleting && (
         <OgDialog open onOpenChange={(o) => !o && setDeleting(null)} title="Confirm delete">
-          <p className="text-sm m-0 mb-3">
-            Delete {deleting.length === 1 ? (deleting[0].endsWith("/") ? "this folder and everything in it" : "this file") : `these ${deleting.length} items (folders include everything in them)`}? This cannot be undone.
-          </p>
-          <div className="og-surface og-surface--inset rounded-xl border border-border px-3 py-2 font-mono text-xs max-h-40 overflow-y-auto mb-4">
-            {deleting.map((k) => <div key={k}>{base(k)}{k.endsWith("/") ? "/" : ""}</div>)}
-          </div>
-          <div className="flex justify-end gap-2">
-            <OgButton variant="danger" onClick={() => {
-              const keys = deleting;
-              setDeleting(null);
-              run(async () => { for (const k of keys) await api("DELETE", objUrl(k)); }, "Deleted");
-            }}>Delete</OgButton>
-            <OgButton onClick={() => setDeleting(null)}>Cancel</OgButton>
+          <div className="flex flex-col gap-4">
+            <p className="text-sm m-0">
+              Delete {deleting.length === 1 ? (deleting[0].endsWith("/") ? "this folder and everything in it" : "this file") : `these ${deleting.length} items (folders include everything in them)`}? This cannot be undone.
+            </p>
+            <div className="og-surface og-surface--inset rounded-xl border border-border px-3 py-2 font-mono text-xs max-h-40 overflow-y-auto">
+              {deleting.map((k) => <div key={k}>{base(k)}{k.endsWith("/") ? "/" : ""}</div>)}
+            </div>
+            <div className="flex justify-end gap-2">
+              <OgButton variant="danger" onClick={() => {
+                const keys = deleting;
+                setDeleting(null);
+                run(async () => { for (const k of keys) await api("DELETE", objUrl(k)); }, "Deleted");
+              }}>Delete</OgButton>
+              <OgButton onClick={() => setDeleting(null)}>Cancel</OgButton>
+            </div>
           </div>
         </OgDialog>
       )}
@@ -678,7 +681,7 @@ export function StoragePage({
 
 function Row({ checked, onCheck, children }: { checked: boolean; onCheck: () => void; children: React.ReactNode }) {
   return (
-    <div className={cn("group flex items-center gap-3 px-4 py-3 border-b border-border last:border-b-0 text-[13.5px] transition-colors", checked ? "bg-primary/15" : "hover:bg-card-2")}>
+    <div className={cn("group flex flex-wrap items-center gap-3 px-4 py-3 border-b border-border last:border-b-0 text-[13.5px] transition-colors", checked ? "bg-primary/15" : "hover:bg-card-2")}>
       <OgCheckbox checked={checked} onChange={onCheck} aria-label="Select item" />
       {children}
     </div>
@@ -754,37 +757,39 @@ function UploadDialog({ items, prefix, onClose, onUploaded }: { items: Staged[];
       title={`Upload ${rows.length} file${rows.length === 1 ? "" : "s"}`}
       className="og-dialog--wide"
     >
-      <p className="text-xs text-muted m-0 mb-3">
-        Into <span className="font-mono">/{prefix}</span>. Files with the same path are overwritten. Empty folders aren't uploaded.
-      </p>
-      <div className="flex items-center gap-3 mb-2 text-xs">
-        <span className="text-muted">{chosen.length} selected · {fmtBytes(total)}</span>
-        <button disabled={running} className="text-arc hover:underline cursor-pointer" onClick={() => setAll(true)}>Select all</button>
-        <button disabled={running} className="text-arc hover:underline cursor-pointer" onClick={() => setAll(false)}>None</button>
-      </div>
-      <div className="rounded-xl border border-border max-h-[45vh] overflow-y-auto">
-        {rows.map((r) => {
-          const big = r.file.size > MAX_UPLOAD;
-          return (
-            <div key={r.path} className={cn("flex items-center gap-3 px-3 py-2 border-b border-border last:border-b-0 text-[13px]", big ? "opacity-50" : "hover:bg-card-2")}>
-              <OgCheckbox checked={r.on} disabled={big || running} onChange={() => flip(r.path)} aria-label={r.path} />
-              <span className="font-mono truncate flex-1 cursor-pointer" title={r.path} onClick={() => !big && !running && flip(r.path)}>{r.path}</span>
-              <span className="text-xs text-muted whitespace-nowrap">{big ? "over 64 MB: skipped" : fmtBytes(r.file.size)}</span>
-            </div>
-          );
-        })}
-      </div>
-      {failed.length > 0 && (
-        <OgAlert variant="danger" role="alert" className="mt-3 max-h-24 overflow-y-auto">
-          {failed.map((f) => <div key={f}>{f}</div>)}
-        </OgAlert>
-      )}
-      <div className="flex items-center justify-end gap-2 mt-4">
-        {running && <span className="text-xs text-muted mr-auto">Uploading {done}/{chosen.length}…</span>}
-        <OgButton disabled={running} onClick={onClose}>Cancel</OgButton>
-        <OgButton variant="primary" disabled={chosen.length === 0} loading={running} onClick={push}>
-          {running ? "Uploading…" : failed.length ? `Retry ${chosen.length} failed` : `Upload ${chosen.length} file${chosen.length === 1 ? "" : "s"}`}
-        </OgButton>
+      <div className="flex flex-col gap-3">
+        <p className="text-xs text-muted m-0">
+          Into <span className="font-mono">/{prefix}</span>. Files with the same path are overwritten. Empty folders aren't uploaded.
+        </p>
+        <div className="flex items-center gap-3 text-xs">
+          <span className="text-muted">{chosen.length} selected · {fmtBytes(total)}</span>
+          <button disabled={running} className="text-arc hover:underline cursor-pointer" onClick={() => setAll(true)}>Select all</button>
+          <button disabled={running} className="text-arc hover:underline cursor-pointer" onClick={() => setAll(false)}>None</button>
+        </div>
+        <div className="rounded-xl border border-border max-h-[45vh] overflow-y-auto">
+          {rows.map((r) => {
+            const big = r.file.size > MAX_UPLOAD;
+            return (
+              <div key={r.path} className={cn("flex items-center gap-3 px-3 py-2 border-b border-border last:border-b-0 text-[13px]", big ? "opacity-50" : "hover:bg-card-2")}>
+                <OgCheckbox checked={r.on} disabled={big || running} onChange={() => flip(r.path)} aria-label={r.path} />
+                <span className="font-mono truncate flex-1 cursor-pointer" title={r.path} onClick={() => !big && !running && flip(r.path)}>{r.path}</span>
+                <span className="text-xs text-muted whitespace-nowrap">{big ? "over 64 MB: skipped" : fmtBytes(r.file.size)}</span>
+              </div>
+            );
+          })}
+        </div>
+        {failed.length > 0 && (
+          <OgAlert variant="danger" role="alert" className="max-h-24 overflow-y-auto">
+            {failed.map((f) => <div key={f}>{f}</div>)}
+          </OgAlert>
+        )}
+        <div className="flex items-center justify-end gap-2">
+          {running && <span className="text-xs text-muted mr-auto">Uploading {done}/{chosen.length}…</span>}
+          <OgButton disabled={running} onClick={onClose}>Cancel</OgButton>
+          <OgButton variant="primary" disabled={chosen.length === 0} loading={running} onClick={push}>
+            {running ? "Uploading…" : failed.length ? `Retry ${chosen.length} failed` : `Upload ${chosen.length} file${chosen.length === 1 ? "" : "s"}`}
+          </OgButton>
+        </div>
       </div>
     </OgDialog>
   );
@@ -830,8 +835,8 @@ function ShareDialog({ keys, onClose, onToast }: { keys: string[]; onClose: () =
       {out ? (
         <div className="space-y-2">
           {out.map((o) => (
-            <div key={o.key}>
-              {out.length > 1 && <div className="text-xs text-muted mb-1">{base(o.key)}</div>}
+            <div className="flex flex-col gap-1" key={o.key}>
+              {out.length > 1 && <div className="text-xs text-muted">{base(o.key)}</div>}
               <SecretCopyBox value={o.url} onCopied={() => onToast("Link copied")} />
             </div>
           ))}
@@ -841,8 +846,8 @@ function ShareDialog({ keys, onClose, onToast }: { keys: string[]; onClose: () =
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-2 text-xs">
             {([["veronica", "Veronica link", "Any duration or never expires. Revocable under Links."], ["s3", "Direct S3 link", "Straight from the bucket. 7 days max, can't be revoked."]] as const).map(([k, t, d]) => (
-              <button key={k} onClick={() => setKind(k)} className={cn("text-left rounded-xl border p-3 cursor-pointer", kind === k ? "border-arc bg-arc/5" : "border-border hover:border-border-hi")}>
-                <div className="font-semibold text-[13px] mb-1">{t}</div>
+              <button key={k} onClick={() => setKind(k)} className={cn("text-left flex flex-col gap-1 rounded-xl border p-3 cursor-pointer", kind === k ? "border-arc bg-arc/5" : "border-border hover:border-border-hi")}>
+                <div className="font-semibold text-[13px]">{t}</div>
                 <div className="text-muted">{d}</div>
               </button>
             ))}
@@ -994,29 +999,31 @@ function FileDialog({
       title={fileKey}
       className="og-dialog--wide"
     >
-      {isImg && <img src={objUrl(fileKey)} alt={base(fileKey)} className="og-surface og-surface--inset max-w-full max-h-[65vh] mx-auto !rounded-[var(--og-radius-md)]" />}
-      {text !== null && <OgTextarea value={text} onChange={(e) => setText(e.target.value)} aria-label={`Edit ${fileKey}`} spellCheck={false} className="font-mono text-[12.5px] min-h-[360px]" />}
-      {err && <OgAlert variant="danger" role="alert" className="mt-2">{err}</OgAlert>}
-      <div className="flex items-center justify-between gap-2 mt-4 flex-wrap">
-        <div className="inline-flex items-center gap-2">
-          <OgButton size="sm" disabled={!hasPrev} onClick={() => hasPrev && onSelectFile(fileKeys[idx - 1])} title="Previous file (Alt+←)">
-            <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            Back
-          </OgButton>
-          {idx >= 0 && (
-            <span className="font-mono text-xs text-muted px-2">
-              {idx + 1} / {fileKeys.length}
-            </span>
-          )}
-          <OgButton size="sm" disabled={!hasNext} onClick={() => hasNext && onSelectFile(fileKeys[idx + 1])} title="Next file (Alt+→)">
-            Forward
-            <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-          </OgButton>
-        </div>
-        <div className="flex items-center gap-2 ml-auto">
-          <OgButton onClick={() => saveUrl(objUrl(fileKey, true))}><Download className="w-3.5 h-3.5" aria-hidden="true" />Download</OgButton>
-          {text !== null && <OgButton variant="primary" disabled={text === orig} loading={saving} onClick={save}>{saving ? "Saving…" : "Save"}</OgButton>}
-          <OgButton variant="ghost" disabled={saving} onClick={onClose}>Close</OgButton>
+      <div className="flex flex-col gap-4">
+        {isImg && <img src={objUrl(fileKey)} alt={base(fileKey)} className="og-surface og-surface--inset max-w-full max-h-[65vh] mx-auto !rounded-[var(--og-radius-md)]" />}
+        {text !== null && <OgTextarea value={text} onChange={(e) => setText(e.target.value)} aria-label={`Edit ${fileKey}`} spellCheck={false} className="font-mono text-[12.5px] min-h-[360px]" />}
+        {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="inline-flex items-center gap-2">
+            <OgButton size="sm" disabled={!hasPrev} onClick={() => hasPrev && onSelectFile(fileKeys[idx - 1])} title="Previous file (Alt+←)">
+              <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              Back
+            </OgButton>
+            {idx >= 0 && (
+              <span className="font-mono text-xs text-muted px-2">
+                {idx + 1} / {fileKeys.length}
+              </span>
+            )}
+            <OgButton size="sm" disabled={!hasNext} onClick={() => hasNext && onSelectFile(fileKeys[idx + 1])} title="Next file (Alt+→)">
+              Forward
+              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </OgButton>
+          </div>
+          <div className="flex items-center gap-2 ml-auto">
+            <OgButton onClick={() => saveUrl(objUrl(fileKey, true))}><Download className="w-3.5 h-3.5" aria-hidden="true" />Download</OgButton>
+            {text !== null && <OgButton variant="primary" disabled={text === orig} loading={saving} onClick={save}>{saving ? "Saving…" : "Save"}</OgButton>}
+            <OgButton variant="ghost" disabled={saving} onClick={onClose}>Close</OgButton>
+          </div>
         </div>
       </div>
     </OgDialog>

@@ -112,10 +112,12 @@ export function LoginPage({ onSuccess, onBackHome }: { onSuccess: () => void; on
           alt="Veronica"
           className="w-[78px] h-[78px] mx-auto drop-shadow-[0_0_24px_color-mix(in_oklab,var(--og-palette-6)_45%,transparent)]"
         />
-        <h1 className="mt-4 mb-1 text-[22px] font-extrabold tracking-[0.24em]">VERONICA</h1>
-        <p className="text-gold m-0 mb-6 text-xs font-semibold tracking-[0.14em] uppercase">
-          Drop in. Suit up. Ship.
-        </p>
+        <div className="flex flex-col gap-1">
+          <h1 className="text-[22px] font-extrabold tracking-[0.24em] m-0">VERONICA</h1>
+          <p className="text-gold m-0 text-xs font-semibold tracking-[0.14em] uppercase">
+            Drop in. Suit up. Ship.
+          </p>
+        </div>
 
         {step ? (
           <div className="flex flex-col gap-4 text-left">
@@ -184,7 +186,7 @@ export function LoginPage({ onSuccess, onBackHome }: { onSuccess: () => void; on
         )}
 
         {err && (
-          <OgAlert variant="danger" role="alert" className="mt-4 text-left">
+          <OgAlert variant="danger" role="alert" className="text-left">
             {err}
           </OgAlert>
         )}

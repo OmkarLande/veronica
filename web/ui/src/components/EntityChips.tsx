@@ -128,7 +128,6 @@ export function SecretCopyBox({
       value={value}
       secret={secret || st.enabled}
       onCopy={() => onCopied?.()}
-      className="mb-3"
     />
   );
 }

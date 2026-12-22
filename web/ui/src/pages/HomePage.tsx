@@ -557,7 +557,7 @@ export function HomePage({
 
       {/* Hero Section (Datadog + Red Hat craft + Accessible Auto-Advancing Showcase) */}
       <section className="grid grid-cols-1 lg:grid-cols-[1fr_1.08fr] gap-8 items-center pt-4 sm:pt-8">
-        <div className="vero-home-reveal space-y-6">
+        <div className="vero-home-reveal flex flex-col gap-6">
           <div className="flex items-center gap-3 flex-wrap">
             <OgStatus variant="success" pulse pill>
               SELF-HOSTED PAAS
@@ -593,23 +593,23 @@ export function HomePage({
 
           {/* Red Hat inspired crimson accent bar metric callout strip */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-6 border-t border-[var(--og-color-divider)]">
-            <div className="border-l-[3px] border-[var(--og-color-accent)] pl-4">
+            <div className="border-l-[3px] border-[var(--og-color-accent)] pl-4 flex flex-col gap-1">
               <div className="font-[var(--og-font-display)] text-xl font-bold text-foreground tabular-nums">
                 &lt; 20 MB
               </div>
-              <div className="text-xs text-muted mt-1 leading-relaxed">Single Go stdlib binary. Zero JVM or daemon bloat.</div>
+              <div className="text-xs text-muted leading-relaxed">Single Go stdlib binary. Zero JVM or daemon bloat.</div>
             </div>
-            <div className="border-l-[3px] border-[var(--og-color-accent)] pl-4">
+            <div className="border-l-[3px] border-[var(--og-color-accent)] pl-4 flex flex-col gap-1">
               <div className="font-[var(--og-font-display)] text-xl font-bold text-foreground">
                 Jenkins-style
               </div>
-              <div className="text-xs text-muted mt-1 leading-relaxed">Docker-isolated <code className="font-mono">veronica.yml</code> build stages.</div>
+              <div className="text-xs text-muted leading-relaxed">Docker-isolated <code className="font-mono">veronica.yml</code> build stages.</div>
             </div>
-            <div className="border-l-[3px] border-[var(--og-color-accent)] pl-4">
+            <div className="border-l-[3px] border-[var(--og-color-accent)] pl-4 flex flex-col gap-1">
               <div className="font-[var(--og-font-display)] text-xl font-bold text-foreground tabular-nums">
                 30+ Tools
               </div>
-              <div className="text-xs text-muted mt-1 leading-relaxed">Native OAuth 2.1 <code className="font-mono">/mcp</code> agent gateway.</div>
+              <div className="text-xs text-muted leading-relaxed">Native OAuth 2.1 <code className="font-mono">/mcp</code> agent gateway.</div>
             </div>
           </div>
         </div>
@@ -659,22 +659,22 @@ export function HomePage({
                   <ReactorCore running={4} total={4} dockerOk={true} />
                 </div>
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 flex flex-col gap-1">
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-ok shrink-0" aria-hidden="true" />
                   <span className="font-mono text-xs uppercase tracking-wider text-muted">ARC FLEET CORE</span>
                 </div>
-                <div className="text-[13px] font-bold text-foreground leading-tight mt-1 whitespace-nowrap">
+                <div className="text-[13px] font-bold text-foreground leading-tight whitespace-nowrap">
                   100% Healthy Swap
                 </div>
-                <div className="text-xs text-muted mt-1 truncate">
+                <div className="text-xs text-muted truncate">
                   Caddy TLS + rollback safety
                 </div>
               </div>
             </div>
 
             <div className="flex items-center gap-2 ml-auto" role="group" aria-label="Hero slide controls">
-              <div className="flex items-center mr-1">
+              <div className="flex items-center">
                 {TOUR_SCREENS.map((s, idx) => {
                   const active = idx === heroIdx;
                   return (
@@ -757,11 +757,11 @@ export function HomePage({
         }}
       >
         <div className="flex items-end justify-between gap-4 flex-wrap">
-          <div>
+          <div className="flex flex-col gap-1">
             <div className="font-mono text-xs uppercase tracking-[0.14em] text-muted">
               INTERACTIVE PRODUCT TOUR
             </div>
-            <h2 className="m-0 font-[var(--og-font-display)] text-2xl sm:text-3xl font-bold tracking-tight mt-1">
+            <h2 className="m-0 font-[var(--og-font-display)] text-2xl sm:text-3xl font-bold tracking-tight">
               Every infrastructure workflow, ready out of the box
             </h2>
           </div>
@@ -806,7 +806,7 @@ export function HomePage({
                   onKeyDown={(e) => handleTourTabKeyDown(e, idx)}
                   onClick={() => setTourIdx(idx)}
                   className={cn(
-                    "w-full text-left og-surface !rounded-[var(--og-radius-lg)] px-4 py-4 transition-all cursor-pointer border relative overflow-hidden",
+                    "flex flex-col gap-1 w-full text-left og-surface !rounded-[var(--og-radius-lg)] px-4 py-4 transition-all cursor-pointer border relative overflow-hidden",
                     selected
                       ? "!border-[var(--og-color-accent)] !bg-[color-mix(in_oklab,var(--og-color-accent)_8%,var(--og-surface-raised-fill))] shadow-sm"
                       : "hover:!border-[var(--og-color-focus-ring)] opacity-85 hover:opacity-100"
@@ -818,12 +818,12 @@ export function HomePage({
                     </span>
                     <OgBadge variant={selected ? 6 : undefined}>{`0${idx + 1}`}</OgBadge>
                   </div>
-                  <div className="font-[var(--og-font-display)] text-[15px] font-bold text-foreground mt-1">
+                  <div className="font-[var(--og-font-display)] text-[15px] font-bold text-foreground">
                     {s.label}
                   </div>
                   {selected && (
                     <>
-                      <p className="m-0 text-xs text-muted mt-2 leading-relaxed pb-1">
+                      <p className="m-0 text-xs text-muted leading-relaxed pb-1">
                         {s.summary}
                       </p>
                       <span
@@ -887,9 +887,9 @@ export function HomePage({
               {activeScreen.outcomes.map((item) => (
                 <div
                   key={item}
-                  className="og-surface og-surface--inset !rounded-[var(--og-radius-md)] p-4 flex items-start gap-3 text-xs text-muted-fg"
+                  className="og-surface og-surface--inset !rounded-[var(--og-radius-md)] p-4 flex items-start gap-3 text-xs leading-relaxed text-muted-fg"
                 >
-                  <Check className="w-4 h-4 text-ok shrink-0 mt-1" aria-hidden="true" />
+                  <span className="h-[1lh] flex items-center shrink-0"><Check className="w-4 h-4 text-ok" aria-hidden="true" /></span>
                   <span className="leading-relaxed">{item}</span>
                 </div>
               ))}
@@ -904,11 +904,11 @@ export function HomePage({
       {/* Features Bento + Docker / Jenkins Pipeline Spotlight */}
       <section id="home-features" className="scroll-mt-24 space-y-8">
         <div className="vero-home-reveal flex items-end justify-between gap-3 flex-wrap">
-          <div>
+          <div className="flex flex-col gap-1">
             <div className="font-mono text-xs uppercase tracking-[0.14em] text-muted">
               CAPABILITIES &amp; PIPELINES
             </div>
-            <h2 className="m-0 font-[var(--og-font-display)] text-2xl sm:text-3xl font-bold tracking-tight mt-1">
+            <h2 className="m-0 font-[var(--og-font-display)] text-2xl sm:text-3xl font-bold tracking-tight">
               Everything your VPS needs in one pane
             </h2>
           </div>
@@ -943,7 +943,7 @@ export function HomePage({
 
         {/* Pipeline-as-Code Spotlight: Jenkins-style stages on Docker */}
         <div className="vero-home-reveal og-card !p-6 lg:!p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
-          <div className="lg:col-span-5 space-y-4">
+          <div className="lg:col-span-5 flex flex-col gap-4">
             <div className="flex items-center gap-2 flex-wrap">
               <OgBadge variant={6}>veronica.yml</OgBadge>
               <OgBadge>Similar to Docker + Jenkins Pipelines</OgBadge>
@@ -988,12 +988,12 @@ export function HomePage({
       </section>
 
       {/* Enterprise Security & Trust Strip (Red Hat Style) */}
-      <section className="vero-home-reveal space-y-6">
-        <div>
+      <section className="vero-home-reveal flex flex-col gap-6">
+        <div className="flex flex-col gap-1">
           <div className="font-mono text-xs uppercase tracking-[0.14em] text-muted">
             SECURITY POSTURE
           </div>
-          <h2 className="m-0 font-[var(--og-font-display)] text-2xl sm:text-3xl font-bold tracking-tight mt-1">
+          <h2 className="m-0 font-[var(--og-font-display)] text-2xl sm:text-3xl font-bold tracking-tight">
             Hardened by default, transparent by design
           </h2>
         </div>
@@ -1016,9 +1016,9 @@ export function HomePage({
       {/* Quick Start */}
       <section id="home-quickstart" className="vero-home-reveal scroll-mt-24 space-y-6">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div>
+          <div className="flex flex-col gap-1">
             <div className="font-mono text-xs uppercase tracking-[0.14em] text-muted">QUICK START</div>
-            <h2 className="m-0 font-[var(--og-font-display)] text-2xl font-bold mt-1">
+            <h2 className="m-0 font-[var(--og-font-display)] text-2xl font-bold">
               Launch in under a minute
             </h2>
           </div>
@@ -1134,7 +1134,7 @@ export function HomePage({
                   Next screen
                   <ChevronRight className="w-4 h-4" aria-hidden="true" />
                 </OgButton>
-                <span className="font-mono text-xs text-muted ml-1">
+                <span className="font-mono text-xs text-muted">
                   {lightboxIdx + 1} / {TOUR_SCREENS.length}
                 </span>
               </div>

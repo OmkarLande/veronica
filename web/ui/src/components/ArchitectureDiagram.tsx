@@ -278,8 +278,8 @@ export function ArchitectureDiagram() {
     <section id="home-architecture" className="vero-home-reveal scroll-mt-24 space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
         {/* Left column: Narrative + Interactive layer selector */}
-        <div className="lg:col-span-5 space-y-6">
-          <div className="space-y-3">
+        <div className="lg:col-span-5 flex flex-col gap-6">
+          <div className="flex flex-col gap-3">
             <div className="font-mono text-xs uppercase tracking-[0.14em] text-muted">
               ARCHITECTURE &amp; ISOLATION
             </div>
@@ -311,15 +311,15 @@ export function ArchitectureDiagram() {
                       : "hover:!border-[var(--og-color-focus-ring)]"
                   )}
                 >
-                  <span className="og-surface og-surface--inset !rounded-[var(--og-radius-sm)] w-8 h-8 inline-flex items-center justify-center shrink-0 mt-1">
+                  <span className="og-surface og-surface--inset !rounded-[var(--og-radius-sm)] w-8 h-8 inline-flex items-center justify-center shrink-0">
                     {layer.icon}
                   </span>
-                  <span className="min-w-0 flex-1">
+                  <span className="min-w-0 flex-1 flex flex-col gap-1">
                     <span className="flex items-center justify-between gap-2 flex-wrap">
                       <strong className="text-[13.5px] font-bold text-foreground">{layer.title}</strong>
                       <code className="font-mono text-xs text-muted">{layer.tag}</code>
                     </span>
-                    <span className="block text-xs text-muted mt-1 leading-snug">{layer.desc}</span>
+                    <span className="block text-xs text-muted leading-snug">{layer.desc}</span>
                   </span>
                 </button>
               );
@@ -331,10 +331,10 @@ export function ArchitectureDiagram() {
         <div className="lg:col-span-7">
           <div
             ref={stageRef}
-            className={cn("@container vero-dg p-4 sm:p-6", activeId && "is-focus")}
+            className={cn("@container vero-dg p-4 sm:p-6 flex flex-col gap-3", activeId && "is-focus")}
           >
             {/* Header bar inside telemetry frame */}
-            <div className="relative z-10 flex items-center justify-between gap-2 flex-wrap px-2 pb-2">
+            <div className="relative z-10 flex items-center justify-between gap-2 flex-wrap px-2">
               <div className="flex items-center gap-2 text-xs font-mono text-[#c6dcf4]">
                 <Lock className="w-3.5 h-3.5 text-[#38bdf8]" aria-hidden="true" />
                 <span>ISOLATED TOPOLOGY GRAPH</span>
@@ -484,7 +484,7 @@ export function ArchitectureDiagram() {
                   onClick={() => setLockedId(null)}
                   style={{ left: "50%", top: "50%" }}
                   className={cn(
-                    "vero-dg-node vero-dg-core is-core px-4 py-3 text-center w-[200px]",
+                    "flex flex-col gap-1 vero-dg-node vero-dg-core is-core px-4 py-3 text-center w-[200px]",
                     coreRipple && "is-ripple"
                   )}
                   aria-label="Veronica Core binary hub — reset focus"
@@ -495,7 +495,7 @@ export function ArchitectureDiagram() {
                       VERONICA
                     </span>
                   </div>
-                  <div className="font-mono text-xs text-[#7dd3fc] mt-1 whitespace-nowrap">
+                  <div className="font-mono text-xs text-[#7dd3fc] whitespace-nowrap">
                     Go Binary · AES-256-GCM
                   </div>
                 </button>
@@ -517,7 +517,7 @@ export function ArchitectureDiagram() {
                         top: `${(layer.ny / 440) * 100}%`,
                       }}
                       className={cn(
-                        "vero-dg-node px-3 py-2 text-left w-[200px]",
+                        "flex flex-col gap-1 vero-dg-node px-3 py-2 text-left w-[200px]",
                         isFocused && "is-active",
                         isHit && "is-hit"
                       )}
@@ -528,7 +528,7 @@ export function ArchitectureDiagram() {
                         </span>
                         <span className="text-xs font-bold text-white whitespace-nowrap">{layer.title}</span>
                       </div>
-                      <div className="font-mono text-xs text-[#93acc9] whitespace-nowrap mt-1">
+                      <div className="font-mono text-xs text-[#93acc9] whitespace-nowrap">
                         {layer.tag}
                       </div>
                     </button>
@@ -558,7 +558,7 @@ export function ArchitectureDiagram() {
                     onClick={() => toggleLock(layer.id)}
                     aria-pressed={lockedId === layer.id}
                     className={cn(
-                      "vero-dg-node !relative !transform-none !left-0 !top-0 p-3 text-left w-full",
+                      "flex flex-col gap-1 vero-dg-node !relative !transform-none !left-0 !top-0 p-3 text-left w-full",
                       activeId === layer.id && "is-active"
                     )}
                   >
@@ -566,14 +566,14 @@ export function ArchitectureDiagram() {
                       {layer.icon}
                       <span className="text-xs font-bold text-white break-words min-w-0">{layer.title}</span>
                     </div>
-                    <div className="font-mono text-xs text-[#93acc9] break-words mt-1">{layer.tag}</div>
+                    <div className="font-mono text-xs text-[#93acc9] break-words">{layer.tag}</div>
                   </button>
                 ))}
               </div>
             </div>
 
             {/* Live boundary telemetry readout bar */}
-            <div className="relative z-10 mt-3 rounded-xl bg-[#0d1b30]/90 border border-white/10 px-4 py-3 flex items-center justify-between gap-2 flex-wrap">
+            <div className="relative z-10 rounded-xl bg-[#0d1b30]/90 border border-white/10 px-4 py-3 flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className="w-2 h-2 rounded-full shrink-0"

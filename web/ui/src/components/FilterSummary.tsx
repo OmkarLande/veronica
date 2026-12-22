@@ -16,7 +16,7 @@ export function FilterSummary({
 }) {
   if (total === 0) return null;
   return (
-    <div className="flex items-center justify-between gap-2 mb-3 text-xs text-muted">
+    <div className="flex items-center justify-between gap-2 text-xs text-muted">
       <span>
         Showing <strong className="text-foreground font-mono">{shown}</strong> of{" "}
         <strong className="text-foreground font-mono">{total}</strong> {label}

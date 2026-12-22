@@ -126,7 +126,7 @@ export function DeploymentDetailPage({
   const projectName = projects.find((p) => p.id === dep.projectId)?.name || "project";
 
   return (
-    <div>
+    <div className="flex flex-col gap-6">
       <PageHeader
         title={
           <span>

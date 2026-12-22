@@ -117,7 +117,7 @@ export function OverviewPage({
       : "grid-cols-2 sm:grid-cols-3";
 
   return (
-    <div>
+    <div className="flex flex-col gap-6">
       <PageHeader
         title="Mission Control"
         micro="FLEET TELEMETRY"
@@ -138,7 +138,7 @@ export function OverviewPage({
       />
 
       {admin && !ov.dockerOk && (
-        <OgAlert variant="warning" title="Docker is not reachable on local host" className="mb-4">
+        <OgAlert variant="warning" title="Docker is not reachable on local host">
           {ov.dockerError}
         </OgAlert>
       )}
@@ -223,11 +223,11 @@ export function OverviewPage({
                           isFail && "!border-[color-mix(in_oklab,var(--og-color-danger)_55%,transparent)]"
                         )}
                       >
-                        <div>
+                        <div className="flex flex-col gap-1">
                           <div className="text-[13px] font-semibold text-foreground truncate" title={p.name}>
                             {p.name}
                           </div>
-                          <div className="flex items-center gap-1 text-xs text-muted mt-1">
+                          <div className="flex items-center gap-1 text-xs text-muted">
                             <BrandIcon name={p.mode === "compose" ? "compose" : "projects"} className="w-3 h-3" />
                             <span className="truncate">{admin ? serverNameOf(p.serverId, graph.servers) : p.branch}</span>
                           </div>
@@ -273,15 +273,15 @@ export function OverviewPage({
             <ReactorCore running={heroRunning} total={heroTotal} dockerOk={ov.dockerOk} />
           </div>
 
-          <div>
+          <div className="flex flex-col gap-1">
             <div className="font-mono text-xs uppercase tracking-[0.12em] text-muted">
               {fleetLabel}
             </div>
-            <div className="text-[40px] font-extrabold leading-[1.05] tracking-tight tabular-nums mt-1">
+            <div className="text-[40px] font-extrabold leading-[1.05] tracking-tight tabular-nums">
               <OgTicker>{String(heroRunning)}</OgTicker>{" "}
               <span className="text-xl font-medium text-muted">/ {heroTotal}</span>
             </div>
-            <div className="text-xs text-muted mt-1 flex items-center justify-between gap-2 flex-wrap">
+            <div className="text-xs text-muted flex items-center justify-between gap-2 flex-wrap">
               <span>
                 Across {graph.servers.length} connected server{graph.servers.length === 1 ? "" : "s"}
               </span>
@@ -336,84 +336,90 @@ export function OverviewPage({
         </aside>}
       </div>
 
-      <SectionTitle icon={<Zap className="w-3.5 h-3.5 text-primary" />}>Recent deployments</SectionTitle>
-      {recentBase.length > 0 && (
-        <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
-          <OgSegmented
-            label="Filter deployment status"
-            size="sm"
-            value={depStatus}
-            onValueChange={setDepStatus}
-            options={[
-              { value: "all", label: "All", count: recentBase.length },
-              { value: "success", label: "Success", count: recentBase.filter((d) => d.status === "success").length },
-              { value: "failed", label: "Failed", count: recentBase.filter((d) => d.status === "failed").length },
-              { value: "running", label: "Running" },
-            ]}
-          />
-          <OgSegmented
-            label="Filter deployment trigger"
-            size="sm"
-            value={depTrigger}
-            onValueChange={setDepTrigger}
-            options={[
-              { value: "all", label: "All triggers" },
-              { value: "manual", label: "manual" },
-              { value: "mcp", label: "mcp" },
-              { value: "webhook", label: "webhook" },
-            ]}
-          />
-        </div>
-      )}
+      <section className="flex flex-col gap-3">
+        <SectionTitle icon={<Zap className="w-3.5 h-3.5 text-primary" />}>Recent deployments</SectionTitle>
+        {recentBase.length > 0 && (
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <OgSegmented
+              label="Filter deployment status"
+              size="sm"
+              value={depStatus}
+              onValueChange={setDepStatus}
+              options={[
+                { value: "all", label: "All", count: recentBase.length },
+                { value: "success", label: "Success", count: recentBase.filter((d) => d.status === "success").length },
+                { value: "failed", label: "Failed", count: recentBase.filter((d) => d.status === "failed").length },
+                { value: "running", label: "Running" },
+              ]}
+            />
+            <OgSegmented
+              label="Filter deployment trigger"
+              size="sm"
+              value={depTrigger}
+              onValueChange={setDepTrigger}
+              options={[
+                { value: "all", label: "All triggers" },
+                { value: "manual", label: "manual" },
+                { value: "mcp", label: "mcp" },
+                { value: "webhook", label: "webhook" },
+              ]}
+            />
+          </div>
+        )}
 
-      {filteredRecent.length ? (
-        <OgTable>
-          <thead>
-            <tr>
-              <th>Build</th>
-              <th>Project</th>
-              {admin && <th>Server</th>}
-              <th>Commit</th>
-              <th>Trigger</th>
-              <th>When</th>
-              <th className="og-table__num">Duration</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredRecent.map((d) => {
-              const p = projectMap[d.projectId];
-              return (
-                <tr
-                  key={d.id}
-                  onClick={(e) => {
-                    if (!(e.target as HTMLElement).closest("a")) location.hash = `#/deployments/${d.id}`;
-                  }}
-                  className="cursor-pointer transition-colors"
-                >
-                  <td className="whitespace-nowrap align-middle">
-                    {d.number ? <b className="font-mono mr-2">#{d.number}</b> : null}
-                    <StatusDot state={d.status} pulse />
-                  </td>
-                  <td className="align-middle">{p ? <ProjectChip project={p} /> : d.projectId}</td>
-                  {admin && <td className="align-middle"><ServerChip serverId={d.serverId || p?.serverId} servers={graph.servers} /></td>}
-                  <td className="align-middle">
-                    <span className="font-mono text-xs mr-2">{shortHash(d.commit)}</span>
-                    <span className="text-muted">{d.message}</span>
-                  </td>
-                  <td className="align-middle"><OgBadge>{d.trigger}</OgBadge></td>
-                  <td className="whitespace-nowrap align-middle">{ago(d.createdAt)}</td>
-                  <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{duration(d) || "—"}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </OgTable>
-      ) : (
-        <OgEmptyState
-          title={recentBase.length ? "No matching deployments" : "No deployments yet"}
-          description={recentBase.length ? "Adjust the status or trigger filter above." : admin ? "Create a project and hit Deploy." : "Builds of your projects show up here."}
-        />
-      )}
+        {filteredRecent.length ? (
+          <OgTable>
+            <thead>
+              <tr>
+                <th>Build</th>
+                <th>Project</th>
+                {admin && <th>Server</th>}
+                <th>Commit</th>
+                <th>Trigger</th>
+                <th>When</th>
+                <th className="og-table__num">Duration</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredRecent.map((d) => {
+                const p = projectMap[d.projectId];
+                return (
+                  <tr
+                    key={d.id}
+                    onClick={(e) => {
+                      if (!(e.target as HTMLElement).closest("a")) location.hash = `#/deployments/${d.id}`;
+                    }}
+                    className="cursor-pointer transition-colors"
+                  >
+                    <td className="whitespace-nowrap align-middle">
+                      <div className="flex items-center gap-2">
+                        {d.number ? <b className="font-mono">#{d.number}</b> : null}
+                        <StatusDot state={d.status} pulse />
+                      </div>
+                    </td>
+                    <td className="align-middle">{p ? <ProjectChip project={p} /> : d.projectId}</td>
+                    {admin && <td className="align-middle"><ServerChip serverId={d.serverId || p?.serverId} servers={graph.servers} /></td>}
+                    <td className="align-middle">
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-mono text-xs">{shortHash(d.commit)}</span>
+                        <span className="text-muted">{d.message}</span>
+                      </div>
+                    </td>
+                    <td className="align-middle"><OgBadge>{d.trigger}</OgBadge></td>
+                    <td className="whitespace-nowrap align-middle">{ago(d.createdAt)}</td>
+                    <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{duration(d) || "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </OgTable>
+        ) : (
+          <OgEmptyState
+            title={recentBase.length ? "No matching deployments" : "No deployments yet"}
+            description={recentBase.length ? "Adjust the status or trigger filter above." : admin ? "Create a project and hit Deploy." : "Builds of your projects show up here."}
+          />
+        )}
+      </section>
     </div>
   );
 }

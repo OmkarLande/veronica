@@ -220,7 +220,7 @@ export function ProjectDetailPage({
   };
 
   return (
-    <div>
+    <div className="flex flex-col gap-6">
       <PageHeader
         title={p.name}
         micro={compose ? "COMPOSE" : "IMAGE"}
@@ -362,7 +362,7 @@ export function ProjectDetailPage({
               Rollback
             </h3>
           </div>
-          <p className="text-xs text-muted mb-3">
+          <p className="text-xs text-muted">
             {compose ? "Reset checkout to an earlier deployed commit and rebuild." : "Redeploy a previous build without rebuilding."}
           </p>
           {compose ? (
@@ -406,7 +406,7 @@ export function ProjectDetailPage({
 
       {can("team.manage") && <ProjectAccessCard projectId={p.id} onToast={onToast} />}
 
-      {admin && (<>
+      {admin && <section className="flex flex-col gap-3">
       <SectionTitle icon={<Box className="w-3.5 h-3.5 text-arc" />}>
         Connected Containers on {serverNameOf(p.serverId, graph.servers)}
       </SectionTitle>
@@ -546,34 +546,36 @@ export function ProjectDetailPage({
           </tbody>
         </OgTable>
       )}
-      </>)}
+      </section>}
 
       {linkedDbs.length > 0 && (
-        <>
+        <section className="flex flex-col gap-3">
           <SectionTitle icon={<Database className="w-3.5 h-3.5 text-ok" />}>Connected Databases</SectionTitle>
           <div className="flex flex-wrap gap-2">
             {linkedDbs.map((d) => <DatabaseChip key={d.id} db={d} />)}
           </div>
-        </>
+        </section>
       )}
 
-      <SectionTitle icon={<Zap className="w-3.5 h-3.5 text-primary" />}>Stage View</SectionTitle>
-      <StageMatrix
-        deployments={deployments}
-        onSelectStage={(depId, idx) => {
-          api<{ stage: { name: string; status: string; error?: string }; text: string }>(
-            "GET",
-            `/api/deployments/${depId}/log?stage=${idx}`
-          )
-            .then((r) =>
-              onShowLogs(`${r.stage.name} · ${r.stage.status}${r.stage.error ? " · " + r.stage.error : ""}`, r.text || "(no output)")
+      <section className="flex flex-col gap-3">
+        <SectionTitle icon={<Zap className="w-3.5 h-3.5 text-primary" />}>Stage View</SectionTitle>
+        <StageMatrix
+          deployments={deployments}
+          onSelectStage={(depId, idx) => {
+            api<{ stage: { name: string; status: string; error?: string }; text: string }>(
+              "GET",
+              `/api/deployments/${depId}/log?stage=${idx}`
             )
-            .catch((ex) => onToast(ex instanceof Error ? ex.message : String(ex), true));
-        }}
-      />
-      <p className="text-xs text-muted mt-2">
-        Stages come from <span className="font-mono">veronica.yml</span> in the repo when present. Click any cell to inspect that stage's log.
-      </p>
+              .then((r) =>
+                onShowLogs(`${r.stage.name} · ${r.stage.status}${r.stage.error ? " · " + r.stage.error : ""}`, r.text || "(no output)")
+              )
+              .catch((ex) => onToast(ex instanceof Error ? ex.message : String(ex), true));
+          }}
+        />
+        <p className="text-xs text-muted">
+          Stages come from <span className="font-mono">veronica.yml</span> in the repo when present. Click any cell to inspect that stage's log.
+        </p>
+      </section>
     </div>
   );
 }

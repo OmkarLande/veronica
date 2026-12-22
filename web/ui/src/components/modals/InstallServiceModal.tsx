@@ -74,7 +74,7 @@ export function InstallServiceModal({
       className="og-dialog--lg"
     >
       {result ? (
-        <div className="space-y-3 text-sm">
+        <div className="flex flex-col gap-3 text-sm">
           <p className="m-0">
             Reachable inside the server at{" "}
             <span className="font-mono text-arc">
@@ -124,7 +124,7 @@ export function InstallServiceModal({
               ))}
             </OgSelect>
           </div>
-          <p className="text-xs text-muted -mt-1">
+          <p className="text-xs text-muted">
             Other apps on that server reach it at <span className="font-mono">vero-svc-&lt;name&gt;:{template.port}</span>.
           </p>
           <OgInput

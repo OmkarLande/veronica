@@ -297,7 +297,7 @@ export function ContainersPage({
   })();
 
   return (
-    <div>
+    <div className="flex flex-col gap-6">
       <PageHeader
         title="Containers"
         micro="DOCKER FLEET"
@@ -310,155 +310,157 @@ export function ContainersPage({
         }
       />
 
-      <div className="space-y-3 mb-3">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <OgSegmented
-            label="Filter by server"
-            size="sm"
-            value={selectedServer}
-            onValueChange={switchServer}
-            options={[
-              { value: "all", label: "All servers" },
-              ...graph.servers.map((sv) => ({
-                value: normServer(sv.id),
-                label: sv.local ? "local" : sv.name,
-              })),
-            ]}
-          />
-
-          <div className="flex items-center gap-2 flex-wrap">
-            <OgSelect
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as "name" | "state" | "cpu" | "mem")}
-              className="w-auto text-xs"
-              aria-label="Sort containers"
-            >
-              <option value="name">Sort: Name A–Z</option>
-              <option value="state">Sort: Running first</option>
-              <option value="cpu">Sort: CPU ↓</option>
-              <option value="mem">Sort: Memory ↓</option>
-            </OgSelect>
-
-            <OgButton
-              size="sm"
-              variant={groupByProject ? "primary" : undefined}
-              onClick={() => setGroupByProject((v) => !v)}
-            >
-              <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-              Group by project
-            </OgButton>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="relative flex-1 min-w-[240px] max-w-[380px]">
-            <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
-            <OgInput
-              data-page-search="true"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Filter container, image, project, or DB… (Press F)"
-              aria-label="Filter containers"
-              className="vero-input-icon"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
+      <section className="flex flex-col gap-3">
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
             <OgSegmented
-              label="Filter by state"
+              label="Filter by server"
               size="sm"
-              value={stateFilter}
-              onValueChange={setStateFilter}
+              value={selectedServer}
+              onValueChange={switchServer}
               options={[
-                { value: "all", label: "All", count: entries.length },
-                { value: "running", label: "Running", count: entries.filter((e) => e.c.state === "running").length },
-                { value: "stopped", label: "Stopped", count: entries.filter((e) => e.c.state !== "running").length },
+                { value: "all", label: "All servers" },
+                ...graph.servers.map((sv) => ({
+                  value: normServer(sv.id),
+                  label: sv.local ? "local" : sv.name,
+                })),
               ]}
             />
-            <OgSegmented
-              label="Filter by owner"
-              size="sm"
-              value={ownerFilter}
-              onValueChange={setOwnerFilter}
-              options={[
-                { value: "all", label: "All owners" },
-                { value: "project", label: "Projects" },
-                { value: "service", label: "Services" },
-                { value: "database", label: "Databases" },
-                { value: "control", label: "Control" },
-                { value: "unlinked", label: "Unlinked" },
-              ]}
-            />
-          </div>
-        </div>
-      </div>
 
-      {unreachableServers.length > 0 && (
-        <OgAlert variant="warning" title="Some remote nodes did not respond" className="mb-3">
-          Could not fetch containers from: {unreachableServers.join(", ")}.
-        </OgAlert>
-      )}
+            <div className="flex items-center gap-2 flex-wrap">
+              <OgSelect
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as "name" | "state" | "cpu" | "mem")}
+                className="w-auto text-xs"
+                aria-label="Sort containers"
+              >
+                <option value="name">Sort: Name A–Z</option>
+                <option value="state">Sort: Running first</option>
+                <option value="cpu">Sort: CPU ↓</option>
+                <option value="mem">Sort: Memory ↓</option>
+              </OgSelect>
 
-      {!loading && !err && (
-        <FilterSummary
-          shown={filtered.length}
-          total={entries.length}
-          label="containers"
-          hasActiveFilters={hasActiveFilters}
-          onReset={() => {
-            setQ("");
-            setStateFilter("all");
-            setOwnerFilter("all");
-          }}
-        />
-      )}
-
-      {err ? (
-        <OgAlert variant="danger" role="alert" title="Could not fetch containers">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="min-w-0 break-words">{err}</span>
-            <OgButton size="sm" onClick={onRefresh}>Retry</OgButton>
-          </div>
-        </OgAlert>
-      ) : loading ? (
-        <PageSkeleton cards={3} />
-      ) : filtered.length === 0 ? (
-        <OgEmptyState
-          title="No containers match"
-          description="Try switching server or clearing your active filters."
-          actions={
-            hasActiveFilters ? (
               <OgButton
                 size="sm"
-                onClick={() => {
-                  setQ("");
-                  setStateFilter("all");
-                  setOwnerFilter("all");
-                }}
+                variant={groupByProject ? "primary" : undefined}
+                onClick={() => setGroupByProject((v) => !v)}
               >
-                Clear filters
+                <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                Group by project
               </OgButton>
-            ) : undefined
-          }
-        />
-      ) : !groupByProject ? (
-        renderTable(filtered)
-      ) : (
-        <div className="space-y-4">
-          {grouped.map((g) => (
-            <div key={g.title}>
-              <SectionTitle icon={<BrandIcon name={g.icon} className="w-3.5 h-3.5 text-arc" />} right={<OgBadge>{g.items.length}</OgBadge>}>
-                {g.href ? (
-                  <a href={g.href} className="text-foreground hover:text-arc">{g.title}</a>
-                ) : (
-                  <span>{g.title}</span>
-                )}
-              </SectionTitle>
-              {renderTable(g.items)}
             </div>
-          ))}
+          </div>
+
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="relative flex-1 min-w-[240px] max-w-[380px]">
+              <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
+              <OgInput
+                data-page-search="true"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Filter container, image, project, or DB… (Press F)"
+                aria-label="Filter containers"
+                className="vero-input-icon"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <OgSegmented
+                label="Filter by state"
+                size="sm"
+                value={stateFilter}
+                onValueChange={setStateFilter}
+                options={[
+                  { value: "all", label: "All", count: entries.length },
+                  { value: "running", label: "Running", count: entries.filter((e) => e.c.state === "running").length },
+                  { value: "stopped", label: "Stopped", count: entries.filter((e) => e.c.state !== "running").length },
+                ]}
+              />
+              <OgSegmented
+                label="Filter by owner"
+                size="sm"
+                value={ownerFilter}
+                onValueChange={setOwnerFilter}
+                options={[
+                  { value: "all", label: "All owners" },
+                  { value: "project", label: "Projects" },
+                  { value: "service", label: "Services" },
+                  { value: "database", label: "Databases" },
+                  { value: "control", label: "Control" },
+                  { value: "unlinked", label: "Unlinked" },
+                ]}
+              />
+            </div>
+          </div>
         </div>
-      )}
+
+        {unreachableServers.length > 0 && (
+          <OgAlert variant="warning" title="Some remote nodes did not respond">
+            Could not fetch containers from: {unreachableServers.join(", ")}.
+          </OgAlert>
+        )}
+
+        {!loading && !err && (
+          <FilterSummary
+            shown={filtered.length}
+            total={entries.length}
+            label="containers"
+            hasActiveFilters={hasActiveFilters}
+            onReset={() => {
+              setQ("");
+              setStateFilter("all");
+              setOwnerFilter("all");
+            }}
+          />
+        )}
+
+        {err ? (
+          <OgAlert variant="danger" role="alert" title="Could not fetch containers">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="min-w-0 break-words">{err}</span>
+              <OgButton size="sm" onClick={onRefresh}>Retry</OgButton>
+            </div>
+          </OgAlert>
+        ) : loading ? (
+          <PageSkeleton cards={3} />
+        ) : filtered.length === 0 ? (
+          <OgEmptyState
+            title="No containers match"
+            description="Try switching server or clearing your active filters."
+            actions={
+              hasActiveFilters ? (
+                <OgButton
+                  size="sm"
+                  onClick={() => {
+                    setQ("");
+                    setStateFilter("all");
+                    setOwnerFilter("all");
+                  }}
+                >
+                  Clear filters
+                </OgButton>
+              ) : undefined
+            }
+          />
+        ) : !groupByProject ? (
+          renderTable(filtered)
+        ) : (
+          <div className="space-y-6">
+            {grouped.map((g) => (
+              <div className="flex flex-col gap-3" key={g.title}>
+                <SectionTitle icon={<BrandIcon name={g.icon} className="w-3.5 h-3.5 text-arc" />} right={<OgBadge>{g.items.length}</OgBadge>}>
+                  {g.href ? (
+                    <a href={g.href} className="text-foreground hover:text-arc">{g.title}</a>
+                  ) : (
+                    <span>{g.title}</span>
+                  )}
+                </SectionTitle>
+                {renderTable(g.items)}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

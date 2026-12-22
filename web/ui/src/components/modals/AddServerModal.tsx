@@ -129,8 +129,10 @@ export function AddServerModal({
         {keys.length > 0 && (
           <div className="space-y-2">
             <OgAlert variant="warning">
-              Check this matches the server before trusting it:
-              <div className="font-mono mt-1 text-xs">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</div>
+              <span className="flex flex-col gap-1">
+            Check this matches the server before trusting it:
+                <span className="font-mono text-xs">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</span>
+              </span>
             </OgAlert>
             {keys.map((k) => (
               <div

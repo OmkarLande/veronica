@@ -115,7 +115,7 @@ export function EnvVarsSection({
   };
 
   return (
-    <>
+    <section className="flex flex-col gap-3">
       <SectionTitle
         icon={<KeyRound className="w-3.5 h-3.5 text-gold" />}
         right={
@@ -249,6 +249,6 @@ export function EnvVarsSection({
           </div>
         </form>
       </OgDialog>
-    </>
+    </section>
   );
 }

@@ -73,7 +73,7 @@ export function TeamPage({ me, refreshKey, onToast }: { me: MeInfo; refreshKey: 
   if (!team) return <PageSkeleton cards={2} />;
 
   return (
-    <div>
+    <div className="flex flex-col gap-6">
       <PageHeader
         title="Team"
         breadcrumbs={[{ label: "Settings", href: "#/settings" }, { label: "Team" }]}
@@ -86,59 +86,63 @@ export function TeamPage({ me, refreshKey, onToast }: { me: MeInfo; refreshKey: 
         }
       />
 
-      <SectionTitle icon={<Users className="w-3.5 h-3.5 text-arc" />}>People</SectionTitle>
-      <ul className={LIST}>
-        {team.people.map((p) => (
-          <li key={p.id} className="flex flex-wrap items-center gap-3 p-3">
-            <div className="min-w-0 flex-1 basis-60">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold text-sm">{st.user(p.username)}</span>
-                <OgBadge>{ROLES[p.role]}</OgBadge>
-                {p.id === me.id && <OgBadge>You</OgBadge>}
-                {p.disabled && <OgBadge variant="danger">Disabled</OgBadge>}
-                {p.role !== "member" && !p.twoFactor && <OgBadge variant="warning">Two-factor login not set up</OgBadge>}
-              </div>
-              {p.email && <div className="text-xs text-muted break-words">{st.enabled ? "••••••" : p.email}</div>}
-              <div className="text-xs text-muted">{summary(p.role, p.grants, things)}</div>
-              <div className="text-xs text-muted">{p.lastSeenAt.startsWith("0001") ? "Never signed in" : `Last seen ${ago(p.lastSeenAt)}`}</div>
-            </div>
-            {p.canChange && (
-              <OgButton size="sm" aria-label={`Manage ${p.username}`} onClick={() => setOpen(p)}>
-                Manage
-              </OgButton>
-            )}
-          </li>
-        ))}
-      </ul>
-
-      <SectionTitle icon={<Mail className="w-3.5 h-3.5 text-gold" />}>Open links</SectionTitle>
-      {team.invites.length === 0 ? (
-        <OgEmptyState compact title="No open links" description="An invite or reset link shows up here until it is used, for up to 72 hours." />
-      ) : (
+      <section className="flex flex-col gap-3">
+        <SectionTitle icon={<Users className="w-3.5 h-3.5 text-arc" />}>People</SectionTitle>
         <ul className={LIST}>
-          {team.invites.map((i) => (
-            <li key={i.id} className="flex flex-wrap items-center gap-3 p-3">
+          {team.people.map((p) => (
+            <li key={p.id} className="flex flex-wrap items-center gap-3 p-3">
               <div className="min-w-0 flex-1 basis-60">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-sm">{i.name}</span>
-                  <OgBadge>{i.kind === "reset" ? "New password" : `Invite · ${ROLES[i.role]}`}</OgBadge>
+                  <span className="font-semibold text-sm">{st.user(p.username)}</span>
+                  <OgBadge>{ROLES[p.role]}</OgBadge>
+                  {p.id === me.id && <OgBadge>You</OgBadge>}
+                  {p.disabled && <OgBadge variant="danger">Disabled</OgBadge>}
+                  {p.role !== "member" && !p.twoFactor && <OgBadge variant="warning">Two-factor login not set up</OgBadge>}
                 </div>
-                {i.email && <div className="text-xs text-muted break-words">{st.enabled ? "••••••" : i.email}</div>}
-                {i.kind === "join" && <div className="text-xs text-muted">{summary(i.role, i.grants, things)}</div>}
-                <div className="text-xs text-muted">
-                  {i.createdBy && `From ${st.user(i.createdBy)}, `}
-                  {until(i.expiresAt)}
-                </div>
+                {p.email && <div className="text-xs text-muted break-words">{st.enabled ? "••••••" : p.email}</div>}
+                <div className="text-xs text-muted">{summary(p.role, p.grants, things)}</div>
+                <div className="text-xs text-muted">{p.lastSeenAt.startsWith("0001") ? "Never signed in" : `Last seen ${ago(p.lastSeenAt)}`}</div>
               </div>
-              {i.canCancel && (
-                <OgButton size="sm" aria-label={`Cancel the link for ${i.name}`} onClick={() => void cancel(i)}>
-                  Cancel
+              {p.canChange && (
+                <OgButton size="sm" aria-label={`Manage ${p.username}`} onClick={() => setOpen(p)}>
+                  Manage
                 </OgButton>
               )}
             </li>
           ))}
         </ul>
-      )}
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <SectionTitle icon={<Mail className="w-3.5 h-3.5 text-gold" />}>Open links</SectionTitle>
+        {team.invites.length === 0 ? (
+          <OgEmptyState compact title="No open links" description="An invite or reset link shows up here until it is used, for up to 72 hours." />
+        ) : (
+          <ul className={LIST}>
+            {team.invites.map((i) => (
+              <li key={i.id} className="flex flex-wrap items-center gap-3 p-3">
+                <div className="min-w-0 flex-1 basis-60">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-sm">{i.name}</span>
+                    <OgBadge>{i.kind === "reset" ? "New password" : `Invite · ${ROLES[i.role]}`}</OgBadge>
+                  </div>
+                  {i.email && <div className="text-xs text-muted break-words">{st.enabled ? "••••••" : i.email}</div>}
+                  {i.kind === "join" && <div className="text-xs text-muted">{summary(i.role, i.grants, things)}</div>}
+                  <div className="text-xs text-muted">
+                    {i.createdBy && `From ${st.user(i.createdBy)}, `}
+                    {until(i.expiresAt)}
+                  </div>
+                </div>
+                {i.canCancel && (
+                  <OgButton size="sm" aria-label={`Cancel the link for ${i.name}`} onClick={() => void cancel(i)}>
+                    Cancel
+                  </OgButton>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {open && (
         <PersonDialog
@@ -319,14 +323,14 @@ function PersonDialog({
           <>
             {things.project.length > 0 && (
               <fieldset className="flex flex-col gap-2 border-0 m-0 p-0 min-w-0">
-                <legend className="text-sm font-medium mb-1">Projects</legend>
+                <legend className="text-sm font-medium pb-1">Projects</legend>
                 <p className="text-xs text-muted m-0">View shows builds and logs. Deploy also ships and rolls back. Manage also changes env values and settings.</p>
                 <AccessLevels kind="project" rows={rows("project")} disabled={busy} onChange={(id, l) => setGrants(withLevel(grants, "project", id, l))} />
               </fieldset>
             )}
             {things.database.length > 0 && (
               <fieldset className="flex flex-col gap-2 border-0 m-0 p-0 min-w-0">
-                <legend className="text-sm font-medium mb-1">Databases</legend>
+                <legend className="text-sm font-medium pb-1">Databases</legend>
                 <p className="text-xs text-muted m-0">Read works only if the connection uses a database user that can't write. Write also makes and downloads backups.</p>
                 <AccessLevels kind="database" rows={rows("database")} disabled={busy} onChange={(id, l) => setGrants(withLevel(grants, "database", id, l))} />
               </fieldset>

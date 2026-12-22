@@ -122,7 +122,7 @@ export function MigrateVercelModal({
       {!plan ? (
         err ? <OgAlert variant="danger">{err}</OgAlert> : <PageSkeleton cards={2} />
       ) : (
-        <div className="space-y-4">
+        <div className="flex flex-col gap-4">
           <div className="og-surface og-surface--inset grid grid-cols-2 md:grid-cols-4 gap-3 rounded-xl border border-border px-3 py-3 text-xs">
             <Info label="Framework" value={plan.framework || "none"} />
             <Info label="Repo" value={plan.repo || "—"} mono />
@@ -138,7 +138,7 @@ export function MigrateVercelModal({
             <ul className="m-0 pl-0 list-none space-y-2">
               {plan.warnings.map((w) => (
                 <li key={w} className="flex gap-2 text-xs text-gold">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-1" aria-hidden="true" />
+                  <span className="h-[1lh] flex items-center shrink-0"><AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" /></span>
                   <span>{w}</span>
                 </li>
               ))}
@@ -181,8 +181,8 @@ export function MigrateVercelModal({
             )}
           </div>
 
-          <div>
-            <div className="text-xs uppercase tracking-wider text-muted mb-2">
+          <div className="flex flex-col gap-3">
+            <div className="text-xs uppercase tracking-wider text-muted">
               Environment (production) · {plan.env.length} vars · copied server-side, values never shown
             </div>
             <div className="flex flex-wrap gap-2">
@@ -196,7 +196,7 @@ export function MigrateVercelModal({
               {plan.env.length === 0 && <span className="text-xs text-muted">None.</span>}
             </div>
             {plan.missingEnv.length > 0 && (
-              <div className="mt-3 space-y-2">
+              <div className="flex flex-col gap-2">
                 <p className="text-xs text-muted m-0">Vercel never returns sensitive values. Paste them here (stored encrypted), or add them later in project settings.</p>
                 {plan.missingEnv.map((k) => (
                   <OgPasswordInput

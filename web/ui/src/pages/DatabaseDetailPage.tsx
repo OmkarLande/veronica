@@ -94,7 +94,7 @@ export function DatabaseDetailPage({
   };
 
   return (
-    <div>
+    <div className="flex flex-col gap-6">
       <PageHeader
         title={db.name}
         micro={db.kind.toUpperCase()}

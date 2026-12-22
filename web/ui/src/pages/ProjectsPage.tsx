@@ -109,7 +109,7 @@ export function ProjectsPage({
   };
 
   return (
-    <div>
+    <div className="flex flex-col gap-6">
       <PageHeader
         title="Projects"
         micro="CI/CD FLEET"
@@ -118,251 +118,253 @@ export function ProjectsPage({
           <OgButton variant="primary" shine onClick={onNewProject}>
             <Plus className="w-4 h-4" aria-hidden="true" />
             New project
-            <OgKbd className="ml-1">N</OgKbd>
+            <OgKbd>N</OgKbd>
           </OgButton>
         )}
       />
 
-      <div className="space-y-3 mb-3">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="relative flex-1 min-w-[240px] max-w-[380px]">
-            <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
-            <OgInput
-              data-page-search="true"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Filter name, repo, branch, domain, or path… (Press F)"
-              aria-label="Filter projects"
-              className="vero-input-icon"
+      <section className="flex flex-col gap-3">
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="relative flex-1 min-w-[240px] max-w-[380px]">
+              <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
+              <OgInput
+                data-page-search="true"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Filter name, repo, branch, domain, or path… (Press F)"
+                aria-label="Filter projects"
+                className="vero-input-icon"
+              />
+            </div>
+            <OgSelect
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as "name" | "latest" | "builds")}
+              className="w-auto text-xs"
+              aria-label="Sort projects"
+            >
+              <option value="name">Sort: Name A–Z</option>
+              <option value="latest">Sort: Latest build</option>
+              <option value="builds">Sort: Most builds</option>
+            </OgSelect>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {admin && <OgSegmented
+              label="Filter by server"
+              size="sm"
+              value={srvFilter}
+              onValueChange={setSrvFilter}
+              options={[
+                { value: "all", label: "All servers", count: graph.projects.length },
+                ...graph.servers.map((sv) => {
+                  const sid = normServer(sv.id);
+                  return {
+                    value: sid,
+                    label: sv.local ? "local" : sv.name,
+                    count: graph.projects.filter((p) => normServer(p.serverId) === sid).length,
+                  };
+                }),
+              ]}
+            />}
+            <OgSegmented
+              label="Filter by mode"
+              size="sm"
+              value={modeFilter}
+              onValueChange={setModeFilter}
+              options={[
+                { value: "all", label: "All modes" },
+                { value: "image", label: "Dockerfile" },
+                { value: "compose", label: "Compose" },
+              ]}
+            />
+            <OgSegmented
+              label="Filter by build status"
+              size="sm"
+              value={buildFilter}
+              onValueChange={setBuildFilter}
+              options={[
+                { value: "all", label: "Any build" },
+                { value: "success", label: "Healthy" },
+                { value: "failed", label: "Failed" },
+                { value: "never", label: "Not built" },
+              ]}
+            />
+            <OgSegmented
+              label="Filter by trigger"
+              size="sm"
+              value={autoFilter}
+              onValueChange={setAutoFilter}
+              options={[
+                { value: "all", label: "Any trigger" },
+                { value: "auto", label: "Auto-deploy" },
+                { value: "manual", label: "Manual" },
+              ]}
             />
           </div>
-          <OgSelect
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as "name" | "latest" | "builds")}
-            className="w-auto text-xs"
-            aria-label="Sort projects"
-          >
-            <option value="name">Sort: Name A–Z</option>
-            <option value="latest">Sort: Latest build</option>
-            <option value="builds">Sort: Most builds</option>
-          </OgSelect>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {admin && <OgSegmented
-            label="Filter by server"
-            size="sm"
-            value={srvFilter}
-            onValueChange={setSrvFilter}
-            options={[
-              { value: "all", label: "All servers", count: graph.projects.length },
-              ...graph.servers.map((sv) => {
-                const sid = normServer(sv.id);
-                return {
-                  value: sid,
-                  label: sv.local ? "local" : sv.name,
-                  count: graph.projects.filter((p) => normServer(p.serverId) === sid).length,
-                };
-              }),
-            ]}
-          />}
-          <OgSegmented
-            label="Filter by mode"
-            size="sm"
-            value={modeFilter}
-            onValueChange={setModeFilter}
-            options={[
-              { value: "all", label: "All modes" },
-              { value: "image", label: "Dockerfile" },
-              { value: "compose", label: "Compose" },
-            ]}
-          />
-          <OgSegmented
-            label="Filter by build status"
-            size="sm"
-            value={buildFilter}
-            onValueChange={setBuildFilter}
-            options={[
-              { value: "all", label: "Any build" },
-              { value: "success", label: "Healthy" },
-              { value: "failed", label: "Failed" },
-              { value: "never", label: "Not built" },
-            ]}
-          />
-          <OgSegmented
-            label="Filter by trigger"
-            size="sm"
-            value={autoFilter}
-            onValueChange={setAutoFilter}
-            options={[
-              { value: "all", label: "Any trigger" },
-              { value: "auto", label: "Auto-deploy" },
-              { value: "manual", label: "Manual" },
-            ]}
-          />
-        </div>
-      </div>
-
-      <FilterSummary
-        shown={filtered.length}
-        total={graph.projects.length}
-        label="projects"
-        hasActiveFilters={hasActiveFilters}
-        onReset={resetFilters}
-      />
-
-      {loading ? (
-        <PageSkeleton cards={4} />
-      ) : filtered.length === 0 ? (
-        <OgEmptyState
-          title={graph.projects.length ? "No matching projects" : "No projects yet"}
-          description={admin ? "Create a project or clear your active filters." : hasActiveFilters ? "Clear your active filters." : "Ask an admin to give you access to one."}
-          actions={
-            hasActiveFilters ? (
-              <OgButton size="sm" onClick={resetFilters}>Clear filters</OgButton>
-            ) : admin && (
-              <OgButton size="sm" variant="primary" onClick={onNewProject}>New project</OgButton>
-            )
-          }
+        <FilterSummary
+          shown={filtered.length}
+          total={graph.projects.length}
+          label="projects"
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetFilters}
         />
-      ) : (
-        <div className={balancedGridClass(filtered.length)}>
-          {filtered.map((p, idx) => {
-            const sid = normServer(p.serverId);
-            const compose = p.mode === "compose";
-            const ld = latestDep.get(p.id);
-            const serverCtrs = ctrMap ? ctrMap.get(sid) : undefined;
-            const matchedCtrs = Array.isArray(serverCtrs) ? projectContainers(p, serverCtrs) : null;
-            const linkedDbs = projectDatabases(p, graph.databases, matchedCtrs || []);
-            const shownDomain = st.domain(p.domain);
 
-            return (
-              <OgCard
-                key={p.id}
-                className={balancedCardSpan(idx, filtered.length)}
-                footer={
-                  <div className="og-card__footer--divided flex items-center gap-2 flex-wrap">
-                    <span className="text-xs text-muted">
-                      {ld ? `Build #${ld.number} · ${ago(ld.createdAt)}` : "Never deployed"}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <a href={`#/projects/${p.id}`} className="og-button og-button--sm">
-                        Open
-                      </a>
-                      {can("project.deploy", p.id) && (<>
-                      <OgButton size="sm" onClick={() => onBuildOptions(p)} title="Build a specific branch or commit">
-                        Options
-                      </OgButton>
-                      <OgButton size="sm" variant="primary" onClick={() => onBuildProject(p)}>
-                        <Zap className="w-3 h-3" aria-hidden="true" />
-                        Build
-                      </OgButton>
-                      </>)}
+        {loading ? (
+          <PageSkeleton cards={4} />
+        ) : filtered.length === 0 ? (
+          <OgEmptyState
+            title={graph.projects.length ? "No matching projects" : "No projects yet"}
+            description={admin ? "Create a project or clear your active filters." : hasActiveFilters ? "Clear your active filters." : "Ask an admin to give you access to one."}
+            actions={
+              hasActiveFilters ? (
+                <OgButton size="sm" onClick={resetFilters}>Clear filters</OgButton>
+              ) : admin && (
+                <OgButton size="sm" variant="primary" onClick={onNewProject}>New project</OgButton>
+              )
+            }
+          />
+        ) : (
+          <div className={balancedGridClass(filtered.length)}>
+            {filtered.map((p, idx) => {
+              const sid = normServer(p.serverId);
+              const compose = p.mode === "compose";
+              const ld = latestDep.get(p.id);
+              const serverCtrs = ctrMap ? ctrMap.get(sid) : undefined;
+              const matchedCtrs = Array.isArray(serverCtrs) ? projectContainers(p, serverCtrs) : null;
+              const linkedDbs = projectDatabases(p, graph.databases, matchedCtrs || []);
+              const shownDomain = st.domain(p.domain);
+
+              return (
+                <OgCard
+                  key={p.id}
+                  className={balancedCardSpan(idx, filtered.length)}
+                  footer={
+                    <div className="og-card__footer--divided flex items-center gap-2 flex-wrap">
+                      <span className="text-xs text-muted">
+                        {ld ? `Build #${ld.number} · ${ago(ld.createdAt)}` : "Never deployed"}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <a href={`#/projects/${p.id}`} className="og-button og-button--sm">
+                          Open
+                        </a>
+                        {can("project.deploy", p.id) && (<>
+                        <OgButton size="sm" onClick={() => onBuildOptions(p)} title="Build a specific branch or commit">
+                          Options
+                        </OgButton>
+                        <OgButton size="sm" variant="primary" onClick={() => onBuildProject(p)}>
+                          <Zap className="w-3 h-3" aria-hidden="true" />
+                          Build
+                        </OgButton>
+                        </>)}
+                      </div>
                     </div>
-                  </div>
-                }
-              >
-                <div className="flex flex-col gap-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={cn(
-                          "w-9 h-9 rounded-xl border flex items-center justify-center shrink-0",
-                          ld?.status === "failed"
-                            ? "border-[color-mix(in_oklab,var(--og-color-danger)_40%,transparent)] bg-[color-mix(in_oklab,var(--og-color-danger)_12%,transparent)] text-bad"
-                            : "border-[var(--og-surface-inset-border)] bg-[var(--og-surface-inset-fill)] text-arc"
-                        )}
-                      >
-                        <BrandIcon name={compose ? "compose" : "projects"} className="w-5 h-5" />
+                  }
+                >
+                  <div className="flex flex-col gap-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={cn(
+                            "w-9 h-9 rounded-xl border flex items-center justify-center shrink-0",
+                            ld?.status === "failed"
+                              ? "border-[color-mix(in_oklab,var(--og-color-danger)_40%,transparent)] bg-[color-mix(in_oklab,var(--og-color-danger)_12%,transparent)] text-bad"
+                              : "border-[var(--og-surface-inset-border)] bg-[var(--og-surface-inset-fill)] text-arc"
+                          )}
+                        >
+                          <BrandIcon name={compose ? "compose" : "projects"} className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <a href={`#/projects/${p.id}`} className="font-bold text-[15.5px] text-foreground hover:text-primary min-w-0 break-words">
+                              {p.name}
+                            </a>
+                            {ld && <StatusDot state={ld.status} pulse />}
+                          </div>
+                          <div className="font-mono text-xs text-muted break-all">
+                            {compose ? st.path(p.remoteDir) : st.repo(p.repoUrl)}
+                          </div>
+                        </div>
+                      </div>
+                      <ServerChip serverId={p.serverId} servers={graph.servers} />
+                    </div>
+
+                    <OgSurface variant="inset" className="grid grid-cols-2 gap-3 !rounded-[var(--og-radius-md)] px-3 py-3 text-xs">
+                      <div className="min-w-0">
+                        <span className="text-xs text-muted block">Mode &amp; Branch</span>
+                        <span className="font-medium text-muted-fg truncate block">
+                          {compose ? "Compose" : "Image"} · {p.branch || "main"}
+                        </span>
                       </div>
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <a href={`#/projects/${p.id}`} className="font-bold text-[15.5px] text-foreground hover:text-primary min-w-0 break-words">
-                            {p.name}
-                          </a>
-                          {ld && <StatusDot state={ld.status} pulse />}
-                        </div>
-                        <div className="font-mono text-xs text-muted break-all">
-                          {compose ? st.path(p.remoteDir) : st.repo(p.repoUrl)}
-                        </div>
+                        <span className="text-xs text-muted block">Domain / Auto</span>
+                        <span className="font-medium text-muted-fg truncate block">
+                          {p.domain ? (
+                            <a href={`https://${p.domain}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-arc hover:underline">
+                              {shownDomain}
+                              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                            </a>
+                          ) : p.autoDeploy ? (
+                            "Auto-deploy on"
+                          ) : (
+                            "Manual deploy"
+                          )}
+                        </span>
                       </div>
-                    </div>
-                    <ServerChip serverId={p.serverId} servers={graph.servers} />
-                  </div>
+                    </OgSurface>
 
-                  <OgSurface variant="inset" className="grid grid-cols-2 gap-3 !rounded-[var(--og-radius-md)] px-3 py-3 text-xs">
-                    <div className="min-w-0">
-                      <span className="text-xs text-muted block">Mode &amp; Branch</span>
-                      <span className="font-medium text-muted-fg truncate block">
-                        {compose ? "Compose" : "Image"} · {p.branch || "main"}
+                    {admin && <div className="space-y-2">
+                      <span className="text-xs uppercase tracking-wider text-muted block">
+                        Connected Containers &amp; Data
                       </span>
-                    </div>
-                    <div className="min-w-0">
-                      <span className="text-xs text-muted block">Domain / Auto</span>
-                      <span className="font-medium text-muted-fg truncate block">
-                        {p.domain ? (
-                          <a href={`https://${p.domain}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-arc hover:underline">
-                            {shownDomain}
-                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                          </a>
-                        ) : p.autoDeploy ? (
-                          "Auto-deploy on"
+                      <div className="flex flex-wrap gap-2 items-center">
+                        {ctrMap === null ? (
+                          p.current ? (
+                            <ContainerChip name={p.current} serverId={sid} />
+                          ) : (
+                            <OgSkeleton className="w-28 h-6 rounded-full" />
+                          )
+                        ) : serverCtrs === null ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCtrMap(null);
+                              setCtrEpoch((e) => e + 1);
+                            }}
+                            className="inline-flex items-center gap-1 text-xs text-gold hover:underline cursor-pointer"
+                            title="Remote container poll timed out or failed; click to retry"
+                          >
+                            <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                            <span>Remote poll failed · Retry</span>
+                          </button>
+                        ) : matchedCtrs && matchedCtrs.length ? (
+                          matchedCtrs.map(({ container: c, link }) => {
+                            const cname = c.name || c.id?.slice(0, 12) || "unnamed";
+                            return (
+                              <ContainerChip
+                                key={c.id || cname}
+                                name={cname}
+                                serverId={sid}
+                                state={c.state}
+                                label={link.composeService ? `${link.composeService} (${cname})` : cname}
+                              />
+                            );
+                          })
                         ) : (
-                          "Manual deploy"
+                          <span className="text-xs text-muted">No containers matched</span>
                         )}
-                      </span>
-                    </div>
-                  </OgSurface>
-
-                  {admin && <div className="space-y-2">
-                    <span className="text-xs uppercase tracking-wider text-muted block">
-                      Connected Containers &amp; Data
-                    </span>
-                    <div className="flex flex-wrap gap-2 items-center">
-                      {ctrMap === null ? (
-                        p.current ? (
-                          <ContainerChip name={p.current} serverId={sid} />
-                        ) : (
-                          <OgSkeleton className="w-28 h-6 rounded-full" />
-                        )
-                      ) : serverCtrs === null ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCtrMap(null);
-                            setCtrEpoch((e) => e + 1);
-                          }}
-                          className="inline-flex items-center gap-1 text-xs text-gold hover:underline cursor-pointer"
-                          title="Remote container poll timed out or failed; click to retry"
-                        >
-                          <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                          <span>Remote poll failed · Retry</span>
-                        </button>
-                      ) : matchedCtrs && matchedCtrs.length ? (
-                        matchedCtrs.map(({ container: c, link }) => {
-                          const cname = c.name || c.id?.slice(0, 12) || "unnamed";
-                          return (
-                            <ContainerChip
-                              key={c.id || cname}
-                              name={cname}
-                              serverId={sid}
-                              state={c.state}
-                              label={link.composeService ? `${link.composeService} (${cname})` : cname}
-                            />
-                          );
-                        })
-                      ) : (
-                        <span className="text-xs text-muted">No containers matched</span>
-                      )}
-                      {linkedDbs.map((d) => <DatabaseChip key={d.id} db={d} />)}
-                    </div>
-                  </div>}
-                </div>
-              </OgCard>
-            );
-          })}
-        </div>
-      )}
+                        {linkedDbs.map((d) => <DatabaseChip key={d.id} db={d} />)}
+                      </div>
+                    </div>}
+                  </div>
+                </OgCard>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

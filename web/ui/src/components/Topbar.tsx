@@ -268,7 +268,7 @@ export function Topbar({
               <span>{item.label}</span>
             </a>
           ))}
-          <hr className="my-2 border-[var(--og-color-divider)]" />
+          <div className="py-2"><hr className="border-[var(--og-color-divider)]" /></div>
           <a
             href="#/home"
             aria-current={activeNav === "home" ? "page" : undefined}
@@ -307,17 +307,18 @@ export function Topbar({
             <Keyboard className="w-3.5 h-3.5" />
             <span>Keyboard shortcuts</span>
           </button>
-          <OgButton
-            variant="danger"
-            onClick={() => {
-              setDrawerOpen(false);
-              onLogout();
-            }}
-            className="mt-3"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Log out ({st.user(user)})
-          </OgButton>
+          <div className="pt-3 flex flex-col">
+            <OgButton
+              variant="danger"
+              onClick={() => {
+                setDrawerOpen(false);
+                onLogout();
+              }}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Log out ({st.user(user)})
+            </OgButton>
+          </div>
         </nav>
       </OgDialog>
     </>

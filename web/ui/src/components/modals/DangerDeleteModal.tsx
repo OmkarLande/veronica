@@ -75,7 +75,7 @@ export function DangerDeleteModal({
       title={title}
       className="og-dialog--danger"
     >
-      <div className="space-y-4 text-sm">
+      <div className="flex flex-col gap-4 text-sm">
         <p className="m-0 text-muted-fg">
           {intro} It can&apos;t be undone.
         </p>

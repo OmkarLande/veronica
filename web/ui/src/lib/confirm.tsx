@@ -90,7 +90,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
             </>
           }
         >
-          <div className="space-y-4 text-sm">
+          <div className="flex flex-col gap-4 text-sm">
             {opts.description && <div className="text-muted-fg m-0">{opts.description}</div>}
             {opts.details}
 

@@ -158,8 +158,8 @@ export function BuildFlowChart({ deployments }: { deployments: Deployment[] }) {
       </svg>
 
       {hovered && (
-        <div className="og-surface og-surface--overlay absolute top-1 right-2 !rounded-[var(--og-radius-md)] px-3 py-2 text-xs pointer-events-none min-w-[140px]">
-          <div className="font-bold mb-1 text-foreground">{hovered.label}</div>
+        <div className="og-surface og-surface--overlay absolute top-1 right-2 !rounded-[var(--og-radius-md)] px-3 py-2 text-xs pointer-events-none min-w-[140px] flex flex-col gap-1">
+          <div className="font-bold text-foreground">{hovered.label}</div>
           <div className="flex items-center gap-2 tabular-nums text-foreground">
             <span className="w-2 h-2 rounded-xs bg-primary inline-block" />
             <span>

@@ -200,7 +200,7 @@ export function VercelProjectPage({
   const paused = !!proj.paused;
 
   return (
-    <div>
+    <div className="flex flex-col gap-6">
       <PageHeader
         title={proj.name}
         micro={(proj.framework || "VERCEL").toUpperCase()}
@@ -283,7 +283,7 @@ export function VercelProjectPage({
       <MigrateVercelModal open={migrateOpen} onOpenChange={setMigrateOpen} pid={pid} onToast={onToast} />
 
       {paused && (
-        <OgAlert variant="warning" title="Paused" className="mb-3">
+        <OgAlert variant="warning" title="Paused">
           Vercel isn&apos;t serving this project. Deployments are kept; Resume serves the current production deployment again.
         </OgAlert>
       )}
@@ -311,8 +311,10 @@ export function VercelProjectPage({
                   </td>
                   <td className="align-middle">
                     <div>
-                      <span className="font-mono text-xs mr-2">{shortHash(d.commit)}</span>
-                      <span>{d.message}</span>
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-mono text-xs">{shortHash(d.commit)}</span>
+                        <span>{d.message}</span>
+                      </div>
                     </div>
                     {d.branch && <div className="font-mono text-xs text-muted">{d.branch}</div>}
                   </td>
@@ -366,10 +368,10 @@ export function VercelProjectPage({
       </OgTable>
       </div>
 
-      <section className="mt-8 flex items-center justify-between gap-4 flex-wrap rounded-2xl border border-bad/25 bg-bad/[0.03] px-6 py-4">
-        <div>
+      <section className="flex items-center justify-between gap-4 flex-wrap rounded-2xl border border-bad/25 bg-bad/[0.03] px-6 py-4">
+        <div className="flex flex-col gap-1">
           <h3 className="m-0 text-sm font-semibold text-bad">Delete this project</h3>
-          <p className="m-0 mt-1 text-xs text-muted">
+          <p className="m-0 text-xs text-muted">
             Permanently removes it from Vercel with all deployments, domains and env variables. The GitHub repo stays.
           </p>
         </div>

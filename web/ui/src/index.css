@@ -191,9 +191,16 @@
   .og-card {
     min-width: 0;
   }
+  /* The card spaces its own contents, so nothing inside needs a margin */
   .og-card__body {
     min-width: 0;
     flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--og-gap);
+  }
+  .og-card__body > .og-button {
+    align-self: flex-start;
   }
   .og-card__head-row {
     display: flex;
@@ -201,7 +208,6 @@
     justify-content: space-between;
     gap: 0.75rem;
     flex-wrap: wrap;
-    margin-bottom: 0.25rem;
   }
   .og-card__footer--divided {
     padding-top: 0.75rem;

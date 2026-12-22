@@ -151,7 +151,7 @@ export function RenderServicePage({
   const toggling = pending === "suspend" || pending === "resume";
 
   return (
-    <div>
+    <div className="flex flex-col gap-6">
       <PageHeader
         title={svc.name}
         micro={(RENDER_TYPE[svc.type] || svc.type).toUpperCase()}
@@ -234,7 +234,7 @@ export function RenderServicePage({
       />
 
       {suspended && (
-        <OgAlert variant="warning" title="Suspended" className="mb-3">
+        <OgAlert variant="warning" title="Suspended">
           Render isn&apos;t running this service. Its settings and deploys are kept; Resume starts it again.
         </OgAlert>
       )}
@@ -258,8 +258,10 @@ export function RenderServicePage({
                   <tr key={d.id}>
                     <td className="align-middle"><StatusDot state={d.status} pulse={st === "running"} /></td>
                     <td className="align-middle">
-                      <span className="font-mono text-xs mr-2">{shortHash(d.commit)}</span>
-                      <span>{d.message}</span>
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-mono text-xs">{shortHash(d.commit)}</span>
+                        <span>{d.message}</span>
+                      </div>
                     </td>
                     <td className="align-middle"><OgBadge>{d.trigger || "—"}</OgBadge></td>
                     <td className="whitespace-nowrap align-middle">{d.createdAt ? ago(Date.parse(d.createdAt)) : "—"}</td>
@@ -284,10 +286,10 @@ export function RenderServicePage({
         </OgTable>
       </div>
 
-      <section className="mt-8 flex items-center justify-between gap-4 flex-wrap rounded-2xl border border-bad/25 bg-bad/[0.03] px-6 py-4">
-        <div>
+      <section className="flex items-center justify-between gap-4 flex-wrap rounded-2xl border border-bad/25 bg-bad/[0.03] px-6 py-4">
+        <div className="flex flex-col gap-1">
           <h3 className="m-0 text-sm font-semibold text-bad">Delete this service</h3>
-          <p className="m-0 mt-1 text-xs text-muted">
+          <p className="m-0 text-xs text-muted">
             Permanently removes it from Render with its deploys, env variables and any attached disk. The GitHub repo stays.
           </p>
         </div>

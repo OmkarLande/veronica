@@ -253,172 +253,178 @@ export function SettingsPage({
   if ((admin && !accounts) || !mcp) return <PageSkeleton cards={4} />;
 
   return (
-    <div>
+    <div className="flex flex-col gap-6">
       <PageHeader
         title="Settings"
         micro={admin ? "ACCOUNTS, APPEARANCE & MCP" : undefined}
         sub={admin ? "Secrets are AES-GCM encrypted at rest on the server and never returned in plain text." : "Your sign-in, the look of the dashboard, and the apps you connected."}
       />
 
-      <SectionTitle icon={<Shield className="w-3.5 h-3.5 text-arc" />}>Your sign-in</SectionTitle>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <OgCard>
-          <div className="og-card__head-row">
-            <h3 className="og-card__title flex items-center gap-2"><Shield className="w-4 h-4 text-arc" aria-hidden="true" />Two-factor login</h3>
-            <OgBadge variant={me.twoFactor ? "success" : undefined}>{me.twoFactor ? "On" : "Off"}</OgBadge>
-          </div>
-          <p className="text-xs text-muted m-0 mb-4">
-            {me.twoFactor
-              ? `Signing in needs your password and a code from your phone. You have ${me.recoveryLeft} of 10 recovery codes left. Setting it up again moves it to a new phone and gives you new recovery codes.`
-              : "Ask for a code from your phone after the password."}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <OgButton size="sm" onClick={() => setSetup2fa(true)}>{me.twoFactor ? "Set up again" : "Set up"}</OgButton>
-            {me.twoFactor && me.role === "member" && <OgButton size="sm" variant="ghost" onClick={turnOff2fa}>Turn off</OgButton>}
-          </div>
-        </OgCard>
-        <OgCard>
-          <div className="og-card__head-row">
-            <h3 className="og-card__title flex items-center gap-2"><LogOut className="w-4 h-4 text-arc" aria-hidden="true" />Sessions</h3>
-          </div>
-          <p className="text-xs text-muted m-0 mb-4">
-            Signed in as <b>{st.user(me.user)}</b>. A session ends by itself after 12 hours. If you left Veronica open somewhere, end all of them now.
-          </p>
-          <OgButton size="sm" onClick={signOutAll}>Sign out everywhere</OgButton>
-        </OgCard>
-        {me.role !== "owner" && (
+      <section className="flex flex-col gap-3">
+        <SectionTitle icon={<Shield className="w-3.5 h-3.5 text-arc" />}>Your sign-in</SectionTitle>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <OgCard>
             <div className="og-card__head-row">
-              <h3 className="og-card__title flex items-center gap-2"><KeyRound className="w-4 h-4 text-arc" aria-hidden="true" />Password</h3>
+              <h3 className="og-card__title flex items-center gap-2"><Shield className="w-4 h-4 text-arc" aria-hidden="true" />Two-factor login</h3>
+              <OgBadge variant={me.twoFactor ? "success" : undefined}>{me.twoFactor ? "On" : "Off"}</OgBadge>
             </div>
-            <p className="text-xs text-muted m-0 mb-4">A new password signs you out in every other browser.</p>
-            <OgButton size="sm" onClick={() => setPasswordOpen(true)}>Change password</OgButton>
-          </OgCard>
-        )}
-        {team && (
-          <OgCard>
-            <div className="og-card__head-row">
-              <h3 className="og-card__title flex items-center gap-2"><Users className="w-4 h-4 text-arc" aria-hidden="true" />Team</h3>
-            </div>
-            <p className="text-xs text-muted m-0 mb-4">
-              {team.people.length === 1 ? "Only you can sign in" : `${team.people.length} people can sign in`}
-              {team.invites.length > 0 && `, ${team.invites.length} open link${team.invites.length === 1 ? "" : "s"}`}. Invite people and choose which projects and databases they can reach.
+            <p className="text-xs text-muted m-0">
+              {me.twoFactor
+                ? `Signing in needs your password and a code from your phone. You have ${me.recoveryLeft} of 10 recovery codes left. Setting it up again moves it to a new phone and gives you new recovery codes.`
+                : "Ask for a code from your phone after the password."}
             </p>
-            <a href="#/settings/team" className="og-button og-button--sm">Manage team</a>
+            <div className="flex flex-wrap gap-2">
+              <OgButton size="sm" onClick={() => setSetup2fa(true)}>{me.twoFactor ? "Set up again" : "Set up"}</OgButton>
+              {me.twoFactor && me.role === "member" && <OgButton size="sm" variant="ghost" onClick={turnOff2fa}>Turn off</OgButton>}
+            </div>
           </OgCard>
-        )}
-      </div>
-
-      <SectionTitle icon={<SunMoon className="w-3.5 h-3.5 text-arc" />}>Appearance &amp; Streamer Mode</SectionTitle>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <OgCard>
-          <div className="og-card__head-row">
-            <h3 className="og-card__title flex items-center gap-2"><SunMoon className="w-4 h-4 text-arc" aria-hidden="true" />Theme, Mode &amp; Density</h3>
-            <OgBadge variant={6}>{OG_THEMES.find((t) => t.id === theme)?.label || theme}</OgBadge>
-          </div>
-          <div className="space-y-4">
-            <div>
-              <div className="text-sm font-medium mb-1">Design theme</div>
-              <div className="text-xs text-muted mb-3">
-                Switch OG UI theme across the entire panel without losing preferences.
+          <OgCard>
+            <div className="og-card__head-row">
+              <h3 className="og-card__title flex items-center gap-2"><LogOut className="w-4 h-4 text-arc" aria-hidden="true" />Sessions</h3>
+            </div>
+            <p className="text-xs text-muted m-0">
+              Signed in as <b>{st.user(me.user)}</b>. A session ends by itself after 12 hours. If you left Veronica open somewhere, end all of them now.
+            </p>
+            <OgButton size="sm" onClick={signOutAll}>Sign out everywhere</OgButton>
+          </OgCard>
+          {me.role !== "owner" && (
+            <OgCard>
+              <div className="og-card__head-row">
+                <h3 className="og-card__title flex items-center gap-2"><KeyRound className="w-4 h-4 text-arc" aria-hidden="true" />Password</h3>
               </div>
-              <div
-                role="radiogroup"
-                aria-label="Design theme"
-                className="grid grid-cols-1 sm:grid-cols-2 gap-2"
-              >
-                {OG_THEMES.map((t) => {
-                  const selected = theme === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => changeTheme(t.id)}
-                      className={cn(
-                        "og-surface !rounded-[var(--og-radius-md)] px-3 py-2 text-left transition-all cursor-pointer flex items-center gap-3 border",
-                        selected
-                          ? "!border-[var(--og-color-accent)] !bg-[color-mix(in_oklab,var(--og-color-accent)_8%,var(--og-surface-raised-fill))]"
-                          : "hover:!border-[var(--og-color-focus-ring)]"
-                      )}
-                    >
-                      <span
-                        data-og-theme={t.id}
-                        aria-hidden="true"
-                        className="w-8 h-6 shrink-0 rounded-[var(--og-radius-sm)] border border-[var(--og-surface-raised-border)] bg-[var(--og-color-bg)] flex items-center justify-center p-1 overflow-hidden"
+              <p className="text-xs text-muted m-0">A new password signs you out in every other browser.</p>
+              <OgButton size="sm" onClick={() => setPasswordOpen(true)}>Change password</OgButton>
+            </OgCard>
+          )}
+          {team && (
+            <OgCard>
+              <div className="og-card__head-row">
+                <h3 className="og-card__title flex items-center gap-2"><Users className="w-4 h-4 text-arc" aria-hidden="true" />Team</h3>
+              </div>
+              <p className="text-xs text-muted m-0">
+                {team.people.length === 1 ? "Only you can sign in" : `${team.people.length} people can sign in`}
+                {team.invites.length > 0 && `, ${team.invites.length} open link${team.invites.length === 1 ? "" : "s"}`}. Invite people and choose which projects and databases they can reach.
+              </p>
+              <a href="#/settings/team" className="og-button og-button--sm">Manage team</a>
+            </OgCard>
+          )}
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <SectionTitle icon={<SunMoon className="w-3.5 h-3.5 text-arc" />}>Appearance &amp; Streamer Mode</SectionTitle>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <OgCard>
+            <div className="og-card__head-row">
+              <h3 className="og-card__title flex items-center gap-2"><SunMoon className="w-4 h-4 text-arc" aria-hidden="true" />Theme, Mode &amp; Density</h3>
+              <OgBadge variant={6}>{OG_THEMES.find((t) => t.id === theme)?.label || theme}</OgBadge>
+            </div>
+            <div className="space-y-4">
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-1">
+                  <div className="text-sm font-medium">Design theme</div>
+                  <div className="text-xs text-muted">
+                    Switch OG UI theme across the entire panel without losing preferences.
+                  </div>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label="Design theme"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                >
+                  {OG_THEMES.map((t) => {
+                    const selected = theme === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => changeTheme(t.id)}
+                        className={cn(
+                          "og-surface !rounded-[var(--og-radius-md)] px-3 py-2 text-left transition-all cursor-pointer flex items-center gap-3 border",
+                          selected
+                            ? "!border-[var(--og-color-accent)] !bg-[color-mix(in_oklab,var(--og-color-accent)_8%,var(--og-surface-raised-fill))]"
+                            : "hover:!border-[var(--og-color-focus-ring)]"
+                        )}
                       >
-                        <span className="w-full h-full rounded-[3px] bg-[var(--og-surface-raised-fill)] border border-[var(--og-surface-raised-border)] flex items-center px-1 gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--og-color-accent)]" />
-                          <span className="w-2.5 h-1 rounded-full bg-[var(--og-color-text-muted)] opacity-45" />
+                        <span
+                          data-og-theme={t.id}
+                          aria-hidden="true"
+                          className="w-8 h-6 shrink-0 rounded-[var(--og-radius-sm)] border border-[var(--og-surface-raised-border)] bg-[var(--og-color-bg)] flex items-center justify-center p-1 overflow-hidden"
+                        >
+                          <span className="w-full h-full rounded-[3px] bg-[var(--og-surface-raised-fill)] border border-[var(--og-surface-raised-border)] flex items-center px-1 gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--og-color-accent)]" />
+                            <span className="w-2.5 h-1 rounded-full bg-[var(--og-color-text-muted)] opacity-45" />
+                          </span>
                         </span>
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-xs font-semibold text-foreground leading-tight">
-                          {t.label}
+                        <span className="min-w-0 flex-1 flex flex-col gap-1">
+                          <span className="block text-xs font-semibold text-foreground leading-tight">
+                            {t.label}
+                          </span>
+                          <span className="block text-xs text-muted truncate">
+                            {t.desc}
+                          </span>
                         </span>
-                        <span className="block text-xs text-muted truncate mt-1">
-                          {t.desc}
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-3 flex-wrap pt-1 border-t border-[var(--og-color-divider)]">
+                <div>
+                  <div className="text-sm font-medium">Color polarity</div>
+                  <div className="text-xs text-muted">Switch between light, dark, or OS preference.</div>
+                </div>
+                <OgSegmented
+                  label="Color mode"
+                  size="sm"
+                  value={mode}
+                  onValueChange={(v) => changeMode(v as "dark" | "light" | "auto")}
+                  options={[
+                    { value: "light", label: "Light" },
+                    { value: "dark", label: "Dark" },
+                    { value: "auto", label: "Auto" },
+                  ]}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div>
+                  <div className="text-sm font-medium">Interface density</div>
+                  <div className="text-xs text-muted">Adjust control height and card padding.</div>
+                </div>
+                <OgSegmented
+                  label="Density"
+                  size="sm"
+                  value={density}
+                  onValueChange={(v) => changeDensity(v as "comfortable" | "compact")}
+                  options={[
+                    { value: "comfortable", label: "Comfortable" },
+                    { value: "compact", label: "Compact" },
+                  ]}
+                />
               </div>
             </div>
-            <div className="flex items-center justify-between gap-3 flex-wrap pt-1 border-t border-[var(--og-color-divider)]">
-              <div>
-                <div className="text-sm font-medium">Color polarity</div>
-                <div className="text-xs text-muted">Switch between light, dark, or OS preference.</div>
-              </div>
-              <OgSegmented
-                label="Color mode"
-                size="sm"
-                value={mode}
-                onValueChange={(v) => changeMode(v as "dark" | "light" | "auto")}
-                options={[
-                  { value: "light", label: "Light" },
-                  { value: "dark", label: "Dark" },
-                  { value: "auto", label: "Auto" },
-                ]}
-              />
-            </div>
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <div>
-                <div className="text-sm font-medium">Interface density</div>
-                <div className="text-xs text-muted">Adjust control height and card padding.</div>
-              </div>
-              <OgSegmented
-                label="Density"
-                size="sm"
-                value={density}
-                onValueChange={(v) => changeDensity(v as "comfortable" | "compact")}
-                options={[
-                  { value: "comfortable", label: "Comfortable" },
-                  { value: "compact", label: "Compact" },
-                ]}
-              />
-            </div>
-          </div>
-        </OgCard>
+          </OgCard>
 
-        <OgCard>
-          <div className="og-card__head-row">
-            <h3 className="og-card__title flex items-center gap-2"><EyeOff className="w-4 h-4 text-gold" aria-hidden="true" />Streamer Mode</h3>
-            <OgBadge variant={st.enabled ? "warning" : undefined}>{st.enabled ? "Active" : "Off"}</OgBadge>
-          </div>
-          <p className="text-xs text-muted mb-4">
-            Mask server IPs, domains, SSH host keys, repository owners, S3 buckets, audit IPs, and MCP URLs across the UI for safe screenshots and demos. Toggle anytime with <span className="font-mono">Shift+S</span>.
-          </p>
-          <OgSwitch
-            checked={st.enabled}
-            onChange={(e) => st.setEnabled(e.target.checked)}
-            label={st.enabled ? "Streamer mode enabled (sensitive values masked)" : "Enable Streamer mode"}
-          />
-        </OgCard>
-      </div>
+          <OgCard>
+            <div className="og-card__head-row">
+              <h3 className="og-card__title flex items-center gap-2"><EyeOff className="w-4 h-4 text-gold" aria-hidden="true" />Streamer Mode</h3>
+              <OgBadge variant={st.enabled ? "warning" : undefined}>{st.enabled ? "Active" : "Off"}</OgBadge>
+            </div>
+            <p className="text-xs text-muted">
+              Mask server IPs, domains, SSH host keys, repository owners, S3 buckets, audit IPs, and MCP URLs across the UI for safe screenshots and demos. Toggle anytime with <span className="font-mono">Shift+S</span>.
+            </p>
+            <OgSwitch
+              checked={st.enabled}
+              onChange={(e) => st.setEnabled(e.target.checked)}
+              label={st.enabled ? "Streamer mode enabled (sensitive values masked)" : "Enable Streamer mode"}
+            />
+          </OgCard>
+        </div>
+      </section>
 
-      {accounts && (<>
+      {accounts && <section className="flex flex-col gap-3">
       <SectionTitle icon={<Cloud className="w-3.5 h-3.5 text-arc" />}>Connected accounts</SectionTitle>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         {KINDS.map((k) => {
@@ -429,7 +435,7 @@ export function SettingsPage({
                 <h3 className="og-card__title flex items-center gap-2">{k.icon}{k.title}<OgBadge>{mine.length}</OgBadge></h3>
                 <OgButton size="sm" onClick={() => setEditing({ kind: k.kind, account: null })}><Plus className="w-3.5 h-3.5" aria-hidden="true" />Add</OgButton>
               </div>
-              <p className="text-xs text-muted mb-3">{k.blurb}</p>
+              <p className="text-xs text-muted">{k.blurb}</p>
               {mine.length === 0 ? (
                 <OgEmptyState compact title="Nothing connected yet." />
               ) : (
@@ -439,7 +445,7 @@ export function SettingsPage({
                       <div className="min-w-0 flex-1">
                         <div className="font-semibold text-sm truncate">
                           {st.account(a.name)}
-                          {i === 0 && mine.length > 1 && <span className="ml-2 text-xs font-medium uppercase tracking-wider text-muted">default</span>}
+                          {i === 0 && mine.length > 1 && <>{" "}<span className="text-xs font-medium uppercase tracking-wider text-muted">default</span></>}
                         </div>
                         <div className="text-xs text-muted truncate">{summary(a)}</div>
                       </div>
@@ -476,7 +482,7 @@ export function SettingsPage({
           <div className="og-card__head-row">
             <h3 className="og-card__title flex items-center gap-2"><Bell className="w-4 h-4" aria-hidden="true" />Notification channels</h3>
           </div>
-          <p className="text-xs text-muted mb-3">Alerts go to every channel here, except for projects with channels of their own. Pick the events under Notification events.</p>
+          <p className="text-xs text-muted">Alerts go to every channel here, except for projects with channels of their own. Pick the events under Notification events.</p>
           <NotifyChannels
             base="/api/notifications/channels"
             empty="Add Discord, a webhook, Telegram or email to get alerts."
@@ -490,11 +496,11 @@ export function SettingsPage({
           <div className="og-card__head-row">
             <h3 className="og-card__title flex items-center gap-2"><Bell className="w-4 h-4" aria-hidden="true" />Notification events</h3>
           </div>
-          <p className="text-xs text-muted mb-3">Choose which events reach the notification channels. Env variable values are never sent, only names.</p>
+          <p className="text-xs text-muted">Choose which events reach the notification channels. Env variable values are never sent, only names.</p>
           <div className="space-y-3">
             {NOTIFY_EVENTS.map((g) => (
-              <div key={g.group}>
-                <div className="text-xs font-semibold uppercase tracking-wider text-muted mb-2">{g.group}</div>
+              <div className="flex flex-col gap-2" key={g.group}>
+                <div className="text-xs font-semibold uppercase tracking-wider text-muted">{g.group}</div>
                 <div className="flex flex-col items-start gap-2">
                   {g.items.map(([kind, label]) => (
                     <OgSwitch key={kind} checked={!!notifyOn[kind]} onChange={(e) => void toggleNotify(kind, e.target.checked)} label={label} />
@@ -510,7 +516,7 @@ export function SettingsPage({
             <h3 className="og-card__title flex items-center gap-2"><BrandIcon name="github" className="w-4 h-4 text-foreground" />GitHub (all repos)</h3>
             <OgBadge variant={hasGit ? "success" : undefined}>{hasGit ? "Configured" : "Not set"}</OgBadge>
           </div>
-          <p className="text-xs text-muted mb-3">
+          <p className="text-xs text-muted">
             Fallback for projects without their own token, used only for github.com repos. Create a fine-grained token with read-only <b>Contents</b>.
           </p>
           <form onSubmit={(e) => { e.preventDefault(); void saveGit(); }} className="flex flex-col gap-4">
@@ -525,51 +531,57 @@ export function SettingsPage({
           </form>
         </OgCard>
       </div>
-      </>)}
+      </section>}
 
-      <SectionTitle icon={<Cpu className="w-3.5 h-3.5 text-arc" />}>Claude &amp; AI apps (MCP)</SectionTitle>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <OgCard>
-          <div className="og-card__head-row">
-            <h3 className="og-card__title flex items-center gap-2"><Cpu className="w-4 h-4 text-arc" aria-hidden="true" />Connect Claude</h3>
-          </div>
-          <p className="text-xs text-muted mb-3">
-            Claude.ai / Desktop / mobile: <b>Settings → Connectors → Add custom connector</b>, paste the URL, then approve on Veronica's sign-in page.
-          </p>
-          <div className="text-xs text-muted mb-1">MCP server URL</div>
-          <SecretCopyBox value={mcp.mcpUrl} onCopied={() => onToast("MCP URL copied")} />
-          <div className="text-xs text-muted mb-1">Claude Code</div>
-          <SecretCopyBox
-            value={`claude mcp add --transport http veronica ${mcp.mcpUrl}`}
-            onCopied={() => onToast("Command copied")}
-          />
-        </OgCard>
-
-        <OgCard>
-          <div className="og-card__head-row">
-            <h3 className="og-card__title flex items-center gap-2"><Shield className="w-4 h-4 text-arc" aria-hidden="true" />Connected apps</h3>
-          </div>
-          {mcp.apps.length ? (
-            <div className="divide-y divide-[var(--og-color-divider)]">
-              {mcp.apps.map((a) => (
-                <div key={a.clientId} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-                  <div>
-                    <strong className="text-sm">{a.name}</strong>
-                    <div className="text-xs text-muted">
-                      since {ago(a.since)} · {a.scope.includes("write") ? "read + changes" : "read-only"}
-                    </div>
-                  </div>
-                  <OgButton size="sm" variant="danger" onClick={() => revokeApp(a.clientId, a.name)}>
-                    Revoke
-                  </OgButton>
-                </div>
-              ))}
+      <section className="flex flex-col gap-3">
+        <SectionTitle icon={<Cpu className="w-3.5 h-3.5 text-arc" />}>Claude &amp; AI apps (MCP)</SectionTitle>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <OgCard>
+            <div className="og-card__head-row">
+              <h3 className="og-card__title flex items-center gap-2"><Cpu className="w-4 h-4 text-arc" aria-hidden="true" />Connect Claude</h3>
             </div>
-          ) : (
-            <OgEmptyState compact title="Nothing connected yet." />
-          )}
-        </OgCard>
-      </div>
+            <p className="text-xs text-muted">
+              Claude.ai / Desktop / mobile: <b>Settings → Connectors → Add custom connector</b>, paste the URL, then approve on Veronica's sign-in page.
+            </p>
+            <div className="flex flex-col gap-1">
+              <div className="text-xs text-muted">MCP server URL</div>
+              <SecretCopyBox value={mcp.mcpUrl} onCopied={() => onToast("MCP URL copied")} />
+            </div>
+            <div className="flex flex-col gap-1">
+              <div className="text-xs text-muted">Claude Code</div>
+              <SecretCopyBox
+                value={`claude mcp add --transport http veronica ${mcp.mcpUrl}`}
+                onCopied={() => onToast("Command copied")}
+              />
+            </div>
+          </OgCard>
+
+          <OgCard>
+            <div className="og-card__head-row">
+              <h3 className="og-card__title flex items-center gap-2"><Shield className="w-4 h-4 text-arc" aria-hidden="true" />Connected apps</h3>
+            </div>
+            {mcp.apps.length ? (
+              <div className="divide-y divide-[var(--og-color-divider)]">
+                {mcp.apps.map((a) => (
+                  <div key={a.clientId} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                    <div>
+                      <strong className="text-sm">{a.name}</strong>
+                      <div className="text-xs text-muted">
+                        since {ago(a.since)} · {a.scope.includes("write") ? "read + changes" : "read-only"}
+                      </div>
+                    </div>
+                    <OgButton size="sm" variant="danger" onClick={() => revokeApp(a.clientId, a.name)}>
+                      Revoke
+                    </OgButton>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <OgEmptyState compact title="Nothing connected yet." />
+            )}
+          </OgCard>
+        </div>
+      </section>
 
       {passwordOpen && <PasswordDialog user={me.user} onClose={() => setPasswordOpen(false)} onSaved={() => { setPasswordOpen(false); onToast("Password changed"); }} />}
       {setup2fa && (
@@ -596,13 +608,15 @@ export function SettingsPage({
       )}
       {deleting && (
         <OgDialog open onOpenChange={(o) => !o && setDeleting(null)} title="Remove account" className="og-dialog--danger">
-          <p className="text-sm m-0 mb-2">
-            Remove <b>{deleting.name}</b>? Only the saved key is deleted from Veronica, nothing in the bucket or account is touched.
-            {" "}Removal is refused while share links or databases still use it.
-          </p>
-          <div className="flex justify-end gap-2 mt-4">
-            <OgButton variant="danger" onClick={() => remove(deleting)}>Remove</OgButton>
-            <OgButton onClick={() => setDeleting(null)}>Cancel</OgButton>
+          <div className="flex flex-col gap-4">
+            <p className="text-sm m-0">
+              Remove <b>{deleting.name}</b>? Only the saved key is deleted from Veronica, nothing in the bucket or account is touched.
+              {" "}Removal is refused while share links or databases still use it.
+            </p>
+            <div className="flex justify-end gap-2">
+              <OgButton variant="danger" onClick={() => remove(deleting)}>Remove</OgButton>
+              <OgButton onClick={() => setDeleting(null)}>Cancel</OgButton>
+            </div>
           </div>
         </OgDialog>
       )}

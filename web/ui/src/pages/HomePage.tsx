@@ -1041,14 +1041,22 @@ export function HomePage({
 
       {/* Footer */}
       <footer className="vero-home-reveal og-surface flex items-center justify-between gap-4 flex-wrap px-6 sm:px-6 py-6 text-xs text-muted">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
           <img src="/logo.svg" alt="" className="w-5 h-5" />
           <span className="font-bold tracking-[0.14em] text-foreground">VERONICA</span>
           <span>· Self-hosted Docker &amp; Cloud PaaS · MIT licensed</span>
-          <span>
-            · by{" "}
-            <a href="https://about.ogom.in" rel="author" className="hover:text-foreground underline underline-offset-2">
+          <span className="basis-full">
+            Built by{" "}
+            <a className="hover:text-foreground underline underline-offset-2" href="https://about.ogom.in/" rel="author">
               Omkar Lande
+            </a>{" "}
+            · Powered by{" "}
+            <a className="hover:text-foreground underline underline-offset-2" href="https://veronica.ogom.in/">
+              Veronica
+            </a>{" "}
+            · Designed by{" "}
+            <a className="hover:text-foreground underline underline-offset-2" href="https://ui.ogom.in/">
+              OG UI
             </a>
           </span>
         </div>

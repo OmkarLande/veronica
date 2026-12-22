@@ -85,13 +85,13 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
     const target = e.target || "";
     const detail = e.detail || "";
     if (cat !== "all" && !action.startsWith(cat)) return false;
-    const isMcp = user.startsWith("mcp:");
+    const isMcp = !!e.client || user.startsWith("mcp:");
     const isSys = user === "veronica" || user === "github" || user === "oauth";
     if (actorFilter === "mcp" && !isMcp) return false;
     if (actorFilter === "system" && !isSys) return false;
     if (actorFilter === "human" && (isMcp || isSys)) return false;
     if (outcomeFilter === "alerts" && !isAlertAction(action)) return false;
-    if (needle && !`${user} ${ip} ${action} ${target} ${detail}`.toLowerCase().includes(needle)) return false;
+    if (needle && !`${user} ${e.client ?? ""} ${ip} ${action} ${target} ${detail}`.toLowerCase().includes(needle)) return false;
     return true;
   });
 
@@ -231,7 +231,10 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
                     {user.startsWith("mcp:") ? (
                       <OgBadge variant="warning">{st.user(user)}</OgBadge>
                     ) : (
-                      <strong>{st.user(user) || "—"}</strong>
+                      <span className="inline-flex items-center gap-2">
+                        <strong>{st.user(user) || "—"}</strong>
+                        {e.client && <OgBadge variant="warning">via {e.client}</OgBadge>}
+                      </span>
                     )}
                   </td>
                   <td className="font-mono text-xs text-muted whitespace-nowrap align-middle">{ip ? st.ip(ip) : "—"}</td>

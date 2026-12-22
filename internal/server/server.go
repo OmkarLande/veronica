@@ -33,12 +33,8 @@ import (
 	"github.com/OmkarLande/veronica/internal/secure"
 	"github.com/OmkarLande/veronica/internal/servers"
 	"github.com/OmkarLande/veronica/internal/store"
+	"github.com/OmkarLande/veronica/internal/team"
 	"github.com/OmkarLande/veronica/internal/templates"
-)
-
-const (
-	sessionCookie = "vero_session"
-	sessionTTL    = 12 * time.Hour
 )
 
 var (
@@ -64,13 +60,16 @@ type Server struct {
 	web      fs.FS
 	Version  string
 	limiter  *loginLimiter
+	team     *team.Store
+	setupMu  sync.Mutex
+	setup    map[string]string // user ID -> two-factor secret shown on the setup page
 	routeMu  sync.Mutex
 }
 
 func New(cfg *config.Config, keys *secure.Keys, st *store.Store, au *audit.Log, web fs.FS) *Server {
 	s := &Server{
 		cfg: cfg, keys: keys, store: st, audit: au,
-		caddy: caddy.New(cfg.CaddyAdmin, cfg.ACMEEmail), web: web, limiter: newLoginLimiter(),
+		caddy: caddy.New(cfg.CaddyAdmin, cfg.ACMEEmail), web: web, limiter: newLoginLimiter(), setup: map[string]string{},
 	}
 	s.servers = servers.New(cfg.DataDir, st)
 	if err := s.servers.Sync(); err != nil {
@@ -90,6 +89,12 @@ func New(cfg *config.Config, keys *secure.Keys, st *store.Store, au *audit.Log, 
 	}
 	var err error
 	if s.oauth, err = oauth.Open(cfg.DataDir, extra); err != nil {
+		log.Fatalf("oauth state: %v", err)
+	}
+	if s.team, err = team.Open(cfg.DataDir, keys, cfg.AdminUser, cfg.AdminPasswordHash); err != nil {
+		log.Fatalf("team state: %v", err)
+	}
+	if err := s.oauth.AdoptLegacy(team.IDPrefix, s.team.Owner().ID); err != nil {
 		log.Fatalf("oauth state: %v", err)
 	}
 	s.backups.OnEvent = func(action, target, detail string) {
@@ -146,7 +151,7 @@ func (s *Server) Handler() http.Handler {
 
 	// authenticated API
 	api := http.NewServeMux()
-	api.HandleFunc("GET /api/me", s.me)
+	s.registerMe(api)
 	api.HandleFunc("GET /api/overview", s.overview)
 	api.HandleFunc("GET /api/containers", s.containers)
 	api.HandleFunc("POST /api/containers/{name}/{action}", s.containerAction)
@@ -186,10 +191,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/", s.requireAuth(api))
 	// Public: the landing page asks "signed in?" here, so signed-out visitors get a 200, not a 401 logged in the console.
 	mux.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
-		ok := false
-		if c, err := r.Cookie(sessionCookie); err == nil {
-			_, ok = s.keys.VerifySession(c.Value)
-		}
+		_, ok := s.session(r)
 		writeJSON(w, map[string]bool{"signedIn": ok})
 	})
 	s.api = api
@@ -233,31 +235,6 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-type ctxKey struct{}
-
-func (s *Server) requireAuth(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie(sessionCookie)
-		user, ok := "", false
-		if err == nil {
-			user, ok = s.keys.VerifySession(c.Value)
-		}
-		if !ok {
-			writeErr(w, http.StatusUnauthorized, "not logged in")
-			return
-		}
-		// CSRF: state-changing calls must carry a custom header, which a
-		// cross-site form or image can't send.
-		if r.Method != http.MethodGet && r.Header.Get("X-Veronica") != "1" {
-			writeErr(w, http.StatusForbidden, "missing X-Veronica header")
-			return
-		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, user)))
-	})
-}
-
-func userOf(r *http.Request) string { u, _ := r.Context().Value(ctxKey{}).(string); return u }
-
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -273,77 +250,8 @@ func clientIP(r *http.Request) string {
 }
 
 func (s *Server) record(r *http.Request, action, target, detail string) {
-	s.audit.Write(audit.Entry{User: userOf(r), IP: clientIP(r), Action: action, Target: target, Detail: detail})
-}
-
-// ---------- auth ----------
-
-type loginLimiter struct {
-	mu    sync.Mutex
-	fails map[string][]time.Time
-}
-
-func newLoginLimiter() *loginLimiter { return &loginLimiter{fails: map[string][]time.Time{}} }
-
-func (l *loginLimiter) blocked(ip string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	cut := time.Now().Add(-15 * time.Minute)
-	var recent []time.Time
-	for _, t := range l.fails[ip] {
-		if t.After(cut) {
-			recent = append(recent, t)
-		}
-	}
-	l.fails[ip] = recent
-	return len(recent) >= 5
-}
-
-func (l *loginLimiter) fail(ip string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.fails[ip] = append(l.fails[ip], time.Now())
-}
-
-func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	ip := clientIP(r)
-	if s.limiter.blocked(ip) {
-		writeErr(w, http.StatusTooManyRequests, "too many failed attempts; try again in 15 minutes")
-		return
-	}
-	var body struct{ Username, Password string }
-	if err := decode(r, &body); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	okUser := body.Username == s.cfg.AdminUser
-	okPass := secure.CheckPassword(s.cfg.AdminPasswordHash, body.Password)
-	if !okUser || !okPass {
-		s.limiter.fail(ip)
-		s.audit.Write(audit.Entry{User: body.Username, IP: ip, Action: "login.failed"})
-		time.Sleep(500 * time.Millisecond)
-		writeErr(w, http.StatusUnauthorized, "wrong username or password")
-		return
-	}
-	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: s.keys.SignSession(body.Username, sessionTTL), Path: "/",
-		HttpOnly: true, Secure: s.cfg.SecureCookie, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds()),
-	})
-	s.audit.Write(audit.Entry{User: body.Username, IP: ip, Action: "login"})
-	writeJSON(w, map[string]string{"user": body.Username})
-}
-
-func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1,
-		HttpOnly: true, Secure: s.cfg.SecureCookie, SameSite: http.SameSiteStrictMode})
-	writeJSON(w, map[string]bool{"ok": true})
-}
-
-func (s *Server) me(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]any{
-		"user": userOf(r), "routing": s.caddy.Enabled(), "publicUrl": s.publicURL(r),
-		"dashboardDomain": s.cfg.DashboardDomain, "hooksDomain": s.cfg.HooksDomain,
-	})
+	a := actorOf(r)
+	s.audit.Write(audit.Entry{User: a.User.Username, UserID: a.User.ID, Client: a.Via, IP: clientIP(r), Action: action, Target: target, Detail: detail})
 }
 
 // ---------- overview ----------
@@ -995,10 +903,10 @@ func (s *Server) deployProject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	trigger := "manual"
-	if strings.HasPrefix(userOf(r), "mcp:") {
+	if actorOf(r).Via != "" {
 		trigger = "mcp"
 	}
-	d, err := s.pipeline.Enqueue(p.ID, pipeline.EnqueueOpts{Trigger: trigger, By: userOf(r),
+	d, err := s.pipeline.Enqueue(p.ID, pipeline.EnqueueOpts{Trigger: trigger, By: actorOf(r).Label(),
 		Params: pipeline.Params{Branch: strings.TrimSpace(in.Branch), Ref: strings.TrimSpace(in.Commit), Env: in.Env}})
 	if err != nil {
 		code := http.StatusServiceUnavailable
@@ -1034,7 +942,7 @@ func (s *Server) rollbackProject(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "pick a commit from this project's deploy history")
 			return
 		}
-		d, err := s.pipeline.Enqueue(p.ID, pipeline.EnqueueOpts{Trigger: "rollback", By: userOf(r), Commit: body.Commit,
+		d, err := s.pipeline.Enqueue(p.ID, pipeline.EnqueueOpts{Trigger: "rollback", By: actorOf(r).Label(), Commit: body.Commit,
 			Message: "rollback to " + body.Commit[:7], Rollback: pipeline.RollbackRef + body.Commit})
 		if err != nil {
 			writeErr(w, http.StatusServiceUnavailable, err.Error())
@@ -1054,7 +962,7 @@ func (s *Server) rollbackProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "unknown image for this project")
 		return
 	}
-	d, err := s.pipeline.Enqueue(p.ID, pipeline.EnqueueOpts{Trigger: "rollback", By: userOf(r), Message: "rollback to " + body.Image, Rollback: body.Image})
+	d, err := s.pipeline.Enqueue(p.ID, pipeline.EnqueueOpts{Trigger: "rollback", By: actorOf(r).Label(), Message: "rollback to " + body.Image, Rollback: body.Image})
 	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return

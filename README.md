@@ -92,6 +92,19 @@ All settings live in `deploy/.env` (see [`deploy/.env.example`](deploy/.env.exam
 
 Everything else (S3, Vercel, Render, GitHub token, notification channels, servers) is set in the dashboard under **Settings**. A project can have its own notification channels, added on its page: its alerts then go only to those, not the global ones. It can also switch events on or off and set its own message template; anything it leaves on default follows Settings.
 
+### Two-factor login
+
+After the first sign-in Veronica asks you to scan a QR code with an authenticator app and to save ten recovery codes. From then on signing in, and connecting Claude, needs the password and a code. Connections you made earlier keep working.
+
+Lost the phone and the recovery codes? On the server, run:
+
+```bash
+cd /opt/veronica/src/deploy
+docker compose exec veronica veronica reset-2fa
+```
+
+This signs out every session and lets you set it up again with the password.
+
 ## Architecture
 
 ```
@@ -171,7 +184,7 @@ stages:
 
 ## Connect an AI agent (MCP)
 
-Add `https://<VERONICA_HOOKS_DOMAIN>/mcp` as a custom connector in Claude (or any MCP client with OAuth). You sign in on the dashboard and choose read-only or read + changes. Every tool call is audited as `mcp:<client>`.
+Add `https://<VERONICA_HOOKS_DOMAIN>/mcp` as a custom connector in Claude (or any MCP client with OAuth). You sign in on the dashboard and choose read-only or read + changes. Every tool call is audited under your name and the client you used.
 
 ## Contributing
 

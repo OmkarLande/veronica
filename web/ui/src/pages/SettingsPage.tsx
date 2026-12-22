@@ -13,17 +13,18 @@ import {
   OgTextarea,
   useOgTheme,
 } from "@og-ui/react";
-import { Bell, Cloud, Cpu, EyeOff, HardDrive, Pencil, Plus, Shield, SunMoon, Trash2 } from "lucide-react";
+import { Bell, Cloud, Cpu, EyeOff, HardDrive, LogOut, Pencil, Plus, Shield, SunMoon, Trash2 } from "lucide-react";
 import { SecretCopyBox } from "@/components/EntityChips";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
+import { TwoFactorSetup } from "@/components/TwoFactorSetup";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { useStreamer } from "@/lib/streamer";
-import { ago, cn, storage } from "@/lib/utils";
-import type { Account, AccountKind, MCPAppsResp, NotifyType } from "@/types";
+import { ago, cn, storage, dialogFocus } from "@/lib/utils";
+import type { Account, AccountKind, MCPAppsResp, MeInfo, NotifyType } from "@/types";
 
 const OG_THEMES = [
   { id: "clean", label: "Clean SaaS", desc: "Crisp borders & quiet hierarchy" },
@@ -85,9 +86,13 @@ const NOTIFY_EVENTS: { group: string; items: [string, string][] }[] = [
 const msg = (ex: unknown) => (ex instanceof Error ? ex.message : String(ex));
 
 export function SettingsPage({
+  me,
+  onMeChanged,
   refreshKey,
   onToast,
 }: {
+  me: MeInfo;
+  onMeChanged: () => void;
   refreshKey: number;
   onToast: (msg: string, bad?: boolean) => void;
 }) {
@@ -104,6 +109,7 @@ export function SettingsPage({
   const [editing, setEditing] = useState<{ kind: AccountKind; account: Account | null } | null>(null);
   const [deleting, setDeleting] = useState<Account | null>(null);
   const [testing, setTesting] = useState("");
+  const [setup2fa, setSetup2fa] = useState(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const [a, s, m] = await Promise.all([
@@ -214,6 +220,39 @@ export function SettingsPage({
     load();
   };
 
+  const signOutAll = async () => {
+    const { confirmed } = await confirmDialog({
+      title: "Sign out everywhere?",
+      description: "Every browser signed in as you, this one included, has to sign in again. Claude and other connected apps stay connected.",
+      confirmLabel: "Sign out everywhere",
+      variant: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      await api("POST", "/api/me/signout-all");
+      onMeChanged();
+    } catch (ex) {
+      onToast(msg(ex), true);
+    }
+  };
+
+  const turnOff2fa = async () => {
+    const { confirmed } = await confirmDialog({
+      title: "Turn off two-factor login?",
+      description: "Your password alone will be enough to sign in.",
+      confirmLabel: "Turn off",
+      variant: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      await api("DELETE", "/api/me/2fa");
+      onToast("Two-factor login is off");
+      onMeChanged();
+    } catch (ex) {
+      onToast(msg(ex), true);
+    }
+  };
+
   if (!accounts || !mcp) return <PageSkeleton cards={4} />;
 
   return (
@@ -223,6 +262,34 @@ export function SettingsPage({
         micro="ACCOUNTS, APPEARANCE & MCP"
         sub="Secrets are AES-GCM encrypted at rest on the server and never returned in plain text."
       />
+
+      <SectionTitle icon={<Shield className="w-3.5 h-3.5 text-arc" />}>Your sign-in</SectionTitle>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <OgCard>
+          <div className="og-card__head-row">
+            <h3 className="og-card__title flex items-center gap-2"><Shield className="w-4 h-4 text-arc" aria-hidden="true" />Two-factor login</h3>
+            <OgBadge variant={me.twoFactor ? "success" : undefined}>{me.twoFactor ? "On" : "Off"}</OgBadge>
+          </div>
+          <p className="text-xs text-muted m-0 mb-4">
+            {me.twoFactor
+              ? `Signing in needs your password and a code from your phone. You have ${me.recoveryLeft} of 10 recovery codes left. Setting it up again moves it to a new phone and gives you new recovery codes.`
+              : "Ask for a code from your phone after the password."}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <OgButton size="sm" onClick={() => setSetup2fa(true)}>{me.twoFactor ? "Set up again" : "Set up"}</OgButton>
+            {me.twoFactor && me.role === "member" && <OgButton size="sm" variant="ghost" onClick={turnOff2fa}>Turn off</OgButton>}
+          </div>
+        </OgCard>
+        <OgCard>
+          <div className="og-card__head-row">
+            <h3 className="og-card__title flex items-center gap-2"><LogOut className="w-4 h-4 text-arc" aria-hidden="true" />Sessions</h3>
+          </div>
+          <p className="text-xs text-muted m-0 mb-4">
+            Signed in as <b>{st.user(me.user)}</b>. A session ends by itself after 12 hours. If you left Veronica open somewhere, end all of them now.
+          </p>
+          <OgButton size="sm" onClick={signOutAll}>Sign out everywhere</OgButton>
+        </OgCard>
+      </div>
 
       <SectionTitle icon={<SunMoon className="w-3.5 h-3.5 text-arc" />}>Appearance &amp; Streamer Mode</SectionTitle>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -470,6 +537,16 @@ export function SettingsPage({
         </OgCard>
       </div>
 
+      {setup2fa && (
+        <OgDialog open onOpenChange={(o) => !o && setSetup2fa(false)} title="Set up two-factor login">
+          <TwoFactorSetup
+            onDone={() => {
+              setSetup2fa(false);
+              onMeChanged();
+            }}
+          />
+        </OgDialog>
+      )}
       {editing && (
         <AccountDialog
           kind={editing.kind}
@@ -551,7 +628,7 @@ export function AccountDialog({ kind, account, project, onClose, onSaved }: { ki
       title={`${account ? "Edit" : "Add"} ${meta.title.replace(/s$/, "")}`}
     >
       <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="space-y-3">
-        <OgInput label="Name" autoFocus value={f.name} onChange={set("name")} placeholder={isS3 ? "e.g. assets" : "e.g. personal"} />
+        <OgInput label="Name" ref={dialogFocus} value={f.name} onChange={set("name")} placeholder={isS3 ? "e.g. assets" : "e.g. personal"} />
         {isS3 && (
           <>
             <OgInput label="Endpoint (empty = AWS S3)" value={f.endpoint} onChange={set("endpoint")} placeholder="https://<account>.r2.cloudflarestorage.com" />

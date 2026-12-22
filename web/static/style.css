@@ -76,3 +76,5 @@ input:focus { outline: 2px solid var(--arc); outline-offset: 2px; }
 .consent-opt input { margin-top: 3px; }
 .consent-actions { display: flex; gap: 10px; margin-top: 16px; }
 .consent-actions .btn { flex: 1; }
+.recovery { margin: 0 0 12px; font-size: 13px; }
+.recovery summary { cursor: pointer; padding: 10px 0; color: var(--muted); }

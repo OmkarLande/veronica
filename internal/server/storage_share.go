@@ -193,7 +193,7 @@ func (s *Server) shareCreate(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		sh := store.Share{Token: base64.RawURLEncoding.EncodeToString(b), Key: in.Key, Account: s.account(r, "storage").ID, CreatedAt: time.Now(), CreatedBy: userOf(r)}
+		sh := store.Share{Token: base64.RawURLEncoding.EncodeToString(b), Key: in.Key, Account: s.account(r, "storage").ID, CreatedAt: time.Now(), CreatedBy: actorOf(r).Label()}
 		detail := "never expires"
 		if in.Seconds > 0 {
 			sh.ExpiresAt = sh.CreatedAt.Add(time.Duration(in.Seconds) * time.Second)

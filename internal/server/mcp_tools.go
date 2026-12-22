@@ -49,7 +49,7 @@ func (s *Server) mcpTools() []mcpTool {
 				}
 				dockerOK := dockerx.Ping(r.Context()) == nil
 				return map[string]any{
-					"user": g.User, "client": g.ClientName, "access": access, "scope": g.Scope,
+					"user": actorOf(r).User.Username, "client": g.ClientName, "access": access, "scope": g.Scope,
 					"veronica": s.Version, "dashboard": s.dashBase(r), "mcp": s.apiBase(r) + "/mcp",
 					"dockerReachable": dockerOK, "routing": s.caddy.Enabled(),
 					"counts": map[string]int{"projects": len(s.store.Projects()), "services": len(s.store.Services()), "databases": len(s.store.DBConns())},

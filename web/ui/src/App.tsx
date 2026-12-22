@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType } from "react";
-import { OgCard, OgKbd, OgSkeleton, OgSurface, useOgToast } from "@og-ui/react";
+import { OgButton, OgCard, OgKbd, OgSkeleton, OgSurface, useOgToast } from "@og-ui/react";
 import { CommandPalette } from "@/components/CommandPalette";
+import { PasswordCheck } from "@/components/PasswordCheck";
 import { Topbar, type NavKey } from "@/components/Topbar";
 import { api, loadTopology, setUnauthorizedHandler } from "@/lib/api";
 import { isEditableTarget } from "@/lib/shortcuts";
@@ -39,6 +40,7 @@ const StoragePage = lazyNamed(() => import("@/pages/StoragePage"), "StoragePage"
 const ServersPage = lazyNamed(() => import("@/pages/ServersPage"), "ServersPage");
 const SettingsPage = lazyNamed(() => import("@/pages/SettingsPage"), "SettingsPage");
 const ServicesPage = lazyNamed(() => import("@/pages/ServicesPage"), "ServicesPage");
+const TwoFactorSetup = lazyNamed(() => import("@/components/TwoFactorSetup"), "TwoFactorSetup");
 const VercelPage = lazyNamed(() => import("@/pages/VercelPage"), "VercelPage");
 const VercelProjectPage = lazyNamed(() => import("@/pages/VercelProjectPage"), "VercelProjectPage");
 
@@ -125,13 +127,17 @@ export function App() {
       .catch(() => {});
   }, []);
 
+  const refreshMe = useCallback(() => {
+    api<MeInfo>("GET", "/api/me").then(setMe, () => {}); // a 401 already signs out
+  }, []);
+
   const boot = useCallback(async () => {
     setCheckingAuth(true);
     try {
       const { signedIn } = await api<{ signedIn: boolean }>("GET", "/api/session");
       const m = signedIn ? await api<MeInfo>("GET", "/api/me") : null;
       setMe(m);
-      if (m) syncGraph();
+      if (m && !m.mustSetUp2fa) syncGraph();
     } catch {
       setMe(null);
     } finally {
@@ -358,8 +364,9 @@ export function App() {
   // Dashboard pages set their own title in PageHeader.
   const publicPage = !me || current.page === "home";
   useEffect(() => {
-    if (publicPage) document.title = current.page === "login" ? "Sign in · Veronica" : LANDING_TITLE;
-  }, [publicPage, current.page]);
+    if (publicPage) document.title = current.page === "home" || current.page === "overview" ? LANDING_TITLE : "Sign in · Veronica";
+    else if (me?.mustSetUp2fa) document.title = "Two-factor login · Veronica";
+  }, [publicPage, current.page, me]);
 
   const logout = async () => {
     await api("POST", "/api/logout").catch(() => {});
@@ -406,6 +413,28 @@ export function App() {
           void boot();
         }}
       />
+    );
+  }
+
+  if (me.mustSetUp2fa) {
+    return (
+      <Suspense fallback={null}>
+        <main className="min-h-screen grid place-items-center px-4 py-8">
+          <OgCard className="w-full max-w-[440px]">
+            <div className="flex flex-col gap-4">
+              <div className="flex items-center justify-between gap-2">
+                <h1 className="text-lg font-bold m-0">Set up two-factor login</h1>
+                <OgButton variant="ghost" size="sm" onClick={logout}>Log out</OgButton>
+              </div>
+              <p className="text-sm text-muted m-0">
+                {me.role === "owner" ? "You control every server connected here" : "Admins can reach every server"}, so a password alone isn't enough. This takes a minute.
+              </p>
+              <TwoFactorSetup onDone={() => void boot()} />
+            </div>
+          </OgCard>
+          <PasswordCheck />
+        </main>
+      </Suspense>
     );
   }
 
@@ -545,9 +574,11 @@ export function App() {
           />
         )}
         {current.page === "audit" && <AuditPage refreshKey={refreshKey} />}
-        {current.page === "settings" && <SettingsPage refreshKey={refreshKey} onToast={toast} />}
+        {current.page === "settings" && <SettingsPage me={me} onMeChanged={refreshMe} refreshKey={refreshKey} onToast={toast} />}
         </Suspense>
       </main>
+
+      <PasswordCheck />
 
       <CommandPalette
         open={cmdOpen}

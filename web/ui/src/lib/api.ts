@@ -10,6 +10,19 @@ import type {
 import { normServer } from "./graph";
 import { storage } from "./utils";
 
+/** An API refusal. code is set when the dashboard should react to it, not only show the message. */
+export class ApiError extends Error {
+  constructor(message: string, readonly code = "") {
+    super(message);
+  }
+}
+
+// Sensitive changes need a recent password: ask for it, then repeat the call. Set by PasswordCheck.
+let askPassword: (() => Promise<boolean>) | null = null;
+export function setPasswordPrompt(fn: (() => Promise<boolean>) | null) {
+  askPassword = fn;
+}
+
 let onUnauthorized: (() => void) | null = null;
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
@@ -52,7 +65,9 @@ export async function api<T>(
   }
   if (!res.ok) {
     const msg = (data && typeof data.error === "string" && data.error) || `${res.status} ${res.statusText}`;
-    throw new Error(msg);
+    const code = typeof data?.code === "string" ? data.code : "";
+    if (code === "confirm" && askPassword && (await askPassword())) return api<T>(method, path, body, signal);
+    throw new ApiError(msg, code);
   }
   return data as T;
 }

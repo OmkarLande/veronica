@@ -15,6 +15,7 @@ import (
 
 	"github.com/OmkarLande/veronica/internal/oauth"
 	"github.com/OmkarLande/veronica/internal/store"
+	"github.com/OmkarLande/veronica/internal/team"
 )
 
 // MCP over Streamable HTTP (JSON responses, stateless). Tools call the same
@@ -28,7 +29,7 @@ const mcpInstructions = `Veronica is a self-hosted control panel for deploying a
 - deploy_project and rollback_project are asynchronous: they return a deployment id; poll get_deployment until status is success or failed.
 - query_database is read-only unless you pass write: true (needs the "make changes" grant). Prefer SELECTs with LIMIT.
 - Services installed by Veronica are reachable from apps at vero-svc-<name>:<port>.
-- Changes are audited as mcp:<client name>. Deleting projects/services is only possible in the dashboard.`
+- Changes are audited under the name of the person who connected you, with your client name. Deleting projects/services is only possible in the dashboard.`
 
 type rpcReq struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -99,6 +100,17 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 		s.mcpUnauthorized(w, r, true)
 		return
 	}
+	user, ok := s.team.Get(grant.User)
+	if !ok || user.Disabled {
+		s.mcpUnauthorized(w, r, true)
+		return
+	}
+	// The owner is let through so connections from before two-factor login keep working.
+	if user.Role != team.Owner && user.MustSetUpTwoFactor() {
+		writeErr(w, http.StatusForbidden, "set up two-factor login in Veronica first")
+		return
+	}
+	s.team.Seen(user)
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "body too large")
@@ -106,7 +118,7 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	body = bytes.TrimSpace(body)
 	ctx := context.WithValue(r.Context(), mcpCtxKey{}, grant)
-	ctx = context.WithValue(ctx, ctxKey{}, "mcp:"+grant.ClientName)
+	ctx = context.WithValue(ctx, ctxKey{}, team.Actor{User: user, Via: grant.ClientName, Write: grant.CanWrite()})
 	r = r.WithContext(ctx)
 
 	var out []rpcResp
@@ -275,7 +287,7 @@ func (a args) boolean(k string) bool { v, _ := a[k].(bool); return v }
 
 // ---------------------------------------------------------------- calling the API
 
-// call invokes the internal API as the MCP client (audited as mcp:<name>).
+// call invokes the internal API as the MCP client (audited as the person, with the client name).
 func (s *Server) call(r *http.Request, method, path string, body any) (any, error) {
 	var rd io.Reader
 	if body != nil {

@@ -521,7 +521,7 @@ func (s *Server) dbQuery(w http.ResponseWriter, r *http.Request) {
 	if !readOnly {
 		// Writes are always audited with the statement.
 		s.record(r, "db.write", c.Name, detail)
-		s.notify(notify.Event{Kind: "db_write", Name: c.Name, Detail: detail, Title: "✏️ Write on " + c.Name + " by " + userOf(r), Body: detail})
+		s.notify(notify.Event{Kind: "db_write", Name: c.Name, Detail: detail, Title: "✏️ Write on " + c.Name + " by " + actorOf(r).Label(), Body: detail})
 	}
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())

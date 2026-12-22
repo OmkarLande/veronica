@@ -3,12 +3,16 @@ import gsap from "gsap";
 import { OgAlert, OgButton, OgInput, useOgTheme } from "@og-ui/react";
 import { Moon, Sun } from "lucide-react";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
-import { api } from "@/lib/api";
-import { storage } from "@/lib/utils";
+import { api, ApiError } from "@/lib/api";
+import { errorText, storage } from "@/lib/utils";
 
 export function LoginPage({ onSuccess, onBackHome }: { onSuccess: () => void; onBackHome?: () => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [step, setStep] = useState(""); // set once the password was right and a code is needed
+  const [code, setCode] = useState("");
+  const [recovery, setRecovery] = useState(false);
+  const codeRef = useRef<HTMLInputElement | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const { mode, setMode } = useOgTheme();
@@ -33,6 +37,17 @@ export function LoginPage({ onSuccess, onBackHome }: { onSuccess: () => void; on
     return () => mm.revert();
   }, []);
 
+  useEffect(() => {
+    if (step) codeRef.current?.focus();
+  }, [step, recovery]);
+
+  const restart = () => {
+    setStep("");
+    setCode("");
+    setPassword("");
+    setRecovery(false);
+  };
+
   const isDark =
     mode === "dark" ||
     (mode === "auto" && typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches);
@@ -48,12 +63,17 @@ export function LoginPage({ onSuccess, onBackHome }: { onSuccess: () => void; on
     setErr("");
     setBusy(true);
     try {
-      await api("POST", "/api/login", { username: username.trim(), password });
-      setUsername("");
-      setPassword("");
+      const res = await api<{ step?: string }>("POST", "/api/login", step ? { step, code } : { username: username.trim(), password });
+      if (res.step) {
+        setStep(res.step);
+        setPassword("");
+        return;
+      }
       onSuccess();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : String(ex));
+      setErr(errorText(ex));
+      if (ex instanceof ApiError && ex.code === "restart") restart();
+      else if (step) codeRef.current?.select();
     } finally {
       setBusy(false);
     }
@@ -97,28 +117,71 @@ export function LoginPage({ onSuccess, onBackHome }: { onSuccess: () => void; on
           Drop in. Suit up. Ship.
         </p>
 
-        <div className="space-y-3.5 text-left">
-          <OgInput
-            label="Username"
-            name="username"
-            autoComplete="username"
-            required
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-          />
-          <OgPasswordInput
-            label="Password"
-            name="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </div>
-
-        <OgButton type="submit" variant="primary" shine block loading={busy} className="mt-5">
-          {busy ? "Authenticating…" : "Authenticate"}
-        </OgButton>
+        {step ? (
+          <div className="flex flex-col gap-4 text-left">
+            <OgInput
+              key={recovery ? "recovery" : "app"}
+              ref={codeRef}
+              label={recovery ? "Recovery code" : "6-digit code from your authenticator app"}
+              name="code"
+              inputMode={recovery ? "text" : "numeric"}
+              autoComplete={recovery ? "off" : "one-time-code"}
+              spellCheck={false}
+              required
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              className="font-mono"
+            />
+            <OgButton type="submit" variant="primary" shine block loading={busy}>
+              Sign in
+            </OgButton>
+            <div className="flex flex-wrap justify-between gap-2">
+              <OgButton
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setRecovery(!recovery);
+                  setCode("");
+                  setErr("");
+                }}
+              >
+                {recovery ? "Use the app instead" : "Use a recovery code"}
+              </OgButton>
+              <OgButton
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setErr("");
+                  restart();
+                }}
+              >
+                Start over
+              </OgButton>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-4 text-left">
+            <OgInput
+              label="Username"
+              name="username"
+              autoComplete="username"
+              required
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+            <OgPasswordInput
+              label="Password"
+              name="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            <OgButton type="submit" variant="primary" shine block loading={busy}>
+              Sign in
+            </OgButton>
+          </div>
+        )}
 
         {err && (
           <OgAlert variant="danger" role="alert" className="mt-4 text-left">

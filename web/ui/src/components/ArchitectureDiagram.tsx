@@ -79,7 +79,7 @@ const ARCH_LAYERS: ArchLayer[] = [
     tag: "Claude · Codex · Gemini",
     network: "PKCE S256 · Scopes",
     desc: "Streamable JSON-RPC MCP server on the hooks domain with scoped read-only vs read+write grants and full audit logging.",
-    wire: "PKCE S256 OAuth → /mcp (30+ tools) · scoped grants audited as mcp:<client>",
+    wire: "PKCE S256 OAuth → /mcp (30+ tools) · every action audited by person and client",
     accent: "#a78bfa",
     icon: <Cpu className="w-4 h-4 text-[#a78bfa]" aria-hidden="true" />,
     nx: 538,

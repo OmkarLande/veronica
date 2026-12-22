@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pause, Trash2 } from "lucide-react";
 import { OgAlert, OgButton, OgDialog, OgInput } from "@og-ui/react";
+import { dialogFocus } from "@/lib/utils";
 
 export type LostStat = { label: string; value: string };
 
@@ -109,7 +110,7 @@ export function DangerDeleteModal({
               Type <code className="font-mono text-foreground select-all">{name}</code> to confirm
             </span>
           }
-          autoFocus
+          ref={dialogFocus}
           autoComplete="off"
           spellCheck={false}
           value={typed}

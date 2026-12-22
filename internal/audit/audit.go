@@ -12,7 +12,9 @@ import (
 
 type Entry struct {
 	Time   time.Time `json:"time"`
-	User   string    `json:"user"`
+	User   string    `json:"user"`             // the name at that time
+	UserID string    `json:"userId,omitempty"` // empty for Veronica itself and failed logins
+	Client string    `json:"client,omitempty"` // MCP client the person worked through
 	IP     string    `json:"ip"`
 	Action string    `json:"action"`
 	Target string    `json:"target"`

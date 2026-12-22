@@ -1,5 +1,6 @@
 import * as React from "react";
 import { OgButton, OgCheckbox, OgDialog, OgInput, type OgButtonProps } from "@og-ui/react";
+import { dialogFocus } from "@/lib/utils";
 
 export interface ConfirmOptions {
   title: string;
@@ -98,7 +99,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
                     Type <code className="font-mono text-foreground select-all">{opts.confirmText}</code> to confirm
                   </span>
                 }
-                autoFocus
+                ref={dialogFocus}
                 autoComplete="off"
                 spellCheck={false}
                 value={typed}

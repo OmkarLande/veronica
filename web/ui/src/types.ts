@@ -1,5 +1,11 @@
 export interface MeInfo {
   user: string;
+  id: string;
+  role: "owner" | "admin" | "member";
+  twoFactor: boolean;
+  /** The owner and admins can only open the setup page until two-factor login is on. */
+  mustSetUp2fa: boolean;
+  recoveryLeft: number;
   routing: boolean;
   publicUrl: string;
   dashboardDomain: string;
@@ -325,6 +331,8 @@ export interface MCPAppsResp {
 export interface AuditEntry {
   time: string;
   user: string;
+  /** The MCP client the person worked through. Older entries have "mcp:<client>" as user instead. */
+  client?: string;
   ip: string;
   action: string;
   target: string;

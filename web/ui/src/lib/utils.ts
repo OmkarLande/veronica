@@ -86,3 +86,9 @@ export function balancedCardSpan(index: number, count: number): string {
   if (rem === 1 && index >= count - 4) return "xl:col-span-3";
   return "xl:col-span-2";
 }
+
+export const errorText = (ex: unknown): string => (ex instanceof Error ? ex.message : String(ex));
+
+/** Use as `ref` on the field a dialog should start in. React's autoFocus runs before the
+ * dialog opens and is then lost; the attribute is what the browser reads when it opens. */
+export const dialogFocus = (el: HTMLElement | null): void => el?.setAttribute("autofocus", "");

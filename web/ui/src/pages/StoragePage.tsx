@@ -40,7 +40,7 @@ import { AccountPicker } from "@/components/AccountPicker";
 import { api, withAccount } from "@/lib/api";
 import { isEditableTarget } from "@/lib/shortcuts";
 import { useStreamer } from "@/lib/streamer";
-import { ago, cn, fmtBytes, storage } from "@/lib/utils";
+import { ago, cn, fmtBytes, storage, dialogFocus } from "@/lib/utils";
 
 interface Listing {
   bucket: string;
@@ -700,7 +700,7 @@ function NameDialog({ title, initial, hint, onClose, onSubmit }: { title: string
   return (
     <OgDialog open onOpenChange={(o) => !o && onClose()} title={title}>
       <form onSubmit={(e) => { e.preventDefault(); onSubmit(v); }} className="space-y-3">
-        <OgInput autoFocus aria-label={title} value={v} onChange={(e) => setV(e.target.value)} hint={hint} />
+        <OgInput ref={dialogFocus} aria-label={title} value={v} onChange={(e) => setV(e.target.value)} hint={hint} />
         <div className="flex justify-end gap-2">
           <OgButton onClick={onClose}>Cancel</OgButton>
           <OgButton variant="primary" type="submit">OK</OgButton>

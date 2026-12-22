@@ -44,7 +44,7 @@ type token struct {
 	Hash      string    `json:"hash"`
 	Kind      string    `json:"kind"` // access | refresh
 	ClientID  string    `json:"clientId"`
-	User      string    `json:"user"`
+	User      string    `json:"user"` // user ID
 	Scope     string    `json:"scope"`
 	ExpiresAt time.Time `json:"expiresAt"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -345,6 +345,23 @@ func (s *Server) issue(clientID, user, scope string) (*TokenResponse, *Error) {
 		return nil, &Error{"server_error", err.Error()}
 	}
 	return &TokenResponse{AccessToken: access, TokenType: "Bearer", ExpiresIn: int(AccessTTL.Seconds()), RefreshToken: refresh, Scope: scope}, nil
+}
+
+// AdoptLegacy gives tokens from before teams, which hold a username, to the owner. Only
+// one person could sign in then. New tokens hold an ID starting with idPrefix.
+func (s *Server) AdoptLegacy(idPrefix, ownerID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := false
+	for _, t := range s.Tokens {
+		if !strings.HasPrefix(t.User, idPrefix) {
+			t.User, changed = ownerID, true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return s.save()
 }
 
 // Validate resolves a bearer access token.

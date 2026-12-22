@@ -71,7 +71,7 @@ export function StageMatrix({
                   </a>
                   <StatusDot state={d.status} pulse />
                 </div>
-                <div className="font-mono text-[11.5px] text-muted mt-0.5">
+                <div className="font-mono text-xs text-muted mt-0.5">
                   {d.branch || ""}
                   {d.commit ? ` · ${shortHash(d.commit)}` : ""}
                 </div>
@@ -97,7 +97,7 @@ export function StageMatrix({
                     )}
                   >
                     <span className="block text-[13px]">{stageIcon[st.status] || ""}</span>
-                    <span className="font-mono text-[11px] opacity-85">{stageDuration(st)}</span>
+                    <span className="font-mono text-xs opacity-85">{stageDuration(st)}</span>
                   </td>
                 );
               })}
@@ -145,7 +145,7 @@ export function PipelineBar({
             <span className="font-semibold text-[13px] whitespace-nowrap">
               {stageIcon[st.status] || ""} {st.name}
             </span>
-            <span className="font-mono text-[11px] text-muted">{stageDuration(st) || st.status}</span>
+            <span className="font-mono text-xs text-muted">{stageDuration(st) || st.status}</span>
           </button>
           {i < stages.length - 1 && <span className="text-muted text-sm">→</span>}
         </div>

@@ -216,7 +216,7 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
                 </div>
                 <div className="og-surface og-surface--inset grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
                   <div className="min-w-0">
-                    <span className="text-[11px] text-muted block">URL</span>
+                    <span className="text-xs text-muted block">URL</span>
                     {s.url ? (
                       <a href={s.url} target="_blank" rel="noopener" className="text-arc hover:underline truncate block">
                         {st.domain(s.url.replace(/^https?:\/\//, ""))}
@@ -226,7 +226,7 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
                     )}
                   </div>
                   <div className="min-w-0">
-                    <span className="text-[11px] text-muted block">Runtime · region</span>
+                    <span className="text-xs text-muted block">Runtime · region</span>
                     <span className="text-muted-fg block truncate">{[s.runtime, s.region].filter(Boolean).join(" · ") || "—"}</span>
                   </div>
                 </div>

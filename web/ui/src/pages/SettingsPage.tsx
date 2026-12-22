@@ -272,7 +272,7 @@ export function SettingsPage({
                         <span className="block text-xs font-semibold text-foreground leading-tight">
                           {t.label}
                         </span>
-                        <span className="block text-[10.5px] text-muted truncate mt-0.5">
+                        <span className="block text-xs text-muted truncate mt-0.5">
                           {t.desc}
                         </span>
                       </span>
@@ -353,7 +353,7 @@ export function SettingsPage({
                       <div className="min-w-0 flex-1">
                         <div className="font-semibold text-sm truncate">
                           {st.account(a.name)}
-                          {i === 0 && mine.length > 1 && <span className="ml-2 text-[10px] font-medium uppercase tracking-wider text-muted">default</span>}
+                          {i === 0 && mine.length > 1 && <span className="ml-2 text-xs font-medium uppercase tracking-wider text-muted">default</span>}
                         </div>
                         <div className="text-xs text-muted truncate">{summary(a)}</div>
                       </div>
@@ -394,7 +394,7 @@ export function SettingsPage({
           <div className="space-y-3">
             {NOTIFY_EVENTS.map((g) => (
               <div key={g.group}>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">{g.group}</div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">{g.group}</div>
                 <div className="space-y-1.5">
                   {g.items.map(([kind, label]) => (
                     <OgSwitch key={kind} checked={!!notifyOn[kind]} onChange={(e) => void toggleNotify(kind, e.target.checked)} label={label} />

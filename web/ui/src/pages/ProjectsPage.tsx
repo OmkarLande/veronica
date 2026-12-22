@@ -288,13 +288,13 @@ export function ProjectsPage({
 
                   <OgSurface variant="inset" className="grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
                     <div className="min-w-0">
-                      <span className="text-[11px] text-muted block">Mode &amp; Branch</span>
+                      <span className="text-xs text-muted block">Mode &amp; Branch</span>
                       <span className="font-medium text-muted-fg truncate block">
                         {compose ? "Compose" : "Image"} · {p.branch || "main"}
                       </span>
                     </div>
                     <div className="min-w-0">
-                      <span className="text-[11px] text-muted block">Domain / Auto</span>
+                      <span className="text-xs text-muted block">Domain / Auto</span>
                       <span className="font-medium text-muted-fg truncate block">
                         {p.domain ? (
                           <a href={`https://${p.domain}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-arc hover:underline">
@@ -311,7 +311,7 @@ export function ProjectsPage({
                   </OgSurface>
 
                   <div className="space-y-1.5">
-                    <span className="text-[10.5px] uppercase tracking-wider text-muted block">
+                    <span className="text-xs uppercase tracking-wider text-muted block">
                       Connected Containers &amp; Data
                     </span>
                     <div className="flex flex-wrap gap-1.5 items-center">

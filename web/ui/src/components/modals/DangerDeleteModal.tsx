@@ -83,7 +83,7 @@ export function DangerDeleteModal({
           <ul className="m-0 pl-0 list-none grid grid-cols-3 gap-2 text-xs">
             {(stats || [{ label: "…", value: "…" }, { label: "…", value: "…" }, { label: "…", value: "…" }]).map((s, i) => (
               <li key={i} className="rounded-xl border border-bad/20 bg-bad/[0.05] px-3 py-2">
-                <span className="block text-[11px] text-muted">{s.label}</span>
+                <span className="block text-xs text-muted">{s.label}</span>
                 <span className="block text-base font-semibold text-foreground tabular-nums">{s.value}</span>
               </li>
             ))}

@@ -270,7 +270,7 @@ export function VercelPage({
 
                   <div className="og-surface og-surface--inset grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
                     <div className="min-w-0">
-                      <span className="text-[11px] text-muted block">Production</span>
+                      <span className="text-xs text-muted block">Production</span>
                       <span className="truncate block">
                         {p.prodUrl ? (
                           <a href={`https://${p.prodUrl}`} target="_blank" rel="noopener" className="text-arc hover:underline">
@@ -282,14 +282,14 @@ export function VercelPage({
                       </span>
                     </div>
                     <div className="min-w-0">
-                      <span className="text-[11px] text-muted block">Updated</span>
+                      <span className="text-xs text-muted block">Updated</span>
                       <span className="text-muted-fg block">{p.updatedAt ? ago(p.updatedAt) : "—"}</span>
                     </div>
                   </div>
 
                   {linked && (
                     <div className="space-y-1">
-                      <span className="text-[10.5px] uppercase tracking-wider text-muted block">Linked Veronica Project</span>
+                      <span className="text-xs uppercase tracking-wider text-muted block">Linked Veronica Project</span>
                       <ProjectChip project={linked} />
                     </div>
                   )}

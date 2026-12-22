@@ -289,7 +289,7 @@ export function DatabasesPage({
 
                   <div className="og-surface og-surface--inset grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
                     <div className="min-w-0">
-                      <span className="text-[11px] text-muted block">Backups</span>
+                      <span className="text-xs text-muted block">Backups</span>
                       <span className="font-medium text-muted-fg truncate block">
                         {d.backupSchedule === "off"
                           ? "Off"
@@ -297,7 +297,7 @@ export function DatabasesPage({
                       </span>
                     </div>
                     <div className="min-w-0">
-                      <span className="text-[11px] text-muted block">Last Backup</span>
+                      <span className="text-xs text-muted block">Last Backup</span>
                       <span className="font-medium text-muted-fg truncate block">{ago(d.lastBackupAt)}</span>
                     </div>
                   </div>

@@ -87,9 +87,9 @@ export function Topbar({
   return (
     <>
       <header className="og-navbar og-navbar--sticky og-surface--overlay !rounded-[var(--og-radius-lg)] !px-3 !py-2 !gap-2.5 z-30">
-        <a href="#/" className="og-navbar__brand shrink-0">
+        <a href="#/" aria-label="Veronica, overview" className="og-navbar__brand shrink-0">
           <img src="/logo.svg" alt="" className="w-7 h-7" />
-          <span className="text-[12px] font-extrabold tracking-[0.2em]">VERONICA</span>
+          <span className="hidden sm:inline text-xs font-extrabold tracking-[0.2em]">VERONICA</span>
         </a>
 
         <nav
@@ -103,9 +103,8 @@ export function Topbar({
                 key={item.key}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className="og-navbar__link inline-flex items-center gap-1.5 !px-2.5 !text-[12.5px] whitespace-nowrap"
+                className="og-navbar__link inline-flex items-center !px-2 !text-[13px] whitespace-nowrap"
               >
-                {item.icon}
                 <span>{item.label}</span>
               </a>
             );
@@ -133,7 +132,7 @@ export function Topbar({
             className="!gap-2 !px-2.5"
           >
             <Search className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline-flex items-center gap-1">
+            <span className="hidden sm:inline-flex xl:hidden 2xl:inline-flex items-center gap-1">
               <OgKbd className="!font-sans">⌘</OgKbd>
               <OgKbd>K</OgKbd>
             </span>
@@ -157,7 +156,7 @@ export function Topbar({
             )}
           >
             {st.enabled ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-            <span className="hidden md:inline text-xs">{st.enabled ? "Streamer ON" : "Streamer"}</span>
+            <span className="hidden md:inline xl:hidden text-xs">{st.enabled ? "Streamer ON" : "Streamer"}</span>
           </OgButton>
 
           <OgButton

@@ -150,7 +150,7 @@ export function OverviewPage({
                   <Activity className="w-4 h-4 text-primary" aria-hidden="true" />
                   Deployment Velocity
                 </h3>
-                <div className="flex items-center gap-3 text-[11.5px] text-muted">
+                <div className="flex items-center gap-3 text-xs text-muted">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-xs bg-arc inline-block" />
                     Total
@@ -170,7 +170,7 @@ export function OverviewPage({
                   <LayoutGrid className="w-4 h-4 text-arc" aria-hidden="true" />
                   Build Matrix
                 </h3>
-                <div className="flex items-center gap-2 text-[11px] text-muted">
+                <div className="flex items-center gap-2 text-xs text-muted">
                   <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-xs bg-ok" />OK</span>
                   <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-xs bg-bad" />Fail</span>
                   <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-xs bg-arc" />Run</span>
@@ -187,7 +187,7 @@ export function OverviewPage({
                   <Network className="w-4 h-4 text-arc" aria-hidden="true" />
                   Fleet Topology
                 </h3>
-                <a href="#/servers" className="font-mono text-[11px] uppercase tracking-wider text-muted hover:text-foreground">
+                <a href="#/servers" className="font-mono text-xs uppercase tracking-wider text-muted hover:text-foreground">
                   Servers →
                 </a>
               </div>
@@ -200,7 +200,7 @@ export function OverviewPage({
                   <Layers className="w-4 h-4 text-gold" aria-hidden="true" />
                   Project Units
                 </h3>
-                <a href="#/projects" className="font-mono text-[11px] uppercase tracking-wider text-muted hover:text-foreground">
+                <a href="#/projects" className="font-mono text-xs uppercase tracking-wider text-muted hover:text-foreground">
                   All {graph.projects.length} →
                 </a>
               </div>
@@ -225,7 +225,7 @@ export function OverviewPage({
                           <div className="text-[13px] font-semibold text-foreground truncate" title={p.name}>
                             {p.name}
                           </div>
-                          <div className="flex items-center gap-1 text-[11px] text-muted mt-0.5">
+                          <div className="flex items-center gap-1 text-xs text-muted mt-0.5">
                             <BrandIcon name={p.mode === "compose" ? "compose" : "projects"} className="w-3 h-3" />
                             <span className="truncate">{serverNameOf(p.serverId, graph.servers)}</span>
                           </div>
@@ -272,7 +272,7 @@ export function OverviewPage({
           </div>
 
           <div>
-            <div className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+            <div className="font-mono text-xs uppercase tracking-[0.12em] text-muted">
               {fleetLabel}
             </div>
             <div className="text-[40px] font-extrabold leading-[1.05] tracking-tight tabular-nums mt-1">
@@ -287,7 +287,7 @@ export function OverviewPage({
                 <button
                   type="button"
                   onClick={() => setCtrEpoch((e) => e + 1)}
-                  className="inline-flex items-center gap-1 text-[11px] text-gold hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs text-gold hover:underline cursor-pointer"
                   title="Remote server container poll timed out or aborted; click to retry"
                 >
                   <RefreshCw className="w-3 h-3" />

@@ -253,11 +253,11 @@ export function ServersPage({
 
                   <div className="og-surface og-surface--inset grid grid-cols-1 sm:grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
                     <div className="min-w-0">
-                      <span className="text-[11px] text-muted block">Default Network</span>
+                      <span className="text-xs text-muted block">Default Network</span>
                       <span className="font-mono text-muted-fg truncate block mt-0.5">{sv.network || "default"}</span>
                     </div>
                     <div className="min-w-0">
-                      <span className="text-[11px] text-muted block mb-1">Host Key</span>
+                      <span className="text-xs text-muted block mb-1">Host Key</span>
                       {sv.local ? (
                         <span className="font-mono text-muted-fg block">Local socket</span>
                       ) : fp ? (
@@ -276,7 +276,7 @@ export function ServersPage({
                   </div>
 
                   <div className="space-y-1.5">
-                    <span className="text-[10.5px] uppercase tracking-wider text-muted block">
+                    <span className="text-xs uppercase tracking-wider text-muted block">
                       Connected Resources ({totalConnected})
                     </span>
                     <div className="flex flex-wrap gap-1.5">

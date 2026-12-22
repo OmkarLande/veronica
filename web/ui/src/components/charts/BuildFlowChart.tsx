@@ -112,7 +112,7 @@ export function BuildFlowChart({ deployments }: { deployments: Deployment[] }) {
           return (
             <g key={v}>
               <line x1={padL} y1={y} x2={w - padR} y2={y} stroke="var(--og-color-divider)" strokeWidth={1} strokeDasharray="3 4" />
-              <text x={padL - 8} y={y + 3} textAnchor="end" fill="var(--og-color-text-muted)" className="font-mono text-[10px]">
+              <text x={padL - 8} y={y + 3} textAnchor="end" fill="var(--og-color-text-muted)" className="font-mono text-xs">
                 {v}
               </text>
             </g>
@@ -125,7 +125,7 @@ export function BuildFlowChart({ deployments }: { deployments: Deployment[] }) {
             y={h - 5}
             textAnchor="middle"
             fill="var(--og-color-text-muted)"
-            className="font-mono text-[10px]"
+            className="font-mono text-xs"
           >
             {days[idx].label}
           </text>
@@ -158,7 +158,7 @@ export function BuildFlowChart({ deployments }: { deployments: Deployment[] }) {
       </svg>
 
       {hovered && (
-        <div className="og-surface og-surface--overlay absolute top-1 right-2 !rounded-[var(--og-radius-md)] px-3 py-2 text-[11.5px] pointer-events-none min-w-[140px]">
+        <div className="og-surface og-surface--overlay absolute top-1 right-2 !rounded-[var(--og-radius-md)] px-3 py-2 text-xs pointer-events-none min-w-[140px]">
           <div className="font-bold mb-1 text-foreground">{hovered.label}</div>
           <div className="flex items-center gap-1.5 tabular-nums text-foreground">
             <span className="w-2 h-2 rounded-xs bg-primary inline-block" />

@@ -306,7 +306,7 @@ export function ServicesPage({
 
                   <div className="og-surface og-surface--inset grid grid-cols-2 gap-2.5 !rounded-[var(--og-radius-md)] px-3 py-2.5 text-xs">
                     <div className="min-w-0">
-                      <span className="text-[11px] text-muted block">Live Container</span>
+                      <span className="text-xs text-muted block">Live Container</span>
                       {liveCtr ? (
                         <div className="flex items-center gap-1.5 mt-0.5">
                           <StatusDot state={liveCtr.state} />
@@ -332,7 +332,7 @@ export function ServicesPage({
                       )}
                     </div>
                     <div className="min-w-0">
-                      <span className="text-[11px] text-muted block">Public Domain</span>
+                      <span className="text-xs text-muted block">Public Domain</span>
                       <span className="truncate block mt-0.5">
                         {s.domain ? (
                           <a href={`https://${s.domain}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-arc hover:underline">
@@ -436,7 +436,7 @@ export function ServicesPage({
             key={t.id}
             footer={
               <div className="og-card__footer--divided flex items-center gap-2">
-                <span className="text-[11.5px] text-muted">{t.public ? "Domain-ready" : "Internal network"}</span>
+                <span className="text-xs text-muted">{t.public ? "Domain-ready" : "Internal network"}</span>
                 <OgButton size="sm" variant="primary" onClick={() => onInstallTemplate(t)}>
                   <Plus className="w-3 h-3" aria-hidden="true" />
                   Install

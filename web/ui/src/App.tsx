@@ -42,6 +42,8 @@ const ServicesPage = lazyNamed(() => import("@/pages/ServicesPage"), "ServicesPa
 const VercelPage = lazyNamed(() => import("@/pages/VercelPage"), "VercelPage");
 const VercelProjectPage = lazyNamed(() => import("@/pages/VercelProjectPage"), "VercelProjectPage");
 
+const LANDING_TITLE = typeof document === "undefined" ? "" : document.title;
+
 function parseRoute(hash: string): { nav: NavKey; page: string; param?: string } {
   const [path, qs = ""] = (hash.replace(/^#/, "") || "/").split("?");
   if (path === "/storage") return { nav: "storage", page: "storage", param: new URLSearchParams(qs).get("p") ?? "" };
@@ -204,6 +206,15 @@ export function App() {
 
   const current = parseRoute(hash);
 
+  // A page change moves keyboard and screen-reader focus to the new page. Sub-folders in Storage stay on the same page.
+  const path = hash.split("?")[0];
+  const prevPath = useRef(path);
+  useEffect(() => {
+    if (prevPath.current === path) return;
+    prevPath.current = path;
+    mainRef.current?.focus({ preventScroll: true });
+  }, [path]);
+
   useEffect(() => {
     const clearChord = () => {
       setChord(null);
@@ -344,6 +355,12 @@ export function App() {
     };
   }, [me, anyModalOpen, chord, current.nav, syncGraph, bumpRefresh, openNewProject, openNewDb, toast, toggleStreamer]);
 
+  // Dashboard pages set their own title in PageHeader.
+  const publicPage = !me || current.page === "home";
+  useEffect(() => {
+    if (publicPage) document.title = current.page === "login" ? "Sign in · Veronica" : LANDING_TITLE;
+  }, [publicPage, current.page]);
+
   const logout = async () => {
     await api("POST", "/api/logout").catch(() => {});
     setMe(null);
@@ -410,6 +427,16 @@ export function App() {
   return (
     <Suspense fallback={null}>
     <div className="min-h-screen max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-20 flex flex-col gap-6">
+      <a
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault(); // the hash is the router
+          mainRef.current?.focus();
+        }}
+        className="og-button og-button--primary sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2"
+      >
+        Skip to content
+      </a>
       <Topbar
         activeNav={current.nav}
         user={me.user}
@@ -423,7 +450,7 @@ export function App() {
         onToggleStreamer={toggleStreamer}
       />
 
-      <main ref={mainRef} className="w-full min-w-0">
+      <main ref={mainRef} tabIndex={-1} className="w-full min-w-0 outline-none">
         <Suspense fallback={<OgSkeleton shape="text" className="w-40" />}>
         {current.page === "overview" && (
           <OverviewPage me={me} refreshKey={refreshKey} onNewProject={openNewProject} />

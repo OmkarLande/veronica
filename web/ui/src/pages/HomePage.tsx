@@ -561,7 +561,7 @@ export function HomePage({
             <OgStatus variant="success" pulse pill>
               SELF-HOSTED PAAS
             </OgStatus>
-            <OgBadge className="bg-transparent font-mono text-[11px]">
+            <OgBadge className="bg-transparent font-mono text-xs">
               SINGLE GO BINARY · MIT OPEN SOURCE
             </OgBadge>
           </div>
@@ -661,12 +661,12 @@ export function HomePage({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-ok shrink-0" aria-hidden="true" />
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-muted">ARC FLEET CORE</span>
+                  <span className="font-mono text-xs uppercase tracking-wider text-muted">ARC FLEET CORE</span>
                 </div>
                 <div className="text-[13px] font-bold text-foreground leading-tight mt-0.5 whitespace-nowrap">
                   100% Healthy Swap
                 </div>
-                <div className="text-[11px] text-muted mt-0.5 truncate">
+                <div className="text-xs text-muted mt-0.5 truncate">
                   Caddy TLS + rollback safety
                 </div>
               </div>
@@ -757,7 +757,7 @@ export function HomePage({
       >
         <div className="flex items-end justify-between gap-4 flex-wrap">
           <div>
-            <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+            <div className="font-mono text-xs uppercase tracking-[0.14em] text-muted">
               INTERACTIVE PRODUCT TOUR
             </div>
             <h2 className="m-0 font-[var(--og-font-display)] text-2xl sm:text-3xl font-bold tracking-tight mt-1">
@@ -765,7 +765,7 @@ export function HomePage({
             </h2>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <OgBadge className="bg-transparent font-mono text-[11px]">
+            <OgBadge className="bg-transparent font-mono text-xs">
               5 CORE SURFACES · SANITIZED SCREENS
             </OgBadge>
             <OgButton
@@ -812,7 +812,7 @@ export function HomePage({
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-foreground/75">
+                    <span className="font-mono text-xs uppercase tracking-[0.12em] text-foreground/75">
                       {s.eyebrow}
                     </span>
                     <OgBadge variant={selected ? 6 : undefined}>{`0${idx + 1}`}</OgBadge>
@@ -863,7 +863,7 @@ export function HomePage({
                     <strong className="text-foreground text-xs block truncate">{activeScreen.title}</strong>
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {activeScreen.callouts.map((pill) => (
-                        <OgBadge key={pill} className="font-mono text-[10.5px]">
+                        <OgBadge key={pill} className="font-mono text-xs">
                           {pill}
                         </OgBadge>
                       ))}
@@ -904,7 +904,7 @@ export function HomePage({
       <section id="home-features" className="scroll-mt-24 space-y-8">
         <div className="vero-home-reveal flex items-end justify-between gap-3 flex-wrap">
           <div>
-            <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+            <div className="font-mono text-xs uppercase tracking-[0.14em] text-muted">
               CAPABILITIES &amp; PIPELINES
             </div>
             <h2 className="m-0 font-[var(--og-font-display)] text-2xl sm:text-3xl font-bold tracking-tight mt-1">
@@ -931,7 +931,7 @@ export function HomePage({
               <p className="m-0 text-xs text-muted leading-relaxed flex-1">{f.desc}</p>
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {f.badges.map((b) => (
-                  <OgBadge key={b} className="font-mono text-[10.5px]">
+                  <OgBadge key={b} className="font-mono text-xs">
                     {b}
                   </OgBadge>
                 ))}
@@ -962,12 +962,12 @@ export function HomePage({
                   className="og-surface og-surface--inset !rounded-[var(--og-radius-md)] px-3 py-2 flex items-center justify-between gap-2 text-xs"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="font-mono text-[10.5px] text-muted w-4">{i + 1}.</span>
+                    <span className="font-mono text-xs text-muted w-4">{i + 1}.</span>
                     <span className="w-2 h-2 rounded-full bg-ok shrink-0" aria-hidden="true" />
                     <strong className="text-foreground">{stItem.name}</strong>
-                    <code className="font-mono text-[11px] text-muted truncate">{stItem.runner}</code>
+                    <code className="font-mono text-xs text-muted truncate">{stItem.runner}</code>
                   </div>
-                  <OgBadge variant={stItem.status === "live" ? "success" : undefined} className="font-mono text-[10.5px] shrink-0">
+                  <OgBadge variant={stItem.status === "live" ? "success" : undefined} className="font-mono text-xs shrink-0">
                     {stItem.time}
                   </OgBadge>
                 </div>
@@ -989,7 +989,7 @@ export function HomePage({
       {/* Enterprise Security & Trust Strip (Red Hat Style) */}
       <section className="vero-home-reveal space-y-5">
         <div>
-          <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+          <div className="font-mono text-xs uppercase tracking-[0.14em] text-muted">
             SECURITY POSTURE
           </div>
           <h2 className="m-0 font-[var(--og-font-display)] text-2xl sm:text-3xl font-bold tracking-tight mt-1">
@@ -1016,7 +1016,7 @@ export function HomePage({
       <section id="home-quickstart" className="vero-home-reveal scroll-mt-24 space-y-5">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
-            <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">QUICK START</div>
+            <div className="font-mono text-xs uppercase tracking-[0.14em] text-muted">QUICK START</div>
             <h2 className="m-0 font-[var(--og-font-display)] text-2xl font-bold mt-1">
               Launch in under a minute
             </h2>

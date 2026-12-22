@@ -51,9 +51,9 @@ export function FleetTopology({
                 <Server className="w-3.5 h-3.5 text-muted" />
                 <span>{sv.local ? "local" : sv.name}</span>
                 {sv.local ? (
-                  <OgBadge variant={6} className="text-[10px]">control</OgBadge>
+                  <OgBadge variant={6} className="text-xs">control</OgBadge>
                 ) : (
-                  <span className="font-mono text-[11px] font-normal text-muted">{st.host(sv.host)}</span>
+                  <span className="font-mono text-xs font-normal text-muted">{st.host(sv.host)}</span>
                 )}
               </a>
               <OgChip

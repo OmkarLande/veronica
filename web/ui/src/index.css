@@ -54,9 +54,12 @@
     margin: 0;
     min-height: 100%;
     font-family: var(--og-font);
-    font-size: 14px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+  }
+  /* The root keeps the browser's size: Tailwind and OG UI steps are rem, so p-4 is 16px. */
+  body {
+    font-size: 0.875rem;
   }
   h1,
   h2,
@@ -131,6 +134,9 @@
 }
 
 @layer components {
+  .og-segmented__count {
+    font-size: 0.75rem;
+  }
   .og-select--sm select {
     height: var(--og-control-h-sm);
     font-size: 0.75rem;

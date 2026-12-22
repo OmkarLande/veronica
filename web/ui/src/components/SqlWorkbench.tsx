@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { KeyRound, Play, RefreshCw } from "lucide-react";
 import { OgBadge, OgButton, OgDialog, OgEmptyState, OgInput, OgSwitch, OgTable } from "@og-ui/react";
 import { StatusDot } from "@/components/EntityChips";
 import { api } from "@/lib/api";
@@ -347,15 +347,15 @@ export function SqlWorkbench({
                 return (
                   <details key={`${t.schema}.${t.name}`} open={autoOpen} className="group">
                     <summary className="flex items-center gap-1.5 px-3.5 py-2 cursor-pointer select-none hover:bg-card-2/60 list-none">
-                      <span className="text-[10px] text-muted w-2.5 group-open:hidden">▸</span>
-                      <span className="text-[10px] text-muted w-2.5 hidden group-open:inline">▾</span>
+                      <span className="text-xs text-muted w-2.5 group-open:hidden">▸</span>
+                      <span className="text-xs text-muted w-2.5 hidden group-open:inline">▾</span>
                       <span className="text-arc mr-0.5">{t.kind === "view" ? "◫" : "▦"}</span>
                       <span className="flex-1 font-mono truncate">
                         {multiSchema && <span className="text-muted">{t.schema}.</span>}
                         {t.name}
                       </span>
                       {t.rowEstimate != null && (
-                        <span className="text-[11px] text-muted">~{t.rowEstimate.toLocaleString()}</span>
+                        <span className="text-xs text-muted">~{t.rowEstimate.toLocaleString()}</span>
                       )}
                       <button
                         type="button"
@@ -364,27 +364,29 @@ export function SqlWorkbench({
                           quickSelectTable(t);
                         }}
                         title="SELECT * … LIMIT 100"
-                        className="opacity-0 group-hover:opacity-100 rounded border border-border bg-card-2 px-1.5 py-0.5 text-[10px] hover:border-arc cursor-pointer"
+                        aria-label={`Preview the first 100 rows of ${t.name}`}
+                        className="grid place-items-center w-6 h-6 pointer-coarse:w-11 pointer-coarse:h-11 shrink-0 rounded border border-border bg-card-2 text-muted hover:text-foreground hover:border-arc cursor-pointer"
                       >
-                        ▶
+                        <Play className="w-3 h-3" aria-hidden="true" />
                       </button>
                     </summary>
                     {t.columns.map((c) => (
-                      <div
+                      <button
+                        type="button"
                         key={c.name}
                         onClick={() => editorRef.current?.insert(c.name)}
                         title="Insert column name"
-                        className="flex justify-between gap-2 pl-9 pr-3.5 py-1 font-mono text-[11.5px] cursor-pointer hover:bg-card-2/60 hover:text-arc"
+                        className="flex w-full items-center justify-between gap-2 text-left pointer-coarse:min-h-11 pl-9 pr-3.5 py-1 font-mono text-xs cursor-pointer hover:bg-card-2/60 hover:text-arc"
                       >
                         <span className="truncate">
-                          {c.pk && <span title="Primary key" className="mr-1 text-[10px]">🔑</span>}
+                          {c.pk && <KeyRound className="inline w-3 h-3 mr-1 text-gold" role="img" aria-label="Primary key" />}
                           {c.name}
                         </span>
-                        <span className="text-[11px] text-muted truncate max-w-[50%]">
+                        <span className="text-xs text-muted truncate max-w-[50%]">
                           {c.type}
                           {c.nullable ? "" : " ·nn"}
                         </span>
-                      </div>
+                      </button>
                     ))}
                   </details>
                 );
@@ -414,7 +416,7 @@ export function SqlWorkbench({
             <OgButton size="sm" variant="ghost" onClick={() => setHistOpen(true)}>
               History
             </OgButton>
-            <span className="hidden xl:inline text-[11px] text-muted">
+            <span className="hidden xl:inline text-xs text-muted">
               Ctrl+Enter run · Ctrl+Shift+Enter run all · Ctrl+Space complete
             </span>
           </div>
@@ -454,7 +456,7 @@ export function SqlWorkbench({
                             : "border-transparent text-muted hover:text-foreground"
                         )}
                       >
-                        <span className="inline-block min-w-[18px] px-1 mr-1.5 rounded bg-card-2 text-[11px] text-center">
+                        <span className="inline-block min-w-[18px] px-1 mr-1.5 rounded bg-card-2 text-xs text-center">
                           {i + 1}
                         </span>
                         {lbl}
@@ -487,7 +489,7 @@ export function SqlWorkbench({
                     </button>
                   )}
                   <span className="flex-1" />
-                  <span className="text-[11px] text-muted pr-2 whitespace-nowrap">total {totalMs} ms</span>
+                  <span className="text-xs text-muted pr-2 whitespace-nowrap">total {totalMs} ms</span>
                 </div>
 
                 {activeTab === -1 ? (
@@ -604,7 +606,7 @@ export function SqlWorkbench({
                           <table className="border-separate border-spacing-0 text-xs w-max min-w-full">
                             <thead>
                               <tr>
-                                <th className="sticky top-0 left-0 z-20 bg-card-2 px-3.5 py-2 text-right text-[11px] text-muted border-r border-b border-border">
+                                <th className="sticky top-0 left-0 z-20 bg-card-2 px-3.5 py-2 text-right text-xs text-muted border-r border-b border-border">
                                   #
                                 </th>
                                 {activeResult.columns.map((c, ci) => {
@@ -630,7 +632,7 @@ export function SqlWorkbench({
                                       className="sticky top-0 z-10 bg-card-2 px-3.5 py-2 text-left border-r border-b border-border cursor-pointer hover:bg-card select-none"
                                     >
                                       <div className="font-mono font-semibold text-foreground">{c.name}{mark}</div>
-                                      <div className="text-[10.5px] font-normal text-muted">{c.type}</div>
+                                      <div className="text-xs font-normal text-muted">{c.type}</div>
                                     </th>
                                   );
                                 })}
@@ -639,7 +641,7 @@ export function SqlWorkbench({
                             <tbody>
                               {shown.map(({ row, i }) => (
                                 <tr key={i} className="hover:bg-card-2/70">
-                                  <td className="sticky left-0 z-10 bg-card-2 px-3.5 py-1.5 text-right font-mono text-[11px] text-muted border-r border-b border-border">
+                                  <td className="sticky left-0 z-10 bg-card-2 px-3.5 py-1.5 text-right font-mono text-xs text-muted border-r border-b border-border">
                                     {i + 1}
                                   </td>
                                   {row.map((v, ci) => {

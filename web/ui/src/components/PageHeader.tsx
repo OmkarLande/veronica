@@ -14,6 +14,11 @@ export function PageHeader({
   actions?: React.ReactNode;
   breadcrumbs?: OgBreadcrumbItem[];
 }) {
+  const titleRef = React.useRef<HTMLSpanElement>(null);
+  React.useEffect(() => {
+    document.title = `${titleRef.current?.textContent ?? ""} · Veronica`;
+  }, [title]);
+
   return (
     <div className="mb-6">
       {breadcrumbs && breadcrumbs.length > 0 && (
@@ -25,10 +30,10 @@ export function PageHeader({
             <h1 className="m-0 font-[var(--og-font-display)] text-[24px] font-bold tracking-tight flex items-center gap-2.5 flex-wrap">
               <span className="font-medium tracking-wider text-muted">VERONICA</span>
               <span className="text-primary font-extrabold">//</span>
-              <span>{title}</span>
+              <span ref={titleRef}>{title}</span>
             </h1>
             {micro && (
-              <OgBadge className="bg-transparent font-mono text-[10.5px] uppercase tracking-[0.12em]">
+              <OgBadge className="bg-transparent font-mono text-xs uppercase tracking-[0.12em]">
                 {micro}
               </OgBadge>
             )}

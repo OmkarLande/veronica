@@ -182,7 +182,7 @@ export function MigrateVercelModal({
           </div>
 
           <div>
-            <div className="text-[10.5px] uppercase tracking-wider text-muted mb-1.5">
+            <div className="text-xs uppercase tracking-wider text-muted mb-1.5">
               Environment (production) · {plan.env.length} vars · copied server-side, values never shown
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -231,7 +231,7 @@ export function MigrateVercelModal({
 function Info({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="min-w-0">
-      <span className="text-[11px] text-muted block">{label}</span>
+      <span className="text-xs text-muted block">{label}</span>
       <span className={`block truncate ${mono ? "font-mono" : ""}`} title={value}>{value}</span>
     </div>
   );

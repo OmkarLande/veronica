@@ -98,7 +98,7 @@ export function ProjectNotifySection({
         </p>
         <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-3">Channels</div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted mb-3">Channels</div>
             {channels === null ? null : (
               <div className="space-y-2">
                 {channels.map((c) => (
@@ -130,7 +130,7 @@ export function ProjectNotifySection({
             )}
           </div>
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-3">Events</div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted mb-3">Events</div>
             <div className="space-y-4">
               {EVENTS.map(([kind, label]) => (
                 <OgSelect

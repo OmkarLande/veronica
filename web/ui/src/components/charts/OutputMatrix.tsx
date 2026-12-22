@@ -99,7 +99,7 @@ export function OutputMatrix({
         <span />
         <div className="grid grid-cols-6 gap-1.5">
           {slots.map((s) => (
-            <span key={s} className="text-center font-mono text-[10px] text-muted">
+            <span key={s} className="text-center font-mono text-xs text-muted">
               {s}
             </span>
           ))}

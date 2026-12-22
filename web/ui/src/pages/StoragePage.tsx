@@ -687,10 +687,10 @@ function Row({ checked, onCheck, children }: { checked: boolean; onCheck: () => 
 
 function RowActions({ onRename, onShare, onDelete }: { onRename: () => void; onShare?: () => void; onDelete: () => void }) {
   return (
-    <div className="flex items-center gap-2 text-muted opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-      <button title="Rename or move" className="hover:text-foreground cursor-pointer" onClick={onRename}><Pencil className="w-3.5 h-3.5" /></button>
-      {onShare && <button title="Share" className="hover:text-foreground cursor-pointer" onClick={onShare}><Share2 className="w-3.5 h-3.5" /></button>}
-      <button title="Delete" className="hover:text-bad cursor-pointer" onClick={onDelete}><Trash2 className="w-3.5 h-3.5" /></button>
+    <div className="flex items-center gap-2 text-muted pointer-fine:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+      <button aria-label="Rename or move" title="Rename or move" className="pointer-coarse:p-3.5 hover:text-foreground cursor-pointer" onClick={onRename}><Pencil className="w-3.5 h-3.5" /></button>
+      {onShare && <button aria-label="Share" title="Share" className="pointer-coarse:p-3.5 hover:text-foreground cursor-pointer" onClick={onShare}><Share2 className="w-3.5 h-3.5" /></button>}
+      <button aria-label="Delete" title="Delete" className="pointer-coarse:p-3.5 hover:text-bad cursor-pointer" onClick={onDelete}><Trash2 className="w-3.5 h-3.5" /></button>
     </div>
   );
 }

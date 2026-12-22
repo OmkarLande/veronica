@@ -1041,21 +1041,23 @@ export function HomePage({
 
       {/* Footer */}
       <footer className="vero-home-reveal og-surface flex items-center justify-between gap-4 flex-wrap px-6 sm:px-6 py-6 text-xs text-muted">
-        <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
-          <img src="/logo.svg" alt="" className="w-5 h-5" />
-          <span className="font-bold tracking-[0.14em] text-foreground">VERONICA</span>
-          <span>· Self-hosted Docker &amp; Cloud PaaS · MIT licensed</span>
-          <span className="basis-full">
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
+            <img src="/logo.svg" alt="" className="w-5 h-5" />
+            <span className="font-bold tracking-[0.14em] text-foreground">VERONICA</span>
+            <span>Self-hosted Docker &amp; Cloud PaaS · MIT licensed</span>
+          </div>
+          <span>
             Built by{" "}
-            <a className="hover:text-foreground underline underline-offset-2" href="https://about.ogom.in/" rel="author">
+            <a className="hover:text-foreground underline underline-offset-2" href="https://about.ogom.in/" target="_blank" rel="noopener noreferrer author">
               Omkar Lande
             </a>{" "}
             · Powered by{" "}
-            <a className="hover:text-foreground underline underline-offset-2" href="https://veronica.ogom.in/">
+            <a className="hover:text-foreground underline underline-offset-2" href="https://veronica.ogom.in/" target="_blank" rel="noopener noreferrer">
               Veronica
             </a>{" "}
             · Designed by{" "}
-            <a className="hover:text-foreground underline underline-offset-2" href="https://ui.ogom.in/">
+            <a className="hover:text-foreground underline underline-offset-2" href="https://ui.ogom.in/" target="_blank" rel="noopener noreferrer">
               OG UI
             </a>
           </span>
@@ -1064,7 +1066,7 @@ export function HomePage({
           <button
             type="button"
             onClick={() => scrollToSection("home-tour")}
-            className="hover:text-foreground cursor-pointer inline-flex items-center gap-1"
+            className="hover:text-foreground cursor-pointer inline-flex items-center gap-1 min-h-6 pointer-coarse:min-h-11"
           >
             <Activity className="w-3.5 h-3.5" aria-hidden="true" />
             Tour
@@ -1072,7 +1074,7 @@ export function HomePage({
           <button
             type="button"
             onClick={() => scrollToSection("home-architecture")}
-            className="hover:text-foreground cursor-pointer inline-flex items-center gap-1"
+            className="hover:text-foreground cursor-pointer inline-flex items-center gap-1 min-h-6 pointer-coarse:min-h-11"
           >
             <Layers className="w-3.5 h-3.5" aria-hidden="true" />
             Architecture
@@ -1081,7 +1083,7 @@ export function HomePage({
             href="https://github.com/OmkarLande/veronica"
             target="_blank"
             rel="noopener noreferrer"
-            className="hover:text-foreground inline-flex items-center gap-1"
+            className="hover:text-foreground inline-flex items-center gap-1 min-h-6 pointer-coarse:min-h-11"
           >
             GitHub <ExternalLink className="w-3 h-3" aria-hidden="true" />
           </a>
@@ -1089,7 +1091,7 @@ export function HomePage({
             href="https://hub.docker.com/r/creativeog/veronica"
             target="_blank"
             rel="noopener noreferrer"
-            className="hover:text-foreground inline-flex items-center gap-1"
+            className="hover:text-foreground inline-flex items-center gap-1 min-h-6 pointer-coarse:min-h-11"
           >
             Docker Hub <ExternalLink className="w-3 h-3" aria-hidden="true" />
           </a>

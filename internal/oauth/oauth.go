@@ -42,13 +42,19 @@ type Client struct {
 
 type token struct {
 	Hash      string    `json:"hash"`
-	Kind      string    `json:"kind"` // access | refresh
+	Kind      string    `json:"kind"` // access | refresh; a teammate's start with memberKind
 	ClientID  string    `json:"clientId"`
 	User      string    `json:"user"` // user ID
 	Scope     string    `json:"scope"`
 	ExpiresAt time.Time `json:"expiresAt"`
 	CreatedAt time.Time `json:"createdAt"`
 }
+
+// memberKind marks tokens of anyone but the owner. A Veronica from before teams treats
+// every token it knows as a full admin, so after a downgrade it must not know these.
+const memberKind = "member-"
+
+func (t *token) is(kind string) bool { return t.Kind == kind || t.Kind == memberKind+kind }
 
 type code struct {
 	clientID, redirectURI, challenge, scope, user string
@@ -72,6 +78,7 @@ type Server struct {
 	Tokens  []*token           `json:"tokens"`
 	codes   map[string]*code
 	extra   []string // extra allowed redirect URI prefixes
+	owner   string   // the owner's user ID
 }
 
 func Open(dataDir string, extraRedirects []string) (*Server, error) {
@@ -313,8 +320,8 @@ func (s *Server) ExchangeCode(clientID, secret, rawCode, redirectURI, verifier s
 	return s.issue(clientID, c.user, c.scope)
 }
 
-// Refresh rotates a refresh token.
-func (s *Server) Refresh(clientID, secret, refresh string) (*TokenResponse, *Error) {
+// Refresh rotates a refresh token. active says whether a user ID may still sign in.
+func (s *Server) Refresh(clientID, secret, refresh string, active func(user string) bool) (*TokenResponse, *Error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, e := s.authClient(clientID, secret); e != nil {
@@ -322,8 +329,8 @@ func (s *Server) Refresh(clientID, secret, refresh string) (*TokenResponse, *Err
 	}
 	h := hash(refresh)
 	for i, t := range s.Tokens {
-		if t.Hash == h && t.Kind == "refresh" {
-			if t.ClientID != clientID || time.Now().After(t.ExpiresAt) {
+		if t.Hash == h && t.is("refresh") {
+			if t.ClientID != clientID || time.Now().After(t.ExpiresAt) || !active(t.User) {
 				return nil, &Error{"invalid_grant", "refresh token invalid"}
 			}
 			s.Tokens = append(s.Tokens[:i], s.Tokens[i+1:]...) // rotate: old one dies
@@ -336,10 +343,13 @@ func (s *Server) Refresh(clientID, secret, refresh string) (*TokenResponse, *Err
 // issue must be called with the lock held.
 func (s *Server) issue(clientID, user, scope string) (*TokenResponse, *Error) {
 	access, refresh := "vat_"+secure.RandomToken(32), "vrt_"+secure.RandomToken(32)
-	now := time.Now().UTC()
+	now, prefix := time.Now().UTC(), ""
+	if user != s.owner {
+		prefix = memberKind
+	}
 	s.Tokens = append(s.Tokens,
-		&token{Hash: hash(access), Kind: "access", ClientID: clientID, User: user, Scope: scope, ExpiresAt: now.Add(AccessTTL), CreatedAt: now},
-		&token{Hash: hash(refresh), Kind: "refresh", ClientID: clientID, User: user, Scope: scope, ExpiresAt: now.Add(RefreshTTL), CreatedAt: now},
+		&token{Hash: hash(access), Kind: prefix + "access", ClientID: clientID, User: user, Scope: scope, ExpiresAt: now.Add(AccessTTL), CreatedAt: now},
+		&token{Hash: hash(refresh), Kind: prefix + "refresh", ClientID: clientID, User: user, Scope: scope, ExpiresAt: now.Add(RefreshTTL), CreatedAt: now},
 	)
 	if err := s.save(); err != nil {
 		return nil, &Error{"server_error", err.Error()}
@@ -348,10 +358,12 @@ func (s *Server) issue(clientID, user, scope string) (*TokenResponse, *Error) {
 }
 
 // AdoptLegacy gives tokens from before teams, which hold a username, to the owner. Only
-// one person could sign in then. New tokens hold an ID starting with idPrefix.
+// one person could sign in then. New tokens hold an ID starting with idPrefix. It must be
+// called before tokens are issued: it also tells the server who the owner is.
 func (s *Server) AdoptLegacy(idPrefix, ownerID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.owner = ownerID
 	changed := false
 	for _, t := range s.Tokens {
 		if !strings.HasPrefix(t.User, idPrefix) {
@@ -370,7 +382,7 @@ func (s *Server) Validate(bearer string) (Grant, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, t := range s.Tokens {
-		if t.Hash == h && t.Kind == "access" && time.Now().Before(t.ExpiresAt) {
+		if t.Hash == h && t.is("access") && time.Now().Before(t.ExpiresAt) {
 			name := t.ClientID
 			if c, ok := s.Clients[t.ClientID]; ok {
 				name = c.Name
@@ -387,19 +399,18 @@ type ConnectedApp struct {
 	ClientID  string    `json:"clientId"`
 	Name      string    `json:"name"`
 	Scope     string    `json:"scope"`
-	User      string    `json:"user"`
 	Since     time.Time `json:"since"`
 	ExpiresAt time.Time `json:"expiresAt"` // refresh token expiry
 }
 
-// Connected lists clients that currently hold a valid refresh token.
-func (s *Server) Connected() []ConnectedApp {
+// Connected lists the clients a person has connected and that can still refresh.
+func (s *Server) Connected(user string) []ConnectedApp {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	by := map[string]*ConnectedApp{}
 	now := time.Now()
 	for _, t := range s.Tokens {
-		if t.Kind != "refresh" || now.After(t.ExpiresAt) {
+		if t.User != user || !t.is("refresh") || now.After(t.ExpiresAt) {
 			continue
 		}
 		a, ok := by[t.ClientID]
@@ -408,7 +419,7 @@ func (s *Server) Connected() []ConnectedApp {
 			if c, ok := s.Clients[t.ClientID]; ok {
 				name = c.Name
 			}
-			a = &ConnectedApp{ClientID: t.ClientID, Name: name, Scope: t.Scope, User: t.User, Since: t.CreatedAt}
+			a = &ConnectedApp{ClientID: t.ClientID, Name: name, Scope: t.Scope, Since: t.CreatedAt}
 			by[t.ClientID] = a
 		}
 		if t.ExpiresAt.After(a.ExpiresAt) {
@@ -423,20 +434,24 @@ func (s *Server) Connected() []ConnectedApp {
 	return out
 }
 
-// Revoke deletes every token of a client and the client itself.
-func (s *Server) Revoke(clientID string) error {
+// Revoke ends one person's connection through a client. The client itself goes once
+// nobody uses it.
+func (s *Server) Revoke(clientID, user string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	kept := s.Tokens[:0]
+	kept, used := s.Tokens[:0], false
 	for _, t := range s.Tokens {
-		if t.ClientID != clientID {
+		if t.ClientID != clientID || t.User != user {
 			kept = append(kept, t)
+			used = used || t.ClientID == clientID
 		}
 	}
 	s.Tokens = kept
-	delete(s.Clients, clientID)
+	if !used {
+		delete(s.Clients, clientID)
+	}
 	for k, c := range s.codes {
-		if c.clientID == clientID {
+		if c.clientID == clientID && c.user == user {
 			delete(s.codes, k)
 		}
 	}

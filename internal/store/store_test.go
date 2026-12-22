@@ -69,10 +69,10 @@ func TestInterruptedDeploymentIsClosedOnOpen(t *testing.T) {
 func TestProjectOwnedChannels(t *testing.T) {
 	dir, keys := t.TempDir(), secure.NewKeys(make([]byte, 32))
 	st, _ := Open(dir, keys)
-	_ = st.AddAccount(Account{ID: "g1", Kind: "notify", Name: "ops", Type: "discord"})
-	_ = st.AddAccount(Account{ID: "p1c", Kind: "notify", Name: "libs", Type: "discord", Project: "p1"})
+	_ = st.AddAccount(Account{ID: "g1", Kind: "notify", Name: "ops", Type: "discord"}, "u_1")
+	_ = st.AddAccount(Account{ID: "p1c", Kind: "notify", Name: "libs", Type: "discord", Project: "p1"}, "u_1")
 	p := Project{ID: "p1", Name: "lib", Notify: ProjectNotify{Events: map[string]bool{"deploy_ok": true}, Template: "{{title}}"}}
-	if err := st.PutProject(p); err != nil {
+	if err := st.AddProject(p, "u_1"); err != nil {
 		t.Fatal(err)
 	}
 	again, _ := Open(dir, keys)

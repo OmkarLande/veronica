@@ -265,13 +265,13 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 // ---------- your own account ----------
 
-func (s *Server) registerMe(api *http.ServeMux) {
-	api.HandleFunc("GET /api/me", s.me)
-	api.HandleFunc("POST /api/me/confirm", dashboardOnly(s.confirmPassword))
-	api.HandleFunc("POST /api/me/signout-all", dashboardOnly(s.signOutAll))
-	api.HandleFunc("POST /api/me/2fa/start", dashboardOnly(s.sensitive(s.startTwoFactor)))
-	api.HandleFunc("POST /api/me/2fa", dashboardOnly(s.sensitive(s.enableTwoFactor)))
-	api.HandleFunc("DELETE /api/me/2fa", dashboardOnly(s.sensitive(s.disableTwoFactor)))
+func (s *Server) registerMe(api *apiMux) {
+	api.route("GET /api/me", anyone, s.me)
+	api.route("POST /api/me/confirm", anyone, dashboardOnly(s.confirmPassword))
+	api.route("POST /api/me/signout-all", anyone, dashboardOnly(s.signOutAll))
+	api.route("POST /api/me/2fa/start", anyone, dashboardOnly(s.sensitive(s.startTwoFactor)))
+	api.route("POST /api/me/2fa", anyone, dashboardOnly(s.sensitive(s.enableTwoFactor)))
+	api.route("DELETE /api/me/2fa", anyone, dashboardOnly(s.sensitive(s.disableTwoFactor)))
 }
 
 // dashboardOnly keeps MCP clients away from someone's login.

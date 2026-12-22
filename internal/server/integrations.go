@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"github.com/OmkarLande/veronica/internal/secure"
 	"github.com/OmkarLande/veronica/internal/servers"
 	"github.com/OmkarLande/veronica/internal/store"
+	"github.com/OmkarLande/veronica/internal/team"
 	"github.com/OmkarLande/veronica/internal/vercel"
 )
 
@@ -28,75 +30,53 @@ var (
 	vercelID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
 )
 
-func (s *Server) registerIntegrations(api *http.ServeMux) {
-	api.HandleFunc("GET /api/settings", s.getSettings)
-	api.HandleFunc("PUT /api/settings", s.putSettings)
+func (s *Server) registerIntegrations(api *apiMux) {
+	api.route("GET /api/settings", need(team.InfraManage, global), s.getSettings)
+	api.route("PUT /api/settings", need(team.InfraManage, global), s.putSettings)
 	s.registerAccounts(api)
+	s.registerNotifications(api)
 	s.registerStorage(api)
 	s.registerCloud(api)
 
-	api.HandleFunc("GET /api/databases", s.listDBs)
-	api.HandleFunc("POST /api/databases", s.createDB)
-	api.HandleFunc("POST /api/databases/from-container", s.dbFromContainer)
-	api.HandleFunc("POST /api/services/{id}/add-database", s.dbFromService)
-	api.HandleFunc("PUT /api/databases/{id}", s.updateDB)
-	api.HandleFunc("DELETE /api/databases/{id}", s.deleteDB)
-	api.HandleFunc("POST /api/databases/{id}/test", s.testDB)
-	api.HandleFunc("GET /api/databases/{id}/schema", s.dbSchema)
-	api.HandleFunc("POST /api/databases/{id}/query", s.dbQuery)
-	api.HandleFunc("POST /api/databases/{id}/backup", s.dbBackup)
-	api.HandleFunc("GET /api/databases/{id}/backups", s.dbBackups)
-	api.HandleFunc("GET /api/backups/{id}/download", s.downloadBackup)
+	api.route("GET /api/databases", anyone, s.listDBs)
+	api.route("POST /api/databases", need(team.DBAdmin, global), s.createDB)
+	api.route("POST /api/databases/from-container", need(team.DBAdmin, global), s.dbFromContainer)
+	api.route("POST /api/services/{id}/add-database", need(team.DBAdmin, global), s.dbFromService)
+	api.route("PUT /api/databases/{id}", need(team.DBAdmin, byDB), s.updateDB)
+	api.route("DELETE /api/databases/{id}", need(team.DBAdmin, byDB), s.deleteDB)
+	api.route("POST /api/databases/{id}/test", needRead(team.DBRead, byDB), s.testDB)
+	api.route("GET /api/databases/{id}/schema", need(team.DBRead, byDB), s.dbSchema)
+	api.route("POST /api/databases/{id}/query", needRead(team.DBRead, byDB), s.dbQuery)
+	api.route("POST /api/databases/{id}/backup", need(team.DBWrite, byDB), s.dbBackup)
+	api.route("GET /api/databases/{id}/backups", need(team.DBRead, byDB), s.dbBackups)
+	api.route("GET /api/backups/{id}/download", need(team.DBWrite, byBackup), s.downloadBackup)
 
-	api.HandleFunc("GET /api/vercel/projects", s.vercelProjects)
-	api.HandleFunc("GET /api/vercel/projects/{pid}/deployments", s.vercelDeployments)
-	api.HandleFunc("POST /api/vercel/deployments/{did}/redeploy", s.vercelRedeploy)
-	api.HandleFunc("POST /api/vercel/projects/{pid}/rollback/{did}", s.vercelRollback)
-	api.HandleFunc("POST /api/vercel/projects/{pid}/promote/{did}", s.vercelPromote)
-	api.HandleFunc("GET /api/vercel/deployments/{did}/events", s.vercelEvents)
+	api.route("GET /api/vercel/projects", need(team.InfraManage, global), s.vercelProjects)
+	api.route("GET /api/vercel/projects/{pid}/deployments", need(team.InfraManage, global), s.vercelDeployments)
+	api.route("POST /api/vercel/deployments/{did}/redeploy", need(team.InfraManage, global), s.vercelRedeploy)
+	api.route("POST /api/vercel/projects/{pid}/rollback/{did}", need(team.InfraManage, global), s.vercelRollback)
+	api.route("POST /api/vercel/projects/{pid}/promote/{did}", need(team.InfraManage, global), s.vercelPromote)
+	api.route("GET /api/vercel/deployments/{did}/events", need(team.InfraManage, global), s.vercelEvents)
 }
 
 // ---------- settings ----------
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
-	st := s.store.Settings()
-	on := map[string]bool{}
-	for k := range notify.Kinds {
-		on[k] = notify.Enabled(st.Notify, k)
-	}
-	writeJSON(w, map[string]any{"hasGitToken": st.GitToken != "", "notify": on})
+	writeJSON(w, map[string]any{"hasGitToken": s.store.Settings().GitToken != ""})
 }
 
-// The GitHub token and notification switches are plain settings; Vercel, Render and
-// buckets are accounts. notify changes only the kinds it names.
+// The GitHub token is the only plain setting; Vercel, Render and buckets are accounts.
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		GitToken *string         `json:"gitToken"`
-		Notify   map[string]bool `json:"notify"`
+		GitToken *string `json:"gitToken"`
 	}
 	if err := decode(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	for k := range in.Notify {
-		if _, ok := notify.Kinds[k]; !ok {
-			writeErr(w, http.StatusBadRequest, "unknown notification "+k)
-			return
-		}
-	}
 	err := s.store.UpdateSettings(func(st *store.Settings) {
 		if in.GitToken != nil {
 			st.GitToken = strings.TrimSpace(*in.GitToken)
-		}
-		if len(in.Notify) > 0 {
-			m := map[string]bool{} // a new map: readers hold the old one without a lock
-			for k, v := range st.Notify {
-				m[k] = v
-			}
-			for k, v := range in.Notify {
-				m[k] = v
-			}
-			st.Notify = m
 		}
 	})
 	if err != nil {
@@ -195,7 +175,7 @@ type dbView struct {
 
 func (s *Server) listDBs(w http.ResponseWriter, r *http.Request) {
 	out := []dbView{}
-	for _, c := range s.store.DBConns() {
+	for _, c := range s.dbsFor(r) {
 		out = append(out, dbView{DBConn: c, HasPassword: c.Password != ""})
 	}
 	writeJSON(w, map[string]any{"databases": out, "s3": len(s.store.Accounts("backup")) > 0})
@@ -221,7 +201,7 @@ func (s *Server) createDB(w http.ResponseWriter, r *http.Request) {
 	}
 	c := store.DBConn{ID: secure.RandomToken(6), CreatedAt: time.Now().UTC()}
 	applyDB(&c, in)
-	if err := s.store.PutDBConn(c); err != nil {
+	if err := s.store.AddDBConn(c, actorOf(r).User.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -267,7 +247,7 @@ func (s *Server) dbFromService(w http.ResponseWriter, r *http.Request) {
 	}
 	c := store.DBConn{ID: secure.RandomToken(6), CreatedAt: time.Now().UTC()}
 	applyDB(&c, in)
-	if err := s.store.PutDBConn(c); err != nil {
+	if err := s.store.AddDBConn(c, actorOf(r).User.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -340,7 +320,7 @@ func (s *Server) dbFromContainer(w http.ResponseWriter, r *http.Request) {
 	}
 	c := store.DBConn{ID: secure.RandomToken(6), CreatedAt: time.Now().UTC()}
 	applyDB(&c, in)
-	if err := s.store.PutDBConn(c); err != nil {
+	if err := s.store.AddDBConn(c, actorOf(r).User.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -456,6 +436,9 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.store.DeleteDBConn(c.ID)
+	if err := s.team.DropGrants(team.Database, c.ID); err != nil {
+		log.Printf("removing access to %s: %v", c.Name, err)
+	}
 	s.record(r, "db.delete", c.Name, "backups are kept")
 	writeJSON(w, map[string]bool{"ok": true})
 }
@@ -481,12 +464,18 @@ func (s *Server) testDB(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"msg": "Connected to " + c.Name})
 }
 
+// onlyReader is true for someone who may only read c. SQL can switch the read-only mode
+// off, so for them the database user itself must be unable to write.
+func (s *Server) onlyReader(r *http.Request, c store.DBConn) bool {
+	return !actorOf(r).User.Can(team.DBWrite, c.ID)
+}
+
 func (s *Server) dbSchema(w http.ResponseWriter, r *http.Request) {
 	c, ok := s.conn(w, r)
 	if !ok {
 		return
 	}
-	res, err := s.dbx.Schema(r.Context(), c)
+	res, err := s.dbx.Schema(r.Context(), c, s.onlyReader(r, c))
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
@@ -512,8 +501,17 @@ func (s *Server) dbQuery(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "query is empty or too long")
 		return
 	}
+	if in.Write {
+		if s.deny(w, r, team.DBWrite, c.ID, c.Name) {
+			return
+		}
+		if !actorOf(r).Write {
+			writeErr(w, http.StatusForbidden, readOnlyMsg)
+			return
+		}
+	}
 	readOnly := c.ReadOnly || !in.Write
-	res, err := s.dbx.Query(r.Context(), c, in.SQL, readOnly)
+	res, err := s.dbx.Query(r.Context(), c, in.SQL, readOnly, s.onlyReader(r, c))
 	detail := in.SQL
 	if len(detail) > 300 {
 		detail = detail[:300] + "…"

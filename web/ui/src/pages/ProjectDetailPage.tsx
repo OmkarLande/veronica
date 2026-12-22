@@ -201,12 +201,9 @@ export function ProjectDetailPage({
   };
 
   const saveDomain = async (svc: string, value: string) => {
-    const next = { ...(p.domains || {}) };
     const clean = value.trim();
-    if (clean) next[svc] = clean;
-    else delete next[svc];
     try {
-      await api("PUT", `/api/projects/${p.id}/domains`, next);
+      await api("PUT", `/api/projects/${p.id}/domains`, { domains: { [svc]: clean } });
       onToast(clean ? `Saved ${clean}` : "Domain cleared");
       setDomEdit(null);
       load().catch(() => {});

@@ -41,6 +41,7 @@ type User struct {
 	TOTPSecret   string    `json:"totpSecret,omitempty"` // encrypted; empty until two-factor login is set up
 	TOTPLastStep int64     `json:"totpLastStep,omitempty"`
 	RecoveryHash []string  `json:"recoveryHash,omitempty"` // one per unused recovery code
+	Grants       []Grant   `json:"grants,omitempty"`       // members only
 	LastSeenAt   time.Time `json:"lastSeenAt"`
 	CreatedBy    string    `json:"createdBy"`
 	CreatedAt    time.Time `json:"createdAt"`
@@ -187,7 +188,8 @@ func (s *Store) update(id string, fn func(*User) error) error {
 	}
 	old := s.Users[i]
 	next := old
-	next.RecoveryHash = slices.Clone(old.RecoveryHash) // callers hold copies that share the slice
+	next.RecoveryHash = slices.Clone(old.RecoveryHash) // callers hold copies that share these slices
+	next.Grants = slices.Clone(old.Grants)
 	if err := fn(&next); err != nil {
 		return err
 	}

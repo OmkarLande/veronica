@@ -48,7 +48,7 @@ func TestLegacySettingsMigrateToAccounts(t *testing.T) {
 	}
 
 	// removal is refused while something depends on the account, and refusing changes nothing
-	st.AddAccount(Account{ID: "stor1", Kind: "storage", Name: "assets"})
+	st.AddAccount(Account{ID: "stor1", Kind: "storage", Name: "assets"}, "u_1")
 	st.AddShare(Share{Token: "t", Key: "a", Account: "stor1"})
 	if err := st.DeleteAccount("stor1"); !errors.Is(err, ErrInUse) {
 		t.Fatalf("deleted a bucket with a live share link: %v", err)
@@ -62,8 +62,8 @@ func TestLegacySettingsMigrateToAccounts(t *testing.T) {
 	}
 
 	// a database using the default backup bucket (no pin) blocks removing it; pinning it elsewhere unblocks
-	st.AddAccount(Account{ID: "bk2", Kind: "backup", Name: "second", CreatedAt: time.Now().Add(time.Hour)})
-	st.PutDBConn(DBConn{ID: "db1", Name: "prod"})
+	st.AddAccount(Account{ID: "bk2", Kind: "backup", Name: "second", CreatedAt: time.Now().Add(time.Hour)}, "u_1")
+	st.AddDBConn(DBConn{ID: "db1", Name: "prod"}, "u_1")
 	first, _ := st.ResolveAccount("backup", "")
 	if err := st.DeleteAccount(first.ID); !errors.Is(err, ErrInUse) {
 		t.Fatalf("deleted the default backup bucket while a database uses it: %v", err)

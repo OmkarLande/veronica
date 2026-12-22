@@ -39,8 +39,7 @@ func (s *Server) watchCloud() {
 	seen := map[string]string{} // build id -> last phase
 	for {
 		time.Sleep(2 * time.Minute)
-		saved := s.store.Settings().Notify
-		if !notify.Enabled(saved, "cloud_started") && !notify.Enabled(saved, "cloud_ok") && !notify.Enabled(saved, "cloud_failed") {
+		if !s.notes.Enabled("", "cloud_started") && !s.notes.Enabled("", "cloud_ok") && !s.notes.Enabled("", "cloud_failed") {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)

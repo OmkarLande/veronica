@@ -123,7 +123,10 @@ func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
 	case "authorization_code":
 		resp, oe = s.oauth.ExchangeCode(clientID, secret, r.PostForm.Get("code"), r.PostForm.Get("redirect_uri"), r.PostForm.Get("code_verifier"))
 	case "refresh_token":
-		resp, oe = s.oauth.Refresh(clientID, secret, r.PostForm.Get("refresh_token"))
+		resp, oe = s.oauth.Refresh(clientID, secret, r.PostForm.Get("refresh_token"), func(user string) bool {
+			u, ok := s.team.Get(user)
+			return ok && !u.Disabled
+		})
 	default:
 		oauthErr(w, http.StatusBadRequest, "unsupported_grant_type", "use authorization_code or refresh_token")
 		return
@@ -353,16 +356,22 @@ func (s *Server) oauthAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------- settings API
 
 func (s *Server) listConnectedApps(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]any{"apps": s.oauth.Connected(), "mcpUrl": s.apiBase(r) + "/mcp"})
+	writeJSON(w, map[string]any{"apps": s.oauth.Connected(actorOf(r).User.ID), "mcpUrl": s.apiBase(r) + "/mcp"})
 }
 
 func (s *Server) revokeConnectedApp(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	name := id
-	if c, ok := s.oauth.Client(id); ok {
-		name = c.Name
+	id, user := r.PathValue("id"), actorOf(r).User.ID
+	name := ""
+	for _, a := range s.oauth.Connected(user) {
+		if a.ClientID == id {
+			name = a.Name
+		}
 	}
-	if err := s.oauth.Revoke(id); err != nil {
+	if name == "" {
+		writeErr(w, http.StatusNotFound, "connection not found")
+		return
+	}
+	if err := s.oauth.Revoke(id, user); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}

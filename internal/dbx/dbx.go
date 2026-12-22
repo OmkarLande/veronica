@@ -46,6 +46,8 @@ type Runner struct {
 	Network    string
 	TmpDir     string // under the shared data dir (same path on host)
 	AgentImage string // optional override (VERONICA_DBAGENT_IMAGE)
+	// Exec, if set, answers agent requests instead of a container (tests).
+	Exec func(request []byte) (json.RawMessage, error)
 
 	buildMu sync.Mutex
 }
@@ -86,21 +88,30 @@ type agentReq struct {
 	SQL      string    `json:"sql,omitempty"`
 	ReadOnly bool      `json:"readOnly"`
 	MaxRows  int       `json:"maxRows,omitempty"`
+	// OnlyReader refuses to run if the database user could write.
+	OnlyReader bool `json:"onlyReader,omitempty"`
 }
 
-// Query runs a script (one or more statements) and returns the agent's JSON.
-func (r *Runner) Query(ctx context.Context, c store.DBConn, sql string, readOnly bool) (json.RawMessage, error) {
-	return r.agent(r.ctxFor(ctx, c), c, agentReq{Op: "query", Conn: toAgent(c), SQL: sql, ReadOnly: readOnly, MaxRows: 5000})
+// Query runs a script (one or more statements) and returns the agent's JSON. With
+// onlyReader it runs only if the database user itself can't write: readOnly is a session
+// setting, and SQL can switch it off.
+func (r *Runner) Query(ctx context.Context, c store.DBConn, sql string, readOnly, onlyReader bool) (json.RawMessage, error) {
+	return r.agent(r.ctxFor(ctx, c), c, agentReq{Op: "query", Conn: toAgent(c), SQL: sql, ReadOnly: readOnly, OnlyReader: onlyReader, MaxRows: 5000})
 }
 
-// Schema returns tables with their columns.
-func (r *Runner) Schema(ctx context.Context, c store.DBConn) (json.RawMessage, error) {
-	return r.agent(r.ctxFor(ctx, c), c, agentReq{Op: "schema", Conn: toAgent(c), ReadOnly: true})
+// Schema returns tables with their columns; onlyReader as in Query.
+func (r *Runner) Schema(ctx context.Context, c store.DBConn, onlyReader bool) (json.RawMessage, error) {
+	return r.agent(r.ctxFor(ctx, c), c, agentReq{Op: "schema", Conn: toAgent(c), ReadOnly: true, OnlyReader: onlyReader})
 }
 
 // Ping checks the connection.
-func (r *Runner) Ping(ctx context.Context, c store.DBConn) error {
-	out, err := r.agent(r.ctxFor(ctx, c), c, agentReq{Op: "ping", Conn: toAgent(c), ReadOnly: true})
+func (r *Runner) Ping(ctx context.Context, c store.DBConn) error { return r.ping(ctx, c, false) }
+
+// CheckReader fails unless the connection works and its database user can't write.
+func (r *Runner) CheckReader(ctx context.Context, c store.DBConn) error { return r.ping(ctx, c, true) }
+
+func (r *Runner) ping(ctx context.Context, c store.DBConn, onlyReader bool) error {
+	out, err := r.agent(r.ctxFor(ctx, c), c, agentReq{Op: "ping", Conn: toAgent(c), ReadOnly: true, OnlyReader: onlyReader})
 	if err != nil {
 		return err
 	}
@@ -124,11 +135,14 @@ func toAgent(c store.DBConn) agentConn {
 }
 
 func (r *Runner) agent(ctx context.Context, c store.DBConn, req agentReq) (json.RawMessage, error) {
-	img, err := r.ensureAgent(ctx)
+	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
 	}
-	body, err := json.Marshal(req)
+	if r.Exec != nil {
+		return r.Exec(body)
+	}
+	img, err := r.ensureAgent(ctx)
 	if err != nil {
 		return nil, err
 	}

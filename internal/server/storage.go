@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/OmkarLande/veronica/internal/s3"
+	"github.com/OmkarLande/veronica/internal/team"
 )
 
 // Storage browser: view, edit, upload, rename/move and delete objects in one
@@ -25,14 +26,14 @@ const (
 	storageMaxBulk     = 5000 // shortcut: folder move/delete stops here, raise or page it when a folder outgrows it
 )
 
-func (s *Server) registerStorage(api *http.ServeMux) {
-	api.HandleFunc("GET /api/storage", s.storageList)
-	api.HandleFunc("GET /api/storage/text", s.storageText)
-	api.HandleFunc("PUT /api/storage/text", s.storagePutText)
-	api.HandleFunc("GET /api/storage/object", s.storageGet)
-	api.HandleFunc("PUT /api/storage/object", s.storagePutRaw)
-	api.HandleFunc("DELETE /api/storage/object", s.storageDelete)
-	api.HandleFunc("POST /api/storage/move", s.storageMove)
+func (s *Server) registerStorage(api *apiMux) {
+	api.route("GET /api/storage", need(team.InfraManage, global), s.storageList)
+	api.route("GET /api/storage/text", need(team.InfraManage, global), s.storageText)
+	api.route("PUT /api/storage/text", need(team.InfraManage, global), s.storagePutText)
+	api.route("GET /api/storage/object", need(team.InfraManage, global), s.storageGet)
+	api.route("PUT /api/storage/object", need(team.InfraManage, global), s.storagePutRaw)
+	api.route("DELETE /api/storage/object", need(team.InfraManage, global), s.storageDelete)
+	api.route("POST /api/storage/move", need(team.InfraManage, global), s.storageMove)
 	s.registerStorageShare(api)
 }
 

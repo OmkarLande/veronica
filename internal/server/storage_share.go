@@ -16,16 +16,17 @@ import (
 	"context"
 
 	"github.com/OmkarLande/veronica/internal/store"
+	"github.com/OmkarLande/veronica/internal/team"
 )
 
 // Folder sizes, multi-select zip download and share links for the storage browser.
 
-func (s *Server) registerStorageShare(api *http.ServeMux) {
-	api.HandleFunc("GET /api/storage/size", s.storageSize)
-	api.HandleFunc("GET /api/storage/zip", s.storageZip)
-	api.HandleFunc("GET /api/storage/shares", s.shareList)
-	api.HandleFunc("POST /api/storage/shares", s.shareCreate)
-	api.HandleFunc("DELETE /api/storage/shares/{token}", s.shareDelete)
+func (s *Server) registerStorageShare(api *apiMux) {
+	api.route("GET /api/storage/size", need(team.InfraManage, global), s.storageSize)
+	api.route("GET /api/storage/zip", need(team.InfraManage, global), s.storageZip)
+	api.route("GET /api/storage/shares", need(team.InfraManage, global), s.shareList)
+	api.route("POST /api/storage/shares", need(team.InfraManage, global), s.shareCreate)
+	api.route("DELETE /api/storage/shares/{token}", need(team.InfraManage, global), s.shareDelete)
 }
 
 // storageSize totals the objects under a folder (the UI asks per visible folder).

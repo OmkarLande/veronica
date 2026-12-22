@@ -6,13 +6,13 @@ import (
 	"log"
 	"net/http"
 	"sort"
-	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/OmkarLande/veronica/internal/audit"
 	"github.com/OmkarLande/veronica/internal/dockerx"
+	"github.com/OmkarLande/veronica/internal/netguard"
 	"github.com/OmkarLande/veronica/internal/notify"
 	"github.com/OmkarLande/veronica/internal/store"
 )
@@ -119,13 +119,16 @@ func containerHealth(ctx context.Context, name string) error {
 	return nil
 }
 
+// Health URLs are typed in by people, so they may not reach the control network.
+var healthClient = netguard.Client(netguard.NoControl, 10*time.Second)
+
 func httpProbe(ctx context.Context, url string) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("User-Agent", "Veronica-health/1")
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	resp, err := healthClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -207,7 +210,13 @@ func (m *monitor) list() []Check {
 }
 
 func (s *Server) healthList(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, s.mon.list())
+	out := []Check{}
+	for _, c := range s.mon.list() {
+		if seesCheck(actorOf(r).User, c.Key) {
+			out = append(out, c)
+		}
+	}
+	writeJSON(w, out)
 }
 
 // notifyRetries are the waits before the 2nd, 3rd and 4th delivery attempt.
@@ -217,57 +226,26 @@ var notifyRetries = []time.Duration{5 * time.Second, 30 * time.Second, 2 * time.
 // goroutine; a channel that still fails is written to the audit log.
 func (s *Server) notify(ev notify.Event) { s.notifyProject("", ev) }
 
-// notifyProject sends ev with the project's own notification settings (channels,
-// events, template), falling back to the global ones for anything it doesn't set.
+// notifyProject sends ev with the project's own notification settings, falling back to
+// the global ones for anything it doesn't set.
 func (s *Server) notifyProject(projectID string, ev notify.Event) {
-	var pn store.ProjectNotify
-	if projectID != "" {
-		if p, err := s.store.Project(projectID); err == nil {
-			pn = p.Notify
-		}
+	template := ""
+	if p, err := s.store.Project(projectID); err == nil {
+		template = p.Notify.Template
 	}
-	for _, a := range channelsFor(projectID, pn, s.store.Settings().Notify, s.store.Accounts("notify"), ev.Kind) {
-		a := a
+	for _, c := range s.notes.Route(projectID, template, ev.Kind) {
 		go func() {
 			err := sendWithRetry(notifyRetries, func() error {
 				ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 				defer cancel()
-				return notify.Send(ctx, a, ev)
+				return notify.Send(ctx, c, ev)
 			})
 			if err != nil {
-				log.Printf("notify %s: %v", a.Name, err)
-				s.audit.Write(audit.Entry{User: "veronica", IP: "-", Action: "notify.failed", Target: a.Name, Detail: ev.Title + ": " + err.Error()})
+				log.Printf("notify %s: %v", c.Name, err)
+				s.audit.Write(audit.Entry{User: "veronica", IP: "-", Action: "notify.failed", Target: c.Name, Detail: ev.Title + ": " + err.Error()})
 			}
 		}()
 	}
-}
-
-// channelsFor returns the channels an event of kind goes to, each carrying the template
-// to use. A project with channels of its own sends only to those; otherwise to the global
-// ones. Its event switches and template win over the global ones.
-func channelsFor(projectID string, pn store.ProjectNotify, global map[string]bool, accounts []store.Account, kind string) []store.Account {
-	on, set := pn.Events[kind]
-	if !set {
-		on = notify.Enabled(global, kind)
-	}
-	if !on {
-		return nil
-	}
-	owner := ""
-	if projectID != "" && slices.ContainsFunc(accounts, func(a store.Account) bool { return a.Project == projectID }) {
-		owner = projectID
-	}
-	var out []store.Account
-	for _, a := range accounts {
-		if a.Project != owner {
-			continue
-		}
-		if pn.Template != "" {
-			a.Template = pn.Template
-		}
-		out = append(out, a)
-	}
-	return out
 }
 
 // projectOfProbe returns the project ID of a "project:<id>:..." health check key.

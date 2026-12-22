@@ -60,6 +60,8 @@ export interface Project {
   testImage: string;
   testCommand: string;
   autoDeploy: boolean;
+  /** Branches people with Deploy access may ship; absent = only branch. */
+  deployBranches?: string[];
   healthUrl?: string;
   createdAt: string;
   serverId: string;
@@ -227,7 +229,7 @@ export interface VercelDeployment {
   inspectorUrl?: string;
 }
 
-export type AccountKind = "vercel" | "render" | "storage" | "backup" | "notify";
+export type AccountKind = "vercel" | "render" | "storage" | "backup";
 export type NotifyType = "webhook" | "discord" | "telegram" | "email";
 
 export interface HealthCheck {
@@ -251,13 +253,21 @@ export interface Account {
   prefix?: string;
   accessKey?: string;
   teamId?: string;
-  type?: NotifyType;
-  target?: string;
-  from?: string;
-  template?: string;
-  /** notify: the project that owns this channel; absent = a global channel */
-  project?: string;
   createdAt: string;
+  hasSecret: boolean;
+}
+
+/** Where alerts go. The address and secret never leave the server. */
+export interface NotifyChannel {
+  id: string;
+  projectId?: string;
+  name: string;
+  type: NotifyType;
+  username?: string;
+  sender?: string;
+  target?: string;
+  template?: string;
+  hasEndpoint: boolean;
   hasSecret: boolean;
 }
 

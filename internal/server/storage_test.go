@@ -68,7 +68,7 @@ func TestStorageMoveAndDelete(t *testing.T) {
 	dir := t.TempDir()
 	keys := secure.NewKeys(make([]byte, 32))
 	st, _ := store.Open(dir, keys)
-	st.AddAccount(store.Account{ID: "a1", Kind: "storage", Name: "main", Endpoint: fs.URL, Bucket: "bk", AccessKey: "k", Secret: "s"})
+	st.AddAccount(store.Account{ID: "a1", Kind: "storage", Name: "main", Endpoint: fs.URL, Bucket: "bk", AccessKey: "k", Secret: "s"}, "u_1")
 	srv := New(&config.Config{DataDir: dir, AppNetwork: "veronica"}, keys, st, audit.Open(dir), web.FS())
 
 	do := func(h http.HandlerFunc, method, target, body string) int {
@@ -108,7 +108,7 @@ func TestShareLinkLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	keys := secure.NewKeys(make([]byte, 32))
 	st, _ := store.Open(dir, keys)
-	st.AddAccount(store.Account{ID: "a1", Kind: "storage", Name: "main", Endpoint: fs.URL, Bucket: "bk", AccessKey: "k", Secret: "s"})
+	st.AddAccount(store.Account{ID: "a1", Kind: "storage", Name: "main", Endpoint: fs.URL, Bucket: "bk", AccessKey: "k", Secret: "s"}, "u_1")
 	srv := New(&config.Config{DataDir: dir, AppNetwork: "veronica"}, keys, st, audit.Open(dir), web.FS())
 	h := srv.Handler()
 

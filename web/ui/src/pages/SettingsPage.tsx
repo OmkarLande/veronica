@@ -8,14 +8,13 @@ import {
   OgEmptyState,
   OgInput,
   OgSegmented,
-  OgSelect,
   OgSwitch,
-  OgTextarea,
   useOgTheme,
 } from "@og-ui/react";
 import { Bell, Cloud, Cpu, EyeOff, HardDrive, LogOut, Pencil, Plus, Shield, SunMoon, Trash2 } from "lucide-react";
 import { SecretCopyBox } from "@/components/EntityChips";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
+import { NotifyChannels } from "@/components/NotifyChannels";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
@@ -24,7 +23,7 @@ import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { useStreamer } from "@/lib/streamer";
 import { ago, cn, storage, dialogFocus } from "@/lib/utils";
-import type { Account, AccountKind, MCPAppsResp, MeInfo, NotifyType } from "@/types";
+import type { Account, AccountKind, MCPAppsResp, MeInfo } from "@/types";
 
 const OG_THEMES = [
   { id: "clean", label: "Clean SaaS", desc: "Crisp borders & quiet hierarchy" },
@@ -61,19 +60,6 @@ const KINDS: { kind: AccountKind; title: string; blurb: string; icon: React.Reac
     blurb: "Where database backups go (AWS S3, Cloudflare R2, MinIO…). Each database picks one; the first is the default.",
     icon: <BrandIcon name="s3" className="w-4 h-4" />,
   },
-  {
-    kind: "notify",
-    title: "Notification channels",
-    blurb: "Alerts go to every channel here; pick which events under Notification events. Discord and generic webhooks are just a URL.",
-    icon: <Bell className="w-4 h-4" />,
-  },
-];
-
-const NOTIFY_TYPES: { id: NotifyType; label: string }[] = [
-  { id: "discord", label: "Discord webhook" },
-  { id: "webhook", label: "Generic webhook (JSON POST)" },
-  { id: "telegram", label: "Telegram bot" },
-  { id: "email", label: "Email (SMTP)" },
 ];
 
 const NOTIFY_EVENTS: { group: string; items: [string, string][] }[] = [
@@ -112,15 +98,16 @@ export function SettingsPage({
   const [setup2fa, setSetup2fa] = useState(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
-    const [a, s, m] = await Promise.all([
+    const [a, s, n, m] = await Promise.all([
       api<Account[]>("GET", "/api/accounts", undefined, signal),
-      api<{ hasGitToken: boolean; notify: Record<string, boolean> }>("GET", "/api/settings", undefined, signal),
+      api<{ hasGitToken: boolean }>("GET", "/api/settings", undefined, signal),
+      api<Record<string, boolean>>("GET", "/api/notifications/settings", undefined, signal),
       api<MCPAppsResp>("GET", "/api/mcp/apps", undefined, signal),
     ]);
     if (signal?.aborted) return;
     setAccounts(a);
     setHasGit(s.hasGitToken);
-    setNotifyOn(s.notify);
+    setNotifyOn(n);
     setMcp(m);
   }, []);
 
@@ -150,7 +137,6 @@ export function SettingsPage({
   const summary = (a: Account): string => {
     if (a.kind === "vercel") return a.teamId ? `team ${st.enabled ? "team_••••••" : a.teamId}` : "personal account";
     if (a.kind === "render") return "API key saved";
-    if (a.kind === "notify") return `${NOTIFY_TYPES.find((n) => n.id === a.type)?.label ?? a.type} · ${a.type === "email" || a.type === "telegram" ? st.enabled ? "••••" : a.target : "URL saved"}`;
     return [
       a.bucket ? st.bucket(a.bucket) : "",
       a.region,
@@ -200,7 +186,7 @@ export function SettingsPage({
   const toggleNotify = async (kind: string, on: boolean) => {
     setNotifyOn((m) => ({ ...m, [kind]: on }));
     try {
-      await api("PUT", "/api/settings", { notify: { [kind]: on } });
+      await api("PUT", "/api/notifications/settings", { [kind]: on });
     } catch (ex) {
       setNotifyOn((m) => ({ ...m, [kind]: !on }));
       onToast(msg(ex), true);
@@ -455,6 +441,20 @@ export function SettingsPage({
 
         <OgCard>
           <div className="og-card__head-row">
+            <h3 className="og-card__title flex items-center gap-2"><Bell className="w-4 h-4" aria-hidden="true" />Notification channels</h3>
+          </div>
+          <p className="text-xs text-muted mb-3">Alerts go to every channel here, except for projects with channels of their own. Pick the events under Notification events.</p>
+          <NotifyChannels
+            base="/api/notifications/channels"
+            empty="Add Discord, a webhook, Telegram or email to get alerts."
+            deleteNote="Veronica stops sending alerts to it."
+            refreshKey={refreshKey}
+            onToast={onToast}
+          />
+        </OgCard>
+
+        <OgCard>
+          <div className="og-card__head-row">
             <h3 className="og-card__title flex items-center gap-2"><Bell className="w-4 h-4" aria-hidden="true" />Notification events</h3>
           </div>
           <p className="text-xs text-muted mb-3">Choose which events reach the notification channels. Env variable values are never sent, only names.</p>
@@ -462,7 +462,7 @@ export function SettingsPage({
             {NOTIFY_EVENTS.map((g) => (
               <div key={g.group}>
                 <div className="text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">{g.group}</div>
-                <div className="space-y-1.5">
+                <div className="flex flex-col items-start gap-2">
                   {g.items.map(([kind, label]) => (
                     <OgSwitch key={kind} checked={!!notifyOn[kind]} onChange={(e) => void toggleNotify(kind, e.target.checked)} label={label} />
                   ))}
@@ -575,8 +575,8 @@ export function SettingsPage({
   );
 }
 
-/** Add or edit an account. With project, a new notification channel belongs to that project. */
-export function AccountDialog({ kind, account, project, onClose, onSaved }: { kind: AccountKind; account: Account | null; project?: string; onClose: () => void; onSaved: (name: string) => void }) {
+/** Add or edit an account. */
+function AccountDialog({ kind, account, onClose, onSaved }: { kind: AccountKind; account: Account | null; onClose: () => void; onSaved: (name: string) => void }) {
   const meta = KINDS.find((k) => k.kind === kind)!;
   const isS3 = kind === "storage" || kind === "backup";
   const [f, setF] = useState({
@@ -587,21 +587,17 @@ export function AccountDialog({ kind, account, project, onClose, onSaved }: { ki
     prefix: account?.prefix ?? "",
     accessKey: account?.accessKey ?? "",
     teamId: account?.teamId ?? "",
-    type: (account?.type ?? "discord") as NotifyType,
-    target: account?.target ?? "",
-    from: account?.from ?? "",
-    template: account?.template ?? "",
     secret: "",
   });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
 
   const save = async () => {
     setBusy(true);
     setErr("");
     try {
-      const body = { ...f, kind, project: project ?? "", secret: f.secret ? f.secret : null };
+      const body = { ...f, kind, secret: f.secret ? f.secret : null };
       const a = account ? await api<Account>("PUT", `/api/accounts/${account.id}`, body) : await api<Account>("POST", "/api/accounts", body);
       onSaved(a.name);
     } catch (ex) {
@@ -610,13 +606,10 @@ export function AccountDialog({ kind, account, project, onClose, onSaved }: { ki
     }
   };
 
-  const nt = f.type;
   const secretLabel = isS3
     ? "Secret access key"
     : kind === "vercel"
     ? "Access token"
-    : kind === "notify"
-    ? nt === "telegram" ? "Bot token" : nt === "email" ? "SMTP password" : "Bearer token (optional)"
     : "API key";
   return (
     <OgDialog
@@ -640,51 +633,14 @@ export function AccountDialog({ kind, account, project, onClose, onSaved }: { ki
             <OgInput label="Access key ID" value={f.accessKey} onChange={set("accessKey")} autoComplete="off" />
           </>
         )}
-        {kind === "notify" && (
-          <>
-            <OgSelect label="Type" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as NotifyType })}>
-              {NOTIFY_TYPES.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
-            </OgSelect>
-            {(nt === "discord" || nt === "webhook") && (
-              <OgInput
-                label={nt === "discord" ? "Discord webhook URL" : "Webhook URL"}
-                value={f.endpoint}
-                onChange={set("endpoint")}
-                placeholder={nt === "discord" ? "https://discord.com/api/webhooks/…" : "https://example.com/hooks/veronica"}
-              />
-            )}
-            {nt === "telegram" && <OgInput label="Chat ID" value={f.target} onChange={set("target")} placeholder="123456789" />}
-            {nt === "email" && (
-              <>
-                <OgInput label="SMTP server (host:port)" value={f.endpoint} onChange={set("endpoint")} placeholder="smtp.resend.com:587" />
-                <OgInput label="SMTP username" value={f.accessKey} onChange={set("accessKey")} autoComplete="off" placeholder="resend" />
-                <div className="grid grid-cols-2 gap-3">
-                  <OgInput label="From" value={f.from} onChange={set("from")} placeholder="veronica@example.com" />
-                  <OgInput label="To" value={f.target} onChange={set("target")} placeholder="you@example.com" />
-                </div>
-              </>
-            )}
-            <OgTextarea
-              label="Message template (optional)"
-              rows={3}
-              value={f.template}
-              onChange={set("template")}
-              placeholder={"{{kind}}: {{name}}\n{{detail}}"}
-              className="font-mono text-[12.5px]"
-              hint="Replaces the default message. Placeholders: {{kind}} (down, recovered, deploy_failed, backup_failed), {{name}}, {{detail}}, {{title}}, {{body}}. Empty keeps the default."
-            />
-          </>
-        )}
         {kind === "vercel" && <OgInput label="Team ID (optional)" value={f.teamId} onChange={set("teamId")} placeholder="team_…" />}
-        {(kind !== "notify" || nt === "telegram" || nt === "email" || nt === "webhook") && (
-          <OgPasswordInput
-            label={secretLabel}
-            autoComplete="new-password"
-            value={f.secret}
-            onChange={set("secret")}
-            placeholder={account ? "•••••• saved — leave empty to keep" : kind === "render" ? "rnd_…" : ""}
-          />
-        )}
+        <OgPasswordInput
+          label={secretLabel}
+          autoComplete="new-password"
+          value={f.secret}
+          onChange={set("secret")}
+          placeholder={account ? "•••••• saved — leave empty to keep" : kind === "render" ? "rnd_…" : ""}
+        />
         {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
         <div className="flex justify-end gap-2 pt-1">
           <OgButton onClick={onClose} disabled={busy}>Cancel</OgButton>

@@ -16,7 +16,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +29,7 @@ import (
 	"github.com/OmkarLande/veronica/internal/config"
 	"github.com/OmkarLande/veronica/internal/dbx"
 	"github.com/OmkarLande/veronica/internal/dockerx"
+	"github.com/OmkarLande/veronica/internal/netguard"
 	"github.com/OmkarLande/veronica/internal/notify"
 	"github.com/OmkarLande/veronica/internal/oauth"
 	"github.com/OmkarLande/veronica/internal/pipeline"
@@ -56,11 +59,12 @@ type Server struct {
 	oauth    *oauth.Server
 	mon      *monitor
 	servers  *servers.Manager
-	api      http.Handler
+	api      *apiMux
 	web      fs.FS
 	Version  string
 	limiter  *loginLimiter
 	team     *team.Store
+	notes    *notify.Store
 	setupMu  sync.Mutex
 	setup    map[string]string // user ID -> two-factor secret shown on the setup page
 	routeMu  sync.Mutex
@@ -96,6 +100,12 @@ func New(cfg *config.Config, keys *secure.Keys, st *store.Store, au *audit.Log, 
 	}
 	if err := s.oauth.AdoptLegacy(team.IDPrefix, s.team.Owner().ID); err != nil {
 		log.Fatalf("oauth state: %v", err)
+	}
+	if err := st.AdoptRows(s.team.Owner().ID); err != nil {
+		log.Fatalf("state: %v", err)
+	}
+	if s.notes, err = notify.Open(cfg.DataDir, keys, st, s.team.Owner().ID); err != nil {
+		log.Fatalf("notifications: %v", err)
 	}
 	s.backups.OnEvent = func(action, target, detail string) {
 		au.Write(audit.Entry{User: "veronica", IP: "-", Action: action, Target: target, Detail: detail})
@@ -150,44 +160,43 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/logout", s.logout)
 
 	// authenticated API
-	api := http.NewServeMux()
+	api := &apiMux{s: s, mux: http.NewServeMux(), routes: map[string]rule{}}
 	s.registerMe(api)
-	api.HandleFunc("GET /api/overview", s.overview)
-	api.HandleFunc("GET /api/containers", s.containers)
-	api.HandleFunc("POST /api/containers/{name}/{action}", s.containerAction)
-	api.HandleFunc("GET /api/containers/{name}/logs", s.containerLogs)
+	api.route("GET /api/overview", anyone, s.overview)
+	api.route("GET /api/containers", need(team.InfraManage, global), s.containers)
+	api.route("POST /api/containers/{name}/{action}", need(team.InfraManage, global), s.containerAction)
+	api.route("GET /api/containers/{name}/logs", need(team.InfraManage, global), s.containerLogs)
 
-	api.HandleFunc("GET /api/templates", s.listTemplates)
-	api.HandleFunc("GET /api/services", s.listServices)
-	api.HandleFunc("POST /api/services", s.createService)
-	api.HandleFunc("POST /api/services/{id}/{action}", s.serviceAction)
-	api.HandleFunc("GET /api/services/{id}/logs", s.serviceLogs)
-	api.HandleFunc("DELETE /api/services/{id}", s.deleteService)
-	api.HandleFunc("PUT /api/services/{id}", s.updateService)
+	api.route("GET /api/templates", need(team.InfraManage, global), s.listTemplates)
+	api.route("GET /api/services", need(team.InfraManage, global), s.listServices)
+	api.route("POST /api/services", need(team.InfraManage, global), s.createService)
+	api.route("POST /api/services/{id}/{action}", need(team.InfraManage, global), s.serviceAction)
+	api.route("GET /api/services/{id}/logs", need(team.InfraManage, global), s.serviceLogs)
+	api.route("DELETE /api/services/{id}", need(team.InfraManage, global), s.deleteService)
+	api.route("PUT /api/services/{id}", need(team.InfraManage, global), s.updateService)
 
-	api.HandleFunc("GET /api/health", s.healthList)
-	api.HandleFunc("GET /api/projects", s.listProjects)
-	api.HandleFunc("POST /api/projects", s.createProject)
-	api.HandleFunc("GET /api/projects/{id}", s.getProject)
-	api.HandleFunc("PUT /api/projects/{id}", s.updateProject)
-	api.HandleFunc("PUT /api/projects/{id}/domains", s.setProjectDomains)
-	api.HandleFunc("PUT /api/projects/{id}/notify", s.setProjectNotify)
-	api.HandleFunc("DELETE /api/projects/{id}", s.deleteProject)
-	api.HandleFunc("POST /api/projects/{id}/deploy", s.deployProject)
-	api.HandleFunc("POST /api/projects/{id}/rollback", s.rollbackProject)
-	api.HandleFunc("GET /api/projects/{id}/webhook", s.projectWebhook)
-	api.HandleFunc("GET /api/projects/{id}/env", s.projectEnv)
-	api.HandleFunc("PATCH /api/projects/{id}/env", s.patchProjectEnv)
-	api.HandleFunc("GET /api/deployments", s.listDeployments)
-	api.HandleFunc("GET /api/deployments/{id}/log", s.deploymentLog)
-	api.HandleFunc("POST /api/deployments/{id}/cancel", s.cancelDeployment)
+	api.route("GET /api/health", anyone, s.healthList)
+	api.route("GET /api/projects", anyone, s.listProjects)
+	api.route("POST /api/projects", need(team.ProjectAdmin, global), s.createProject)
+	api.route("GET /api/projects/{id}", need(team.ProjectView, byProject), s.getProject)
+	api.route("PUT /api/projects/{id}", need(team.ProjectEdit, byProject), s.updateProject)
+	api.route("PUT /api/projects/{id}/domains", need(team.ProjectPlace, byProject), s.setProjectDomains)
+	api.route("DELETE /api/projects/{id}", need(team.ProjectAdmin, byProject), s.deleteProject)
+	api.route("POST /api/projects/{id}/deploy", need(team.ProjectDeploy, byProject), s.deployProject)
+	api.route("POST /api/projects/{id}/rollback", need(team.ProjectDeploy, byProject), s.rollbackProject)
+	api.route("GET /api/projects/{id}/webhook", need(team.ProjectEdit, byProject), s.projectWebhook)
+	api.route("GET /api/projects/{id}/env", need(team.ProjectEnv, byProject), s.projectEnv)
+	api.route("PATCH /api/projects/{id}/env", need(team.ProjectEnv, byProject), s.patchProjectEnv)
+	api.route("GET /api/deployments", anyone, s.listDeployments)
+	api.route("GET /api/deployments/{id}/log", need(team.ProjectView, byDeployment), s.deploymentLog)
+	api.route("POST /api/deployments/{id}/cancel", need(team.ProjectDeploy, byDeployment), s.cancelDeployment)
 
 	s.registerIntegrations(api)
 	s.registerServers(api)
-	api.HandleFunc("GET /api/mcp/apps", s.listConnectedApps)
-	api.HandleFunc("DELETE /api/mcp/apps/{id}", s.revokeConnectedApp)
-	api.HandleFunc("GET /api/audit", s.listAudit)
-	api.HandleFunc("POST /api/routes/apply", s.reapplyRoutes)
+	api.route("GET /api/mcp/apps", anyone, s.listConnectedApps)
+	api.route("DELETE /api/mcp/apps/{id}", anyone, s.revokeConnectedApp)
+	api.route("GET /api/audit", need(team.AuditView, global), s.listAudit)
+	api.route("POST /api/routes/apply", need(team.InfraManage, global), s.reapplyRoutes)
 	mux.Handle("/api/", s.requireAuth(api))
 	// Public: the landing page asks "signed in?" here, so signed-out visitors get a 200, not a 401 logged in the console.
 	mux.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
@@ -256,13 +265,16 @@ func (s *Server) record(r *http.Request, action, target, detail string) {
 
 // ---------- overview ----------
 
+// overview leaves out what the person can't see: the server's numbers are for admins.
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
+	out := map[string]any{"projects": len(s.projectsFor(r)), "deployments": s.deploymentsFor(r, "", 8)}
+	if !actorOf(r).User.Can(team.InfraManage, "") {
+		writeJSON(w, out)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	out := map[string]any{
-		"projects": len(s.store.Projects()), "services": len(s.store.Services()),
-		"deployments": s.store.Deployments("", 8), "dockerOk": true,
-	}
+	out["services"], out["dockerOk"] = len(s.store.Services()), true
 	cs, err := dockerx.List(ctx)
 	if err != nil {
 		out["dockerOk"] = false
@@ -424,7 +436,7 @@ func (s *Server) createService(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, "compose up failed: "+tail(log.String(), 1500))
 		return
 	}
-	if err := s.store.PutService(sv); err != nil {
+	if err := s.store.PutService(sv, actorOf(r).User.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -528,7 +540,7 @@ func (s *Server) updateService(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sv.Domain = domain
-	if err := s.store.PutService(sv); err != nil {
+	if err := s.store.PutService(sv, actorOf(r).User.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -575,36 +587,42 @@ func (s *Server) deleteService(w http.ResponseWriter, r *http.Request) {
 // ---------- projects (CI/CD) ----------
 
 type projectInput struct {
-	Name        string            `json:"name"`
-	RepoURL     string            `json:"repoUrl"`
-	Branch      string            `json:"branch"`
-	Dockerfile  string            `json:"dockerfile"`
-	Context     string            `json:"context"`
-	Port        int               `json:"port"`
-	Domain      string            `json:"domain"`
-	TestImage   string            `json:"testImage"`
-	TestCommand string            `json:"testCommand"`
-	AutoDeploy  bool              `json:"autoDeploy"`
-	ServerID    string            `json:"serverId"`
-	Mode        string            `json:"mode"` // image | compose
-	RemoteDir   string            `json:"remoteDir"`
-	ComposeFile string            `json:"composeFile"`
-	Services    string            `json:"services"`
-	HostSteps   bool              `json:"hostSteps"`
-	HealthURL   string            `json:"healthUrl"`
-	GitToken    *string           `json:"gitToken"` // nil = keep
-	Env         map[string]string `json:"env"`      // nil = keep
+	Name        string `json:"name"`
+	RepoURL     string `json:"repoUrl"`
+	Branch      string `json:"branch"`
+	Dockerfile  string `json:"dockerfile"`
+	Context     string `json:"context"`
+	Port        int    `json:"port"`
+	Domain      string `json:"domain"`
+	TestImage   string `json:"testImage"`
+	TestCommand string `json:"testCommand"`
+	AutoDeploy  bool   `json:"autoDeploy"`
+	ServerID    string `json:"serverId"`
+	Mode        string `json:"mode"` // image | compose
+	RemoteDir   string `json:"remoteDir"`
+	ComposeFile string `json:"composeFile"`
+	Services    string `json:"services"`
+	HostSteps   bool   `json:"hostSteps"`
+	HealthURL   string `json:"healthUrl"`
+	// nil = keep
+	DeployBranches *[]string         `json:"deployBranches"`
+	GitToken       *string           `json:"gitToken"` // nil = keep
+	Env            map[string]string `json:"env"`      // nil = keep
 }
 
 func (in *projectInput) validate(allowHTTP bool) error {
 	in.RepoURL = strings.TrimSpace(in.RepoURL)
 	in.Domain = strings.ToLower(strings.TrimSpace(in.Domain))
 	in.HealthURL = strings.TrimSpace(in.HealthURL)
-	if err := checkHealthURL(in.HealthURL); err != nil {
-		return err
-	}
 	if in.Branch == "" {
 		in.Branch = "main"
+	}
+	if in.DeployBranches != nil {
+		list, err := cleanBranches(*in.DeployBranches)
+		if err != nil {
+			return err
+		}
+		in.DeployBranches = &list
 	}
 	if in.ServerID == servers.LocalID {
 		in.ServerID = ""
@@ -663,13 +681,35 @@ func (in *projectInput) validate(allowHTTP bool) error {
 	return nil
 }
 
+// cleanBranches trims and checks a list of deploy branches.
+func cleanBranches(in []string) ([]string, error) {
+	var out []string
+	for _, b := range in {
+		b = strings.TrimSpace(b)
+		if b == "" || slices.Contains(out, b) {
+			continue
+		}
+		if !branchRe.MatchString(b) || strings.HasPrefix(b, "-") {
+			return nil, fmt.Errorf("invalid branch name %q", b)
+		}
+		out = append(out, b)
+	}
+	if len(out) > 20 {
+		return nil, errors.New("at most 20 deploy branches")
+	}
+	return out, nil
+}
+
 // checkHealthURL validates the optional monitored URL.
-func checkHealthURL(u string) error {
+func checkHealthURL(ctx context.Context, u string) error {
 	if u == "" {
 		return nil
 	}
 	if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") || len(u) > 500 {
 		return errors.New("health URL must start with http:// or https://")
+	}
+	if err := netguard.CheckURL(ctx, u, netguard.NoControl); err != nil {
+		return fmt.Errorf("health URL: %w", err)
 	}
 	return nil
 }
@@ -680,7 +720,8 @@ type projectView struct {
 	EnvKeys     []string `json:"envKeys"`
 }
 
-func view(p store.Project) projectView {
+func (s *Server) view(p store.Project) projectView {
+	p.Notify.Events = s.notes.Settings(p.ID)
 	v := projectView{Project: p, HasGitToken: p.GitToken != "", EnvKeys: []string{}}
 	for k := range p.Env {
 		v.EnvKeys = append(v.EnvKeys, k)
@@ -690,8 +731,8 @@ func view(p store.Project) projectView {
 
 func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 	out := []projectView{}
-	for _, p := range s.store.Projects() {
-		out = append(out, view(p))
+	for _, p := range s.projectsFor(r) {
+		out = append(out, s.view(p))
 	}
 	writeJSON(w, out)
 }
@@ -709,7 +750,7 @@ func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
 		images = []string{} // compose projects have none; the UI reads images.length
 	}
 	writeJSON(w, map[string]any{
-		"project": view(p), "deployments": s.store.Deployments(p.ID, 25),
+		"project": s.view(p), "deployments": s.store.Deployments(p.ID, 25),
 		"images":  images,
 		"commits": deployedCommits(s.store.Deployments(p.ID, 50)),
 	})
@@ -721,40 +762,40 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	p, code, err := s.newProject(r.Context(), in, nil)
+	p, code, err := s.newProject(r, in, nil)
 	if err != nil {
 		writeErr(w, code, err.Error())
 		return
 	}
 	s.record(r, "project.create", p.Name, p.RepoURL)
-	writeJSON(w, view(p))
+	writeJSON(w, s.view(p))
 }
 
 // newProject validates in and stores a new project; tweak (optional) can set fields
 // projectInput doesn't carry before it is saved. On error it returns the HTTP status.
-func (s *Server) newProject(ctx context.Context, in projectInput, tweak func(*store.Project)) (store.Project, int, error) {
+func (s *Server) newProject(r *http.Request, in projectInput, tweak func(*store.Project)) (store.Project, int, error) {
 	in.Name = strings.ToLower(strings.TrimSpace(in.Name))
 	if !nameRe.MatchString(in.Name) {
 		return store.Project{}, http.StatusBadRequest, errors.New("name: 3–32 chars, lowercase letters, digits and dashes")
 	}
-	if err := in.validate(s.cfg.AllowHTTPRepos); err != nil {
+	if err := errors.Join(in.validate(s.cfg.AllowHTTPRepos), checkHealthURL(r.Context(), in.HealthURL)); err != nil {
 		return store.Project{}, http.StatusBadRequest, err
 	}
-	if _, err := s.serverCtx(ctx, in.ServerID); err != nil {
+	if _, err := s.serverCtx(r.Context(), in.ServerID); err != nil {
 		return store.Project{}, http.StatusBadRequest, errors.New("unknown server")
 	}
 	if s.store.NameTaken(in.Name) {
 		return store.Project{}, http.StatusConflict, errors.New("that name is already in use")
 	}
 	p := store.Project{
-		ID: secure.RandomToken(6), Name: in.Name, CreatedAt: time.Now().UTC(),
+		ID: secure.RandomToken(6), Name: in.Name,
 		WebhookKey: secure.RandomToken(24), Env: map[string]string{},
 	}
 	apply(&p, in)
 	if tweak != nil {
 		tweak(&p)
 	}
-	if err := s.store.PutProject(p); err != nil {
+	if err := s.store.AddProject(p, actorOf(r).User.ID); err != nil {
 		return store.Project{}, http.StatusInternalServerError, err
 	}
 	return p, 0, nil
@@ -766,12 +807,25 @@ func apply(p *store.Project, in projectInput) {
 	p.HostSteps = in.HostSteps && in.Mode == "compose"
 	p.Port, p.Domain, p.TestImage, p.TestCommand, p.AutoDeploy = in.Port, in.Domain, in.TestImage, strings.TrimSpace(in.TestCommand), in.AutoDeploy
 	p.HealthURL = in.HealthURL
+	if in.DeployBranches != nil {
+		p.DeployBranches = *in.DeployBranches
+	}
 	if in.GitToken != nil {
 		p.GitToken = strings.TrimSpace(*in.GitToken)
 	}
 	if in.Env != nil {
 		p.Env = in.Env
 	}
+}
+
+// placement is everything that decides which code runs and where: the fields that need
+// project.place. The struct is comparable, so any change shows.
+func placement(p store.Project) any {
+	return struct {
+		repo, token, server, mode, dir, compose, services, domain, testImage, testCmd, dockerfile, context, preset, build, out string
+		host                                                                                                                   bool
+	}{p.RepoURL, p.GitToken, p.ServerID, p.Mode, p.RemoteDir, p.ComposeFile, p.Services, p.Domain, p.TestImage, p.TestCommand,
+		p.Dockerfile, p.Context, p.Preset, p.BuildCmd, p.OutputDir, p.HostSteps}
 }
 
 // setProjectDomains sets or clears public domains per compose service (merge: an empty
@@ -806,7 +860,7 @@ func (s *Server) setProjectDomains(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(changes)
 	s.record(r, "project.domains", cur.Name, strings.Join(changes, " "))
 	p, _ := s.store.Project(id)
-	writeJSON(w, view(p))
+	writeJSON(w, s.view(p))
 }
 
 // mergeDomains applies changes (service -> domain, "" removes) to cur without modifying it.
@@ -841,7 +895,7 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := in.validate(s.cfg.AllowHTTPRepos); err != nil {
+	if err := errors.Join(in.validate(s.cfg.AllowHTTPRepos), checkHealthURL(r.Context(), in.HealthURL)); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -851,9 +905,22 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	var name string
-	err := s.store.UpdateProject(id, func(p *store.Project) { apply(p, in); name = p.Name })
+	moved := false
+	mayPlace := actorOf(r).User.Can(team.ProjectPlace, id)
+	err := s.store.UpdateProject(id, func(p *store.Project) {
+		next := *p
+		apply(&next, in)
+		name = p.Name
+		if moved = !mayPlace && placement(next) != placement(*p); !moved {
+			*p = next
+		}
+	})
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "project not found")
+		return
+	}
+	if moved {
+		writeErr(w, http.StatusForbidden, "Only an admin can change where "+name+" comes from, runs or how it is built")
 		return
 	}
 	routeWarn := ""
@@ -862,7 +929,7 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	s.record(r, "project.update", name, "")
 	p, _ := s.store.Project(id)
-	writeJSON(w, map[string]any{"project": view(p), "routeWarning": routeWarn})
+	writeJSON(w, map[string]any{"project": s.view(p), "routeWarning": routeWarn})
 }
 
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
@@ -879,6 +946,9 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_ = s.store.DeleteProject(p.ID)
+	if err := errors.Join(s.notes.DeleteProject(p.ID), s.team.DropGrants(team.Project, p.ID)); err != nil {
+		log.Printf("cleaning up after %s: %v", p.Name, err)
+	}
 	_ = s.ApplyRoutes(ctx)
 	s.record(r, "project.delete", p.Name, "")
 	writeJSON(w, map[string]bool{"ok": true})
@@ -902,12 +972,18 @@ func (s *Server) deployProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	in.Branch, in.Commit = strings.TrimSpace(in.Branch), strings.TrimSpace(in.Commit)
+	if in.Commit != "" || len(in.Env) > 0 || !mayShip(p, in.Branch) {
+		if s.deny(w, r, team.ProjectDeployCustom, p.ID, p.Name) {
+			return
+		}
+	}
 	trigger := "manual"
 	if actorOf(r).Via != "" {
 		trigger = "mcp"
 	}
 	d, err := s.pipeline.Enqueue(p.ID, pipeline.EnqueueOpts{Trigger: trigger, By: actorOf(r).Label(),
-		Params: pipeline.Params{Branch: strings.TrimSpace(in.Branch), Ref: strings.TrimSpace(in.Commit), Env: in.Env}})
+		Params: pipeline.Params{Branch: in.Branch, Ref: in.Commit, Env: in.Env}})
 	if err != nil {
 		code := http.StatusServiceUnavailable
 		if strings.Contains(err.Error(), "invalid") || strings.Contains(err.Error(), "must be") || strings.Contains(err.Error(), "may not") {
@@ -918,6 +994,17 @@ func (s *Server) deployProject(w http.ResponseWriter, r *http.Request) {
 	}
 	s.record(r, "project.deploy", p.Name, d.ID)
 	writeJSON(w, d)
+}
+
+// mayShip reports whether branch ("" = the main one) is among those Deploy may ship.
+func mayShip(p store.Project, branch string) bool {
+	if branch == "" {
+		branch = p.Branch
+	}
+	if len(p.DeployBranches) == 0 {
+		return branch == p.Branch
+	}
+	return slices.Contains(p.DeployBranches, branch)
 }
 
 func (s *Server) rollbackProject(w http.ResponseWriter, r *http.Request) {
@@ -1057,11 +1144,11 @@ func (s *Server) patchProjectEnv(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Strings(keys)
 	s.record(r, "project.env", p.Name, strings.Join(keys, " "))
-	writeJSON(w, view(p))
+	writeJSON(w, s.view(p))
 }
 
 func (s *Server) listDeployments(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, s.store.Deployments(r.URL.Query().Get("project"), 50))
+	writeJSON(w, s.deploymentsFor(r, r.URL.Query().Get("project"), 50))
 }
 
 func (s *Server) deploymentLog(w http.ResponseWriter, r *http.Request) {
@@ -1100,6 +1187,10 @@ func (s *Server) deploymentLog(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		writeJSON(w, map[string]any{"stage": sg, "text": text})
+		return
+	}
+	if n, err := strconv.Atoi(r.URL.Query().Get("tail")); err == nil { // the last n lines, for MCP
+		writeJSON(w, map[string]any{"deployment": d, "log": tailFile(s.pipeline.LogPath(d.ID), n)})
 		return
 	}
 	f, err := os.Open(s.pipeline.LogPath(d.ID))

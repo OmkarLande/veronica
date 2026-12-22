@@ -200,8 +200,8 @@ func (s *Server) rpcDispatch(r *http.Request, g oauth.Grant, m rpcReq) (any, *rp
 	case "tools/list":
 		tools := []map[string]any{}
 		for _, t := range s.mcpTools() {
-			if t.Write && !g.CanWrite() {
-				continue // read-only grants don't even see write tools
+			if t.Write && !g.CanWrite() || !mayUse(r, t.Name) {
+				continue // people only see the tools they can use
 			}
 			tools = append(tools, map[string]any{
 				"name": t.Name, "title": t.Title, "description": t.Description, "inputSchema": t.Schema,
@@ -222,7 +222,10 @@ func (s *Server) rpcDispatch(r *http.Request, g oauth.Grant, m rpcReq) (any, *rp
 				continue
 			}
 			if t.Write && !g.CanWrite() {
-				return toolError("This connection is read-only. Reconnect Veronica and choose \"Read + make changes\" to allow this."), nil
+				return toolError(readOnlyMsg), nil
+			}
+			if !mayUse(r, t.Name) {
+				return toolError(needsMsg(toolPerm(t.Name), "")), nil
 			}
 			if p.Arguments == nil {
 				p.Arguments = map[string]any{}
@@ -328,8 +331,8 @@ func (s *Server) call(r *http.Request, method, path string, body any) (any, erro
 	return out, nil
 }
 
-func (s *Server) projectByName(name string) (store.Project, error) {
-	for _, p := range s.store.Projects() {
+func (s *Server) projectByName(r *http.Request, name string) (store.Project, error) {
+	for _, p := range s.projectsFor(r) {
 		if p.Name == name || p.ID == name {
 			return p, nil
 		}
@@ -337,8 +340,8 @@ func (s *Server) projectByName(name string) (store.Project, error) {
 	return store.Project{}, fmt.Errorf("no project named %q (use list_projects)", name)
 }
 
-func (s *Server) serviceByName(name string) (store.Service, error) {
-	for _, sv := range s.store.Services() {
+func (s *Server) serviceByName(r *http.Request, name string) (store.Service, error) {
+	for _, sv := range s.servicesFor(r) {
 		if sv.Name == name || sv.ID == name || sv.Container == name {
 			return sv, nil
 		}
@@ -346,8 +349,8 @@ func (s *Server) serviceByName(name string) (store.Service, error) {
 	return store.Service{}, fmt.Errorf("no service named %q (use list_services)", name)
 }
 
-func (s *Server) dbByName(name string) (store.DBConn, error) {
-	for _, c := range s.store.DBConns() {
+func (s *Server) dbByName(r *http.Request, name string) (store.DBConn, error) {
+	for _, c := range s.dbsFor(r) {
 		if c.Name == name || c.ID == name {
 			return c, nil
 		}

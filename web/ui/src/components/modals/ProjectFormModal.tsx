@@ -30,6 +30,7 @@ export function ProjectFormModal({
   const [hostSteps, setHostSteps] = useState(false);
   const [repoUrl, setRepoUrl] = useState("");
   const [branch, setBranch] = useState("main");
+  const [deployBranches, setDeployBranches] = useState("");
   const [port, setPort] = useState("");
   const [domain, setDomain] = useState("");
   const [dockerfile, setDockerfile] = useState("Dockerfile");
@@ -55,6 +56,7 @@ export function ProjectFormModal({
     setHostSteps(!!project?.hostSteps);
     setRepoUrl(project?.repoUrl || "");
     setBranch(project?.branch || "main");
+    setDeployBranches((project?.deployBranches ?? []).join(", "));
     setPort(project?.port ? String(project.port) : "");
     setDomain(project?.domain || "");
     setDockerfile(project?.dockerfile || "Dockerfile");
@@ -82,6 +84,7 @@ export function ProjectFormModal({
         hostSteps,
         repoUrl: repoUrl.trim(),
         branch: branch.trim(),
+        deployBranches: deployBranches.split(/[\s,]+/).filter(Boolean),
         port: mode === "compose" ? 0 : port ? Number(port) : 0,
         domain: mode === "compose" ? "" : domain.trim(),
         dockerfile: dockerfile.trim(),
@@ -194,6 +197,14 @@ export function ProjectFormModal({
             <OgInput label="App port" type="number" value={port} onChange={(e) => setPort(e.target.value)} placeholder="8080" />
           )}
         </div>
+
+        <OgInput
+          label="Branches people with Deploy access may ship (optional)"
+          value={deployBranches}
+          onChange={(e) => setDeployBranches(e.target.value)}
+          placeholder={branch || "main"}
+          hint={`Separate them with commas. Empty means only ${branch || "main"}. Manage access can ship any branch.`}
+        />
 
         {mode === "image" && (
           <div className="space-y-3">

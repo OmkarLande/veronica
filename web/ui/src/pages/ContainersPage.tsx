@@ -415,8 +415,8 @@ export function ContainersPage({
 
       {err ? (
         <OgAlert variant="danger" role="alert" title="Could not fetch containers">
-          <div className="flex items-center justify-between gap-4">
-            <span>{err}</span>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="min-w-0 break-words">{err}</span>
             <OgButton size="sm" onClick={onRefresh}>Retry</OgButton>
           </div>
         </OgAlert>

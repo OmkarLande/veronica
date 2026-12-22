@@ -40,3 +40,26 @@ export function keepOpen(el: Element | null) {
   const dialog = el?.closest("dialog");
   if (dialog && !dialog.open) dialog.showModal();
 }
+
+/** While dirty, going to another page (Back, a link, an edited address) calls ask() and stays here; a reload gets the browser's own question. */
+export function useLeaveGuard(dirty: boolean, ask: () => void) {
+  const latest = useRef(ask);
+  latest.current = ask;
+  useEffect(() => {
+    if (!dirty) return;
+    const here = location.hash;
+    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    // popstate comes before the hashchange App listens to, so App sees the old address again.
+    const onPop = () => {
+      if (location.hash === here) return;
+      history.pushState(null, "", here);
+      latest.current();
+    };
+    window.addEventListener("beforeunload", onUnload);
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("beforeunload", onUnload);
+      window.removeEventListener("popstate", onPop);
+    };
+  }, [dirty]);
+}

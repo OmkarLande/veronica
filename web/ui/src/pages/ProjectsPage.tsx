@@ -277,12 +277,12 @@ export function ProjectsPage({
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <a href={`#/projects/${p.id}`} className="font-bold text-[15.5px] text-foreground hover:text-primary truncate">
+                          <a href={`#/projects/${p.id}`} className="font-bold text-[15.5px] text-foreground hover:text-primary min-w-0 break-words">
                             {p.name}
                           </a>
                           {ld && <StatusDot state={ld.status} pulse />}
                         </div>
-                        <div className="font-mono text-xs text-muted truncate">
+                        <div className="font-mono text-xs text-muted break-all">
                           {compose ? st.path(p.remoteDir) : st.repo(p.repoUrl)}
                         </div>
                       </div>

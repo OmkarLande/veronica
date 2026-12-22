@@ -8,7 +8,7 @@ import { PageSkeleton } from "@/components/PageSkeleton";
 import { accessSentence, can, LEVELS, type Things } from "@/lib/access";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
-import { askBeforeClose, keepOpen, useEscape } from "@/lib/escape";
+import { askBeforeClose, keepOpen, useEscape, useLeaveGuard } from "@/lib/escape";
 import { useStreamer } from "@/lib/streamer";
 import { ago, dialogFocus, errorText } from "@/lib/utils";
 import type { DBListResp, GrantInfo, MeInfo, Person, Project, TeamInvite, TeamResp } from "@/types";
@@ -214,24 +214,7 @@ function PersonDialog({
   // While busy the password check may be open on top, and Escape belongs to that.
   useEscape(busy ? null : () => void close());
 
-  const latestClose = useRef(close);
-  latestClose.current = close;
-  useEffect(() => {
-    if (!dirty) return;
-    const here = location.hash;
-    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    const onHash = (e: Event) => {
-      e.stopImmediatePropagation(); // stay on the page until the question is answered
-      history.pushState(null, "", here);
-      void latestClose.current();
-    };
-    window.addEventListener("beforeunload", onUnload);
-    window.addEventListener("hashchange", onHash, true);
-    return () => {
-      window.removeEventListener("beforeunload", onUnload);
-      window.removeEventListener("hashchange", onHash, true);
-    };
-  }, [dirty]);
+  useLeaveGuard(dirty, () => void close());
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);

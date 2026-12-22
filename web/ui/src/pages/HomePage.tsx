@@ -548,7 +548,8 @@ export function HomePage({
             {isDark ? <Sun className="w-4 h-4" aria-hidden="true" /> : <Moon className="w-4 h-4" aria-hidden="true" />}
           </OgButton>
           <OgButton variant="primary" size="sm" shine onClick={primaryCta} className="vero-arrow-link">
-            {isAuthenticated ? (user ? `Open Dashboard (${st.user(user)})` : "Open Dashboard") : "Sign in"}
+            {isAuthenticated ? "Open Dashboard" : "Sign in"}
+            {user && <span className="hidden sm:inline">({st.user(user)})</span>}
             <ArrowRight className="w-3.5 h-3.5 vero-arrow-head" aria-hidden="true" />
           </OgButton>
         </div>
@@ -628,7 +629,7 @@ export function HomePage({
             <button
               type="button"
               onClick={() => openLightboxAt(heroIdx)}
-              className="og-frame og-frame--browser w-full text-left cursor-pointer group transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-[var(--og-color-focus-ring)]"
+              className="og-frame og-frame--browser grid-cols-1 w-full text-left cursor-pointer group transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-[var(--og-color-focus-ring)]"
               aria-label={`Inspect full-size ${heroScreen.label} screenshot`}
             >
               <div className="w-full aspect-[1440/860] overflow-hidden bg-[var(--og-color-bg)]">
@@ -849,7 +850,7 @@ export function HomePage({
             className="lg:col-span-8 space-y-4"
           >
             <div ref={tourFrameRef}>
-              <figure className="og-frame og-frame--browser shadow-lg">
+              <figure className="og-frame og-frame--browser grid-cols-1 shadow-lg">
                 <div className="w-full aspect-[1440/860] overflow-hidden bg-[var(--og-color-bg)]">
                   <img
                     src={isDark ? activeScreen.imageDark : activeScreen.image}
@@ -860,7 +861,7 @@ export function HomePage({
                 </div>
                 <figcaption className="flex items-center justify-between gap-3 flex-wrap !px-4 !py-3">
                   <div className="min-w-0 flex-1 space-y-2">
-                    <strong className="text-foreground text-xs block truncate">{activeScreen.title}</strong>
+                    <strong className="text-foreground text-xs block">{activeScreen.title}</strong>
                     <div className="flex items-center gap-2 flex-wrap">
                       {activeScreen.callouts.map((pill) => (
                         <OgBadge key={pill} className="font-mono text-xs">

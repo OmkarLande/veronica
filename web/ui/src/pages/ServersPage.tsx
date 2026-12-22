@@ -231,7 +231,7 @@ export function ServersPage({
                           <strong className="text-[15.5px]">{sv.local ? "local" : sv.name}</strong>
                           {sv.local && <OgBadge variant={6}>control host</OgBadge>}
                         </div>
-                        <div className="font-mono text-xs text-muted truncate">
+                        <div className="font-mono text-xs text-muted break-words">
                           {sv.local
                             ? "this server · Veronica runs here"
                             : `${st.user(sv.user)}@${st.host(sv.host)}:${sv.port}`}

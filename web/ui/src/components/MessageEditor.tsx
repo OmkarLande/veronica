@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Bold, ChevronLeft, ChevronRight, CornerDownLeft, GripVertical, Pencil, Trash2, Type, Undo2 } from "lucide-react";
 import { OgAlert, OgButton, OgDialog, OgSelect } from "@og-ui/react";
 import { useConfirm } from "@/lib/confirm";
-import { askBeforeClose, keepOpen, useEscape } from "@/lib/escape";
+import { askBeforeClose, keepOpen, useEscape, useLeaveGuard } from "@/lib/escape";
 import { defaultMessage, type Field, FIELDS, fillMessage, messageText, movePiece, parseMessage, type Piece, piece, samples } from "@/lib/message";
 import { cn, errorText } from "@/lib/utils";
 import type { NotifyType } from "@/types";
@@ -159,6 +159,7 @@ function MessageEditor({ value, type, projectName, saveLabel = "Save message", o
     onClose();
   };
   useEscape(() => void close());
+  useLeaveGuard(dirty, () => void close());
   const save = async () => {
     setBusy(true);
     setErr("");

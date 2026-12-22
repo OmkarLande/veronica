@@ -164,8 +164,8 @@ export function ServicesPage({
   if (err) {
     return (
       <OgAlert variant="danger" role="alert" title="Failed to load services">
-        <div className="flex items-center justify-between gap-4">
-          <span>{err}</span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="min-w-0 break-words">{err}</span>
           <OgButton size="sm" onClick={() => load()}>Retry</OgButton>
         </div>
       </OgAlert>

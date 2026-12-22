@@ -218,6 +218,35 @@
     padding-right: 2.5rem;
   }
 
+  /* Pieces of an alert message (MessageEditor) */
+  .vero-piece {
+    max-width: 100%;
+    transition: border-color 150ms ease, transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .vero-piece:focus-visible,
+  .vero-piece:has(.vero-piece__text:focus) {
+    outline: 2px solid var(--og-color-focus-ring);
+    outline-offset: 2px;
+  }
+  .vero-piece.is-selected {
+    border-color: var(--og-color-accent);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .vero-piece:hover {
+      border-color: var(--og-color-accent);
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    button.vero-piece:active {
+      transform: scale(0.97);
+    }
+  }
+  @media (pointer: coarse) {
+    .vero-piece__text {
+      font-size: 1rem; /* smaller makes iOS zoom in */
+    }
+  }
+
   /* Password input with visibility toggle */
   .og-password {
     position: relative;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bell } from "lucide-react";
-import { OgButton, OgCard, OgSelect, OgTextarea } from "@og-ui/react";
+import { OgButton, OgCard, OgSelect } from "@og-ui/react";
+import { MessageField } from "@/components/MessageEditor";
 import { NotifyChannels } from "@/components/NotifyChannels";
 import { SectionTitle } from "@/components/PageHeader";
 import { api } from "@/lib/api";
@@ -30,7 +31,11 @@ export function ProjectNotifySection({
   const [busy, setBusy] = useState(false);
   const fail = (ex: unknown) => onToast(ex instanceof Error ? ex.message : String(ex), true);
 
-  useEffect(() => setF(fromProject(project.notify)), [project.notify]);
+  // By value: the project is reloaded all the time, and that must not undo what's being edited.
+  const saved = JSON.stringify(fromProject(project.notify).events);
+  useEffect(() => setF((x) => ({ ...x, events: JSON.parse(saved) })), [saved]);
+  const template = project.notify?.template ?? "";
+  useEffect(() => setF((x) => ({ ...x, template })), [template]);
 
   const setEvent = (kind: string, v: string) =>
     setF((x) => {
@@ -39,6 +44,14 @@ export function ProjectNotifySection({
       else events[kind] = v === "on";
       return { ...x, events };
     });
+
+  // Saved on its own, so events still being edited stay unsaved.
+  const saveMessage = async (template: string) => {
+    await api("PUT", `/api/projects/${project.id}/notify`, { events: project.notify?.events ?? {}, template });
+    setF((x) => ({ ...x, template }));
+    onToast("Message saved");
+    onSaved();
+  };
 
   const save = async () => {
     setBusy(true);
@@ -68,6 +81,7 @@ export function ProjectNotifySection({
               empty="Alerts go to the global channels in Settings."
               filled="Alerts go only to these channels, not the global ones."
               deleteNote="This project stops sending to it. Without channels of its own it uses the global ones."
+              projectName={project.name}
               onToast={onToast}
             />
           </div>
@@ -90,15 +104,7 @@ export function ProjectNotifySection({
           </div>
         </div>
         <div className="mt-6 pt-6 border-t border-border">
-        <OgTextarea
-          className="font-mono text-[12.5px]"
-          label="Message template (optional)"
-          rows={3}
-          value={f.template}
-          onChange={(e) => setF((x) => ({ ...x, template: e.target.value }))}
-          placeholder={"**{{title}}**\n{{detail}}"}
-          hint="Replaces each channel's template for this project. Placeholders: {{kind}}, {{name}}, {{detail}}, {{title}}, {{body}}. Empty keeps the channel's own."
-        />
+          <MessageField value={f.template} projectName={project.name} onSave={saveMessage} />
         </div>
         <div className="mt-6 flex justify-end">
           <OgButton variant="primary" size="sm" disabled={busy} onClick={() => void save()}>

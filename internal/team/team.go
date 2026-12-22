@@ -32,7 +32,7 @@ var ErrNotFound = errors.New("no such person")
 type User struct {
 	ID           string    `json:"id"` // random, never reused
 	Username     string    `json:"username"`
-	Email        string    `json:"email,omitempty"`
+	Email        string    `json:"email,omitempty"` // optional, only shown on the Team page
 	Role         string    `json:"role"`
 	PasswordHash string    `json:"passwordHash,omitempty"` // empty for the owner: the hash stays in .env
 	EnvCheck     string    `json:"envCheck,omitempty"`     // owner: fingerprint of the .env hash, to notice a new password

@@ -38,7 +38,11 @@ func (s *testServer) change(by, who team.User, role string, disabled bool, grant
 func TestInviteGivesExactlyWhatWasInvited(t *testing.T) {
 	s, users := withTeam(t)
 	s.want(s.do(s.cookieFor(users["owner"], time.Now().Add(-time.Hour)), "POST", "/api/team/invites", access("member")), 403, "confirm")
-	w := s.do(s.as(users["boss"]), "POST", "/api/team/invites", access("member", grantInput{"project", "mine", "deploy"}))
+	in := access("member", grantInput{"project", "mine", "deploy"})
+	in["email"] = "Raj <raj@example.com>"
+	s.want(s.do(s.as(users["boss"]), "POST", "/api/team/invites", in), 400, "email")
+	in["email"] = " raj@example.com "
+	w := s.do(s.as(users["boss"]), "POST", "/api/team/invites", in)
 	s.want(w, 200, "token")
 	tok := field(w, "token")
 
@@ -57,7 +61,7 @@ func TestInviteGivesExactlyWhatWasInvited(t *testing.T) {
 	w = s.accept(tok, " Raj ", newPass)
 	s.want(w, 200, `"signedIn":true`)
 	raj, _ := s.team.ByName("raj")
-	if raj.Role != team.Member || len(raj.Grants) != 1 || raj.Level(team.Project, "mine") != "deploy" || raj.CreatedBy != users["boss"].ID {
+	if raj.Role != team.Member || len(raj.Grants) != 1 || raj.Level(team.Project, "mine") != "deploy" || raj.CreatedBy != users["boss"].ID || raj.Email != "raj@example.com" {
 		t.Errorf("account = %+v", raj)
 	}
 	s.want(s.do(cookieOf(w), "GET", "/api/me", nil), 200, `"grants":[{"kind":"project","id":"mine","level":"deploy"}]`)

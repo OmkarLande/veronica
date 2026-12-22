@@ -457,7 +457,11 @@ func (s *Server) testDB(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.dbx.Ping(r.Context(), c); err != nil {
+	ping := s.dbx.Ping
+	if s.onlyReader(r, c) {
+		ping = s.dbx.CheckReader
+	}
+	if err := ping(r.Context(), c); err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}

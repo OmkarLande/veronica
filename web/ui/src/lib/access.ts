@@ -1,5 +1,7 @@
 import type { GrantInfo, MeInfo } from "@/types";
 
+export type Things = Record<GrantInfo["kind"], { id: string; name: string }[]>;
+
 /** Access levels, lowest first. Each includes the ones before it. Same as internal/team/access.go. */
 export const LEVELS: Record<GrantInfo["kind"], [string, string][]> = {
   project: [["view", "View"], ["deploy", "Deploy"], ["manage", "Manage"]],
@@ -30,6 +32,23 @@ export function can(permission: string, id = ""): boolean {
   if (!level) return false;
   const rank = (l: string) => LEVELS[need[0]].findIndex(([x]) => x === l);
   return rank(level) >= rank(need[1]);
+}
+
+const VERBS: Record<string, string> = { view: "view", deploy: "deploy", manage: "manage", read: "read", write: "write to" };
+
+/** What someone will be able to do, as a sentence: "Raj can deploy donna and view engineerfeed." */
+export function accessSentence(name: string, role: string, grants: GrantInfo[], things: Things): string {
+  const who = name.trim() || "This person";
+  if (role !== "member") return `${who} can do everything except manage other admins.`;
+  const parts = (["project", "database"] as const).flatMap((kind) =>
+    things[kind].flatMap((t) => {
+      const level = grants.find((g) => g.kind === kind && g.id === t.id)?.level;
+      return level ? [`${VERBS[level]} ${t.name}`] : [];
+    })
+  );
+  if (!parts.length) return `${who} can sign in but sees no projects or databases yet.`;
+  const last = parts.pop();
+  return `${who} can ${parts.length ? `${parts.join(", ")} and ${last}` : last}.`;
 }
 
 export const isAdmin = () => can("infra.manage");

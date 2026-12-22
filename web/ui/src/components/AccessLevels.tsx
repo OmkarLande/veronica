@@ -19,7 +19,7 @@ export function AccessLevels({
       {rows.map((r) => (
         <li key={r.id} className="flex items-center justify-between gap-3 p-3">
           <span className="min-w-0">
-            <span className="block text-sm truncate">{r.name}</span>
+            <span className="block text-sm break-words">{r.name}</span>
             {r.note && <span className="block text-xs text-muted">{r.note}</span>}
           </span>
           <OgSelect aria-label={`Access for ${r.name}`} className="w-36 shrink-0" value={r.level} disabled={disabled} onChange={(e) => onChange(r.id, e.target.value)}>

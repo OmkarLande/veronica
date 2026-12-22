@@ -34,6 +34,7 @@ var (
 type Invite struct {
 	ID             string    `json:"id"`
 	Name           string    `json:"name"` // who it is for
+	Email          string    `json:"email,omitempty"`
 	TokenHash      string    `json:"tokenHash"`
 	Kind           string    `json:"kind"`
 	UserID         string    `json:"userId,omitempty"`         // reset only
@@ -174,7 +175,7 @@ func (s *Store) Accept(token, username, passwordHash string) (User, error) {
 		if slices.ContainsFunc(s.Users, func(u User) bool { return strings.EqualFold(u.Username, username) }) {
 			return ErrTaken
 		}
-		out = User{ID: IDPrefix + secure.RandomToken(8), Username: username, Role: inv.Role, PasswordHash: passwordHash,
+		out = User{ID: IDPrefix + secure.RandomToken(8), Username: username, Email: inv.Email, Role: inv.Role, PasswordHash: passwordHash,
 			Grants: inv.Grants, CreatedBy: inv.CreatedBy, CreatedAt: now, UpdatedAt: now}
 		s.Users = append(s.Users, out)
 		return nil
@@ -203,9 +204,9 @@ func (s *Store) SetPassword(id, hash string) (User, error) {
 	return out, err
 }
 
-// SetAccess saves someone's role, grants and whether they are disabled. seen is the
+// SetAccess saves someone's role, email, grants and whether they are disabled. seen is the
 // UpdatedAt the change is based on, so an old page can't bring back access someone removed.
-func (s *Store) SetAccess(id, role string, grants []Grant, disabled bool, seen time.Time, by string) error {
+func (s *Store) SetAccess(id, role, email string, grants []Grant, disabled bool, seen time.Time, by string) error {
 	return s.change(func(now time.Time) error {
 		u, err := s.person(id)
 		if err != nil {
@@ -225,7 +226,7 @@ func (s *Store) SetAccess(id, role string, grants []Grant, disabled bool, seen t
 		if role != u.Role || disabled {
 			s.dropInvites(func(i Invite) bool { return i.UserID == id || i.CreatedBy == id })
 		}
-		u.Role, u.Grants, u.Disabled, u.UpdatedAt = role, stamp(u.Grants, grants, by, now), disabled, now
+		u.Role, u.Email, u.Grants, u.Disabled, u.UpdatedAt = role, email, stamp(u.Grants, grants, by, now), disabled, now
 		return nil
 	})
 }

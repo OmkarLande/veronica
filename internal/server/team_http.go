@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/mail"
 	"slices"
 	"strings"
 	"time"
@@ -48,6 +49,7 @@ func (s *Server) listTeam(w http.ResponseWriter, r *http.Request) {
 	type person struct {
 		ID         string       `json:"id"`
 		Username   string       `json:"username"`
+		Email      string       `json:"email"`
 		Role       string       `json:"role"`
 		Grants     []grantInput `json:"grants"`
 		Disabled   bool         `json:"disabled"`
@@ -60,6 +62,7 @@ func (s *Server) listTeam(w http.ResponseWriter, r *http.Request) {
 	type invite struct {
 		ID        string       `json:"id"`
 		Name      string       `json:"name"`
+		Email     string       `json:"email"`
 		Kind      string       `json:"kind"`
 		Role      string       `json:"role"`
 		Grants    []grantInput `json:"grants"`
@@ -75,10 +78,10 @@ func (s *Server) listTeam(w http.ResponseWriter, r *http.Request) {
 	for _, u := range s.team.People() {
 		names[u.ID] = u.Username
 		_, no := mayChange(me, u)
-		out.People = append(out.People, person{u.ID, u.Username, u.Role, grantsOut(u.Grants), u.Disabled, u.HasTwoFactor(), no == "", u.LastSeenAt, u.CreatedAt, u.UpdatedAt})
+		out.People = append(out.People, person{u.ID, u.Username, u.Email, u.Role, grantsOut(u.Grants), u.Disabled, u.HasTwoFactor(), no == "", u.LastSeenAt, u.CreatedAt, u.UpdatedAt})
 	}
 	for _, i := range s.team.OpenInvites() {
-		out.Invites = append(out.Invites, invite{i.ID, i.Name, i.Kind, i.Role, grantsOut(i.Grants), mayInvite(me, i.Role), names[i.CreatedBy], i.ExpiresAt})
+		out.Invites = append(out.Invites, invite{i.ID, i.Name, i.Email, i.Kind, i.Role, grantsOut(i.Grants), mayInvite(me, i.Role), names[i.CreatedBy], i.ExpiresAt})
 	}
 	writeJSON(w, out)
 }
@@ -159,9 +162,22 @@ func (s *Server) cleanAccess(ctx context.Context, me team.User, role string, in 
 	return grants, strings.Join(about, ", "), 0, nil
 }
 
+// cleanEmail accepts "" too: the address is optional and nothing is sent to it.
+func cleanEmail(in string) (string, error) {
+	in = strings.TrimSpace(in)
+	if in == "" {
+		return "", nil
+	}
+	if a, err := mail.ParseAddress(in); err != nil || a.Address != in || len(in) > 254 {
+		return "", errors.New("That email address doesn't look right.")
+	}
+	return in, nil
+}
+
 func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name   string       `json:"name"`
+		Email  string       `json:"email"`
 		Role   string       `json:"role"`
 		Grants []grantInput `json:"grants"`
 	}
@@ -174,13 +190,18 @@ func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "Enter a name of up to 40 characters.")
 		return
 	}
+	email, err := cleanEmail(in.Email)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	me := actorOf(r).User
 	grants, detail, code, err := s.cleanAccess(r.Context(), me, in.Role, in.Grants, nil)
 	if err != nil {
 		writeErr(w, code, err.Error())
 		return
 	}
-	token, err := s.team.AddInvite(team.Invite{Name: in.Name, Kind: team.Join, Role: in.Role, Grants: grants}, me.ID)
+	token, err := s.team.AddInvite(team.Invite{Name: in.Name, Email: email, Kind: team.Join, Role: in.Role, Grants: grants}, me.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -215,11 +236,17 @@ func (s *Server) updateMember(w http.ResponseWriter, r *http.Request) {
 	}
 	in := struct {
 		Role      string       `json:"role"`
+		Email     string       `json:"email"`
 		Grants    []grantInput `json:"grants"`
 		Disabled  bool         `json:"disabled"`
 		UpdatedAt time.Time    `json:"updatedAt"` // as last read, to notice someone else's change
 	}{}
 	if err := decode(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	email, err := cleanEmail(in.Email)
+	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -229,7 +256,7 @@ func (s *Server) updateMember(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, code, err.Error())
 		return
 	}
-	if err := s.team.SetAccess(u.ID, in.Role, grants, in.Disabled, in.UpdatedAt, me.ID); err != nil {
+	if err := s.team.SetAccess(u.ID, in.Role, email, grants, in.Disabled, in.UpdatedAt, me.ID); err != nil {
 		writeErr(w, teamStatus(err), err.Error())
 		return
 	}

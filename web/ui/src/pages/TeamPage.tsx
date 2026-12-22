@@ -1,19 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Mail, UserPlus, Users } from "lucide-react";
 import { OgAlert, OgBadge, OgButton, OgDialog, OgEmptyState, OgInput, OgSelect } from "@og-ui/react";
 import { AccessLevels, withLevel } from "@/components/AccessLevels";
 import { SecretCopyBox } from "@/components/EntityChips";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { can, LEVELS } from "@/lib/access";
+import { accessSentence, can, LEVELS, type Things } from "@/lib/access";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
+import { askBeforeClose, keepOpen, useEscape } from "@/lib/escape";
 import { useStreamer } from "@/lib/streamer";
 import { ago, dialogFocus, errorText } from "@/lib/utils";
 import type { DBListResp, GrantInfo, MeInfo, Person, Project, TeamInvite, TeamResp } from "@/types";
-
-type Named = { id: string; name: string };
-type Things = Record<GrantInfo["kind"], Named[]>;
 
 const ROLES = { owner: "Owner", admin: "Admin", member: "Member" };
 const LIST = "og-surface divide-y divide-[var(--og-color-divider)] !rounded-[var(--og-radius-md)] list-none m-0 p-0";
@@ -100,6 +98,7 @@ export function TeamPage({ me, refreshKey, onToast }: { me: MeInfo; refreshKey: 
                 {p.disabled && <OgBadge variant="danger">Disabled</OgBadge>}
                 {p.role !== "member" && !p.twoFactor && <OgBadge variant="warning">Two-factor login not set up</OgBadge>}
               </div>
+              {p.email && <div className="text-xs text-muted break-words">{st.enabled ? "••••••" : p.email}</div>}
               <div className="text-xs text-muted">{summary(p.role, p.grants, things)}</div>
               <div className="text-xs text-muted">{p.lastSeenAt.startsWith("0001") ? "Never signed in" : `Last seen ${ago(p.lastSeenAt)}`}</div>
             </div>
@@ -124,6 +123,7 @@ export function TeamPage({ me, refreshKey, onToast }: { me: MeInfo; refreshKey: 
                   <span className="font-semibold text-sm">{i.name}</span>
                   <OgBadge>{i.kind === "reset" ? "New password" : `Invite · ${ROLES[i.role]}`}</OgBadge>
                 </div>
+                {i.email && <div className="text-xs text-muted break-words">{st.enabled ? "••••••" : i.email}</div>}
                 {i.kind === "join" && <div className="text-xs text-muted">{summary(i.role, i.grants, things)}</div>}
                 <div className="text-xs text-muted">
                   {i.createdBy && `From ${st.user(i.createdBy)}, `}
@@ -183,11 +183,55 @@ function PersonDialog({
 }) {
   const confirmDialog = useConfirm();
   const [name, setName] = useState("");
+  const [email, setEmail] = useState(person?.email ?? "");
   const [role, setRole] = useState<string>(person?.role ?? "member");
   const [grants, setGrants] = useState<GrantInfo[]>(person?.grants ?? []);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const url = person && `/api/team/members/${person.id}`;
+  const form = useRef<HTMLFormElement | null>(null);
+
+  const access = (r: string, gs: GrantInfo[]) => (r === "member" ? gs.map((g) => `${g.kind} ${g.id} ${g.level}`).sort().join() : r);
+  const dirty = !!name.trim() || email.trim() !== (person?.email ?? "") || access(role, grants) !== access(person?.role ?? "member", person?.grants ?? []);
+
+  /** Asks before unsaved changes are lost. */
+  const mayDiscard = async () => {
+    if (!dirty) return true;
+    const { confirmed } = await confirmDialog({
+      title: "Discard your changes?",
+      description: person ? `What ${person.username} can reach stays as it was.` : "No link has been created yet.",
+      confirmLabel: "Discard",
+      cancelLabel: "Keep editing",
+      variant: "danger",
+    });
+    return confirmed;
+  };
+  const close = async () => {
+    if (busy) return;
+    if (await mayDiscard()) onClose();
+    else keepOpen(form.current);
+  };
+  // While busy the password check may be open on top, and Escape belongs to that.
+  useEscape(busy ? null : () => void close());
+
+  const latestClose = useRef(close);
+  latestClose.current = close;
+  useEffect(() => {
+    if (!dirty) return;
+    const here = location.hash;
+    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    const onHash = (e: Event) => {
+      e.stopImmediatePropagation(); // stay on the page until the question is answered
+      history.pushState(null, "", here);
+      void latestClose.current();
+    };
+    window.addEventListener("beforeunload", onUnload);
+    window.addEventListener("hashchange", onHash, true);
+    return () => {
+      window.removeEventListener("beforeunload", onUnload);
+      window.removeEventListener("hashchange", onHash, true);
+    };
+  }, [dirty]);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -203,14 +247,15 @@ function PersonDialog({
   const save = () =>
     run(async () => {
       if (person) {
-        await api("PUT", url!, { ...person, role, grants });
+        await api("PUT", url!, { ...person, email, role, grants });
         return onDone(`Saved ${person.username}`);
       }
-      const { token } = await api<{ token: string }>("POST", "/api/team/invites", { name, role, grants });
+      const { token } = await api<{ token: string }>("POST", "/api/team/invites", { name, email, role, grants });
       onDone("", { name: name.trim(), token, reset: false });
     });
 
   const reset = async () => {
+    if (!(await mayDiscard())) return;
     const { confirmed, checked } = await confirmDialog({
       title: `Create a reset link for ${person!.username}?`,
       description: "They choose a new password with it, which signs them out everywhere else. Until then the old password keeps working.",
@@ -225,6 +270,7 @@ function PersonDialog({
   };
 
   const setDisabled = async (disabled: boolean) => {
+    if (!(await mayDiscard())) return;
     if (disabled) {
       const { confirmed } = await confirmDialog({
         title: `Disable ${person!.username}?`,
@@ -260,14 +306,12 @@ function PersonDialog({
   return (
     <OgDialog
       open
-      onOpenChange={(o) => !o && !busy && onClose()}
-      onCancel={(e) => {
-        if (busy) e.preventDefault();
-      }}
+      {...askBeforeClose(() => void close())}
       title={person ? person.username : "Invite person"}
       className="og-dialog--lg"
     >
       <form
+        ref={form}
         onSubmit={(e) => {
           e.preventDefault();
           void save();
@@ -277,6 +321,7 @@ function PersonDialog({
         {!person && (
           <OgInput ref={dialogFocus} label="Name" hint="So you know who the link is for. They pick their own username." required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
         )}
+        <OgInput label="Email (optional)" type="email" autoComplete="off" hint="Only shown on this page. Veronica sends nothing to it." maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
         <OgSelect
           label="Role"
           value={role}
@@ -305,16 +350,17 @@ function PersonDialog({
             )}
           </>
         )}
+        <p className="text-sm m-0 break-words" aria-live="polite">{accessSentence(person?.username ?? name, role, grants, things)}</p>
         {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
         <div className="flex justify-end gap-2">
-          <OgButton disabled={busy} onClick={onClose}>Cancel</OgButton>
+          <OgButton disabled={busy} onClick={() => void close()}>Cancel</OgButton>
           <OgButton variant="primary" type="submit" loading={busy}>{person ? "Save access" : "Create link"}</OgButton>
         </div>
         {person && (
           <div className="flex flex-wrap gap-2 border-t border-[var(--og-color-divider)] pt-4">
             {!person.disabled && <OgButton size="sm" disabled={busy} onClick={() => void reset()}>Create reset link</OgButton>}
             <OgButton size="sm" disabled={busy} onClick={() => void setDisabled(!person.disabled)}>{person.disabled ? "Turn back on" : "Disable"}</OgButton>
-            <OgButton size="sm" variant="danger" disabled={busy} onClick={() => void remove()}>Remove</OgButton>
+            <OgButton size="sm" variant="danger" className="ml-auto" disabled={busy} onClick={() => void remove()}>Remove</OgButton>
           </div>
         )}
       </form>

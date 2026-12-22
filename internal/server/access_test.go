@@ -395,6 +395,11 @@ func TestReadNeedsAReadOnlyDatabaseUser(t *testing.T) {
 	if !last.OnlyReader {
 		t.Error("the schema request skips the check")
 	}
+	last.OnlyReader = false
+	s.want(s.do(s.cookieFor(users["reader"], time.Now()), "POST", "/api/databases/minedb/test", nil), 200, "")
+	if !last.OnlyReader {
+		t.Error("the connection test skips the check")
+	}
 	s.want(query("reader", true), 403, "Needs Write on minedb")
 	s.want(query("writer", true), 200, `"ok":true`)
 	if last.OnlyReader || last.ReadOnly {

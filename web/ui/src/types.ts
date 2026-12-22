@@ -10,6 +10,7 @@ export interface GrantInfo {
 export interface Person {
   id: string;
   username: string;
+  email: string;
   role: Role;
   grants: GrantInfo[];
   disabled: boolean;
@@ -23,6 +24,7 @@ export interface Person {
 export interface TeamInvite {
   id: string;
   name: string;
+  email: string;
   kind: "join" | "reset";
   role: Role;
   grants: GrantInfo[];

@@ -170,6 +170,7 @@ func TestAccountsAPIAndSelection(t *testing.T) {
 	if rec := post(`{"kind":"storage","name":"x","bucket":"bk-x","accessKey":"k"}`); rec.Code != 400 {
 		t.Fatal("missing secret accepted:", rec.Code)
 	}
+	time.Sleep(30 * time.Millisecond) // a later creation time, also where the clock moves in 15 ms steps
 	if rec := post(mk("media", "bk-two")); rec.Code != 200 {
 		t.Fatal(rec.Code, rec.Body)
 	}

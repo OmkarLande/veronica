@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { OgAlert, OgButton, OgDialog, OgEmptyState, OgInput, OgSelect, OgSkeleton, OgTextarea } from "@og-ui/react";
+import { OgAlert, OgButton, OgDialog, OgEmptyState, OgInput, OgSelect, OgSkeleton } from "@og-ui/react";
+import { MessageField } from "@/components/MessageEditor";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
@@ -23,6 +24,7 @@ export function NotifyChannels({
   empty,
   filled,
   deleteNote,
+  projectName,
   refreshKey,
   onToast,
 }: {
@@ -30,6 +32,8 @@ export function NotifyChannels({
   empty: string;
   filled?: string;
   deleteNote: string;
+  /** Set for a project's own channels. */
+  projectName?: string;
   refreshKey?: number;
   onToast: (msg: string, bad?: boolean) => void;
 }) {
@@ -128,6 +132,11 @@ export function NotifyChannels({
         <ChannelDialog
           base={base}
           channel={editing.channel}
+          projectName={projectName}
+          onMessageSaved={() => {
+            onToast("Message saved");
+            void load();
+          }}
           onClose={() => setEditing(null)}
           onSaved={(name) => {
             setEditing(null);
@@ -140,7 +149,21 @@ export function NotifyChannels({
   );
 }
 
-function ChannelDialog({ base, channel, onClose, onSaved }: { base: string; channel: NotifyChannel | null; onClose: () => void; onSaved: (name: string) => void }) {
+function ChannelDialog({
+  base,
+  channel,
+  projectName,
+  onClose,
+  onSaved,
+  onMessageSaved,
+}: {
+  base: string;
+  channel: NotifyChannel | null;
+  projectName?: string;
+  onClose: () => void;
+  onSaved: (name: string) => void;
+  onMessageSaved: () => void;
+}) {
   const [f, setF] = useState({
     name: channel?.name ?? "",
     type: (channel?.type ?? "discord") as NotifyType,
@@ -158,6 +181,16 @@ function ChannelDialog({ base, channel, onClose, onSaved }: { base: string; chan
   // The server never sends the address or secret back, so an empty field means "keep it".
   const sameType = channel?.type === f.type;
   const saved = (has: boolean | undefined, example: string) => (sameType && has ? "•••••• saved — leave empty to keep" : example);
+
+  // On a saved channel only the message changes, not what else is being edited here.
+  const saveMessage = async (template: string) => {
+    if (channel) {
+      const { name, type, username = "", sender = "", target = "" } = channel;
+      await api("PUT", `${base}/${channel.id}`, { name, type, username, sender, target, template, endpoint: null, secret: null });
+      onMessageSaved();
+    }
+    setF((x) => ({ ...x, template }));
+  };
 
   const save = async () => {
     setBusy(true);
@@ -227,15 +260,7 @@ function ChannelDialog({ base, channel, onClose, onSaved }: { base: string; chan
             placeholder={saved(channel?.hasSecret, "")}
           />
         )}
-        <OgTextarea
-          label="Message template (optional)"
-          rows={3}
-          value={f.template}
-          onChange={set("template")}
-          placeholder={"{{kind}}: {{name}}\n{{detail}}"}
-          className="font-mono text-xs"
-          hint="Replaces the default message. Placeholders: {{kind}} (down, recovered, deploy_failed, backup_failed), {{name}}, {{detail}}, {{title}}, {{body}}. Empty keeps the default."
-        />
+        <MessageField value={f.template} type={f.type} projectName={projectName} saveLabel={channel ? undefined : "Use this message"} onSave={saveMessage} />
         {err && (
           <OgAlert variant="danger" role="alert">
             {err}

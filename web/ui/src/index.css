@@ -186,6 +186,34 @@
   .og-dialog__body:last-child {
     padding-bottom: var(--_pad);
   }
+  /* Side panels: only the body scrolls, so the title and buttons stay in view */
+  .og-drawer:not(.og-drawer--left, .og-drawer--bottom) {
+    overflow: hidden;
+  }
+  .og-drawer[open]:not(.og-drawer--left, .og-drawer--bottom) {
+    display: flex;
+    flex-direction: column;
+  }
+  .og-drawer:not(.og-drawer--left, .og-drawer--bottom) > .og-dialog__body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding-bottom: var(--_pad);
+  }
+  .og-drawer > .og-dialog__footer {
+    border-top: 1px solid var(--og-color-divider);
+  }
+  .og-drawer.og-dialog--lg {
+    width: min(40rem, 100vw);
+  }
+  .og-drawer.og-dialog--wide {
+    width: min(64rem, 100vw);
+  }
+  @media (pointer: coarse) {
+    .og-menu__item {
+      min-height: 2.75rem;
+    }
+  }
 
   /* Card layout polish for equal-height grids & overflow safety */
   .og-card {

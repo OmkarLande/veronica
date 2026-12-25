@@ -8,8 +8,11 @@ import { PipelineBar } from "@/components/StageView";
 import { can, isAdmin } from "@/lib/access";
 import { api } from "@/lib/api";
 import { useStreamer } from "@/lib/streamer";
-import { ago, cn, duration, shortHash } from "@/lib/utils";
+import { ago, cn, duration, errorText, shortHash } from "@/lib/utils";
 import type { Deployment, Project, ServerItem, Stage } from "@/types";
+
+const stageLog = ({ stage, text }: { stage: Stage; text: string }) =>
+  `▶ ${stage.name} · ${stage.status}${stage.error ? " · " + stage.error : ""}\n${text || "(no output)"}`;
 
 export function DeploymentDetailPage({
   id,
@@ -25,6 +28,8 @@ export function DeploymentDetailPage({
   const [logText, setLogText] = useState("");
   const [done, setDone] = useState(false);
   const [err, setErr] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [cancelling, setCancelling] = useState(false);
   const st = useStreamer();
 
   const offsetRef = useRef(0);
@@ -39,6 +44,7 @@ export function DeploymentDetailPage({
     setActiveStage(-1);
     setDep(null);
     setErr("");
+    setCancelling(false);
 
     const ctrl = new AbortController();
     Promise.all([
@@ -53,6 +59,7 @@ export function DeploymentDetailPage({
     });
 
     let timer: number | undefined;
+    let loaded = false;
     const tick = async () => {
       try {
         const r = await api<{ deployment: Deployment; chunk: string; offset: number; done: boolean }>(
@@ -62,6 +69,8 @@ export function DeploymentDetailPage({
           ctrl.signal
         );
         if (ctrl.signal.aborted) return;
+        loaded = true;
+        setErr("");
         setDep(r.deployment);
         setDone(r.done);
         offsetRef.current = r.offset;
@@ -76,16 +85,15 @@ export function DeploymentDetailPage({
             });
           }
         } else if (activeStageRef.current >= 0) {
+          const stage = activeStageRef.current;
           const sr = await api<{ stage: Stage; text: string }>(
             "GET",
-            `/api/deployments/${id}/log?stage=${activeStageRef.current}`,
+            `/api/deployments/${id}/log?stage=${stage}`,
             undefined,
             ctrl.signal
           );
-          if (!ctrl.signal.aborted) {
-            setLogText(
-              `▶ ${sr.stage.name} · ${sr.stage.status}${sr.stage.error ? " · " + sr.stage.error : ""}\n${sr.text || "(no output)"}`
-            );
+          if (!ctrl.signal.aborted && activeStageRef.current === stage) {
+            setLogText(stageLog(sr));
           }
         }
 
@@ -93,7 +101,10 @@ export function DeploymentDetailPage({
           timer = window.setTimeout(tick, 1500);
         }
       } catch (ex) {
-        if (!ctrl.signal.aborted) setErr(ex instanceof Error ? ex.message : String(ex));
+        if (ctrl.signal.aborted) return;
+        setErr(errorText(ex));
+        // A dropped request should not end a live log, so keep trying once the page has shown something
+        if (loaded) timer = window.setTimeout(tick, 5000);
       }
     };
 
@@ -102,26 +113,58 @@ export function DeploymentDetailPage({
       ctrl.abort();
       clearTimeout(timer);
     };
-  }, [id]);
+  }, [id, retry]);
 
   const selectStage = async (idx: number) => {
     setActiveStage(idx);
-    if (idx === -1) {
-      offsetRef.current = 0;
-      setLogText("");
-      const r = await api<{ chunk: string; offset: number }>("GET", `/api/deployments/${id}/log?offset=0`);
-      offsetRef.current = r.offset;
-      setLogText(r.chunk || "");
-    } else {
-      const sr = await api<{ stage: Stage; text: string }>("GET", `/api/deployments/${id}/log?stage=${idx}`);
-      setLogText(
-        `▶ ${sr.stage.name} · ${sr.stage.status}${sr.stage.error ? " · " + sr.stage.error : ""}\n${sr.text || "(no output)"}`
-      );
+    activeStageRef.current = idx;
+    try {
+      if (idx === -1) {
+        const r = await api<{ chunk: string; offset: number }>("GET", `/api/deployments/${id}/log?offset=0`);
+        if (activeStageRef.current !== idx) return;
+        offsetRef.current = r.offset;
+        setLogText(r.chunk || "");
+      } else {
+        const sr = await api<{ stage: Stage; text: string }>("GET", `/api/deployments/${id}/log?stage=${idx}`);
+        if (activeStageRef.current !== idx) return;
+        setLogText(stageLog(sr));
+      }
+    } catch (ex) {
+      onToast(errorText(ex), true);
     }
   };
 
-  if (err) return <OgAlert variant="danger" title="Deployment unavailable">{err}</OgAlert>;
-  if (!dep) return <PageSkeleton cards={2} />;
+  const cancelBuild = async () => {
+    setCancelling(true);
+    try {
+      await api("POST", `/api/deployments/${id}/cancel`);
+      onToast("Cancelling…");
+    } catch (ex) {
+      setCancelling(false);
+      onToast(errorText(ex), true);
+    }
+  };
+
+  const copyLogs = async () => {
+    try {
+      await navigator.clipboard.writeText(logText);
+      onToast("Logs copied");
+    } catch {
+      onToast("Could not copy. Your browser blocked access to the clipboard.", true);
+    }
+  };
+
+  if (!dep) {
+    if (!err) return <PageSkeleton cards={2} />;
+    return (
+      <OgAlert variant="danger" role="alert" title="Could not load this deployment">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="min-w-0 break-words">{err}</span>
+          <OgButton size="sm" onClick={() => setRetry((n) => n + 1)}>Retry</OgButton>
+        </div>
+      </OgAlert>
+    );
+  }
 
   const projectName = projects.find((p) => p.id === dep.projectId)?.name || "project";
 
@@ -153,22 +196,11 @@ export function DeploymentDetailPage({
         actions={
           <>
             {!done && can("project.deploy", dep.projectId) && (
-              <OgButton
-                variant="danger"
-                onClick={async () => {
-                  await api("POST", `/api/deployments/${dep.id}/cancel`);
-                  onToast("Cancelling…");
-                }}
-              >
-                Cancel
+              <OgButton variant="danger" loading={cancelling} onClick={cancelBuild}>
+                Cancel build
               </OgButton>
             )}
-            <OgButton
-              onClick={async () => {
-                await navigator.clipboard.writeText(logText);
-                onToast("Logs copied");
-              }}
-            >
+            <OgButton onClick={copyLogs} disabled={!logText}>
               <Copy className="w-3.5 h-3.5" aria-hidden="true" />
               Copy logs
             </OgButton>
@@ -176,8 +208,14 @@ export function DeploymentDetailPage({
         }
       />
 
+      {err && (
+        <OgAlert variant="warning" role="status" title="Lost the connection, trying again">
+          {err}
+        </OgAlert>
+      )}
+
       <OgCard>
-        <dl className="grid grid-cols-[130px_1fr] gap-y-2 gap-x-3 text-[13px] m-0">
+        <dl className="grid grid-cols-1 sm:grid-cols-[130px_minmax(0,1fr)] gap-y-2 gap-x-3 text-sm m-0 break-words">
           <dt className="text-muted">Status</dt>
           <dd className="m-0 flex items-center gap-2 flex-wrap">
             <StatusDot state={dep.status} pulse />
@@ -200,7 +238,7 @@ export function DeploymentDetailPage({
           {dep.image && (
             <>
               <dt className="text-muted">Image</dt>
-              <dd className="m-0 font-mono text-xs">{st.repo(dep.image)}</dd>
+              <dd className="m-0 font-mono text-xs break-all">{st.repo(dep.image)}</dd>
             </>
           )}
           <dt className="text-muted">Duration</dt>
@@ -212,9 +250,11 @@ export function DeploymentDetailPage({
 
       <pre
         ref={logBoxRef}
+        tabIndex={0}
+        aria-label="Build log"
         className="og-code-block og-code-block--terminal m-0 rounded-2xl p-4 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap break-words max-h-[70vh] overflow-y-auto"
       >
-        {(logText || "(waiting for output…)").split("\n").map((line, i) => (
+        {(logText || (done ? "(no output)" : "(waiting for output…)")).split("\n").map((line, i) => (
           <div
             key={i}
             className={cn(

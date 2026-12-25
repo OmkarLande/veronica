@@ -146,6 +146,14 @@
     padding: 0 0.875rem;
     font-size: 0.75rem;
   }
+  /* Small controls grow back on touch: 44px to hit, 16px so iOS doesn't zoom in on focus. */
+  @media (pointer: coarse) {
+    .og-select--sm select,
+    .og-input--sm {
+      height: 2.75rem;
+      font-size: 1rem;
+    }
+  }
 
   /* Warning-emphasis secondary button reading the OG UI theme contract */
   .og-button--warning {
@@ -174,6 +182,9 @@
   }
 
   /* Dialog size & danger emphasis modifiers */
+  .og-dialog__title {
+    overflow-wrap: anywhere; /* file names */
+  }
   .og-dialog--lg {
     width: min(46rem, calc(100vw - 2rem));
   }
@@ -233,6 +244,11 @@
   @media (pointer: coarse) {
     .og-menu__item {
       min-height: 2.75rem;
+    }
+    /* Without a label only the height is 44px. */
+    .og-check:has(> input:only-child) {
+      min-width: 2.75rem;
+      justify-content: center;
     }
   }
 

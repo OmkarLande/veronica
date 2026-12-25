@@ -4,6 +4,7 @@ import { OgThemeProvider } from "@og-ui/react";
 import { ConfirmProvider } from "@/lib/confirm";
 import { StreamerProvider } from "@/lib/streamer";
 import { prerendered } from "@/lib/prerender";
+import { returnFocus } from "@/lib/returnFocus";
 import { storage } from "@/lib/utils";
 import { App } from "./App";
 import "@fontsource-variable/plus-jakarta-sans";
@@ -32,6 +33,8 @@ if (savedMode === "auto") {
 } else {
   document.documentElement.setAttribute("data-og-mode", savedMode);
 }
+
+returnFocus();
 
 const app = (
   <StrictMode>

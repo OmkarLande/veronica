@@ -28,7 +28,7 @@ function CopyButton({ text, onFail }: { text: string; onFail: () => void }) {
 }
 
 /** Turns two-factor login on: scan, prove it with a code, save the recovery codes. */
-export function TwoFactorSetup({ onDone }: { onDone: () => void }) {
+export function TwoFactorSetup({ onDone, onBusyChange }: { onDone: () => void; onBusyChange?: (busy: boolean) => void }) {
   const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [code, setCode] = useState("");
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -47,8 +47,13 @@ export function TwoFactorSetup({ onDone }: { onDone: () => void }) {
     start();
   }, []);
 
+  useEffect(() => {
+    onBusyChange?.(busy || Boolean(codes));
+  }, [busy, codes, onBusyChange]);
+
   const enable = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setErr("");
     try {
@@ -111,7 +116,7 @@ export function TwoFactorSetup({ onDone }: { onDone: () => void }) {
       />
       {!setup && err && (
         <OgAlert variant="danger" role="alert">
-          {err} <button type="button" className="underline cursor-pointer" onClick={start}>Try again</button>
+          {err} <button type="button" className="underline cursor-pointer pointer-coarse:min-h-11" onClick={start}>Try again</button>
         </OgAlert>
       )}
       <OgButton type="submit" variant="primary" loading={busy} disabled={!setup}>Turn on two-factor login</OgButton>

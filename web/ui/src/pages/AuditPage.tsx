@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { OgAlert, OgBadge, OgButton, OgEmptyState, OgInput, OgSegmented, OgTable, type OgBadgeProps } from "@og-ui/react";
+import { useEffect, useRef, useState } from "react";
+import { OgAlert, OgBadge, OgButton, OgEmptyState, OgInput, OgSegmented, OgSelect, OgTable, type OgBadgeProps } from "@og-ui/react";
 import { Search } from "lucide-react";
 import { DatabaseChip, ProjectChip, ServerChip, ServiceChip } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
@@ -7,15 +7,40 @@ import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { api, loadTopology } from "@/lib/api";
 import { useStreamer } from "@/lib/streamer";
-import { ago } from "@/lib/utils";
+import { ago, errorText } from "@/lib/utils";
 import type { AuditEntry, TopologyGraph } from "@/types";
+
+const CATEGORIES = [
+  ["project", "Projects"],
+  ["container", "Containers"],
+  ["service", "Services"],
+  ["db", "Databases"],
+  ["server", "Servers"],
+  ["login", "Sign-ins"],
+];
+
+/** One page of the log, newest first. `next` is empty on the last page, and always on servers without paging. */
+async function loadAudit(before: string, signal?: AbortSignal): Promise<{ entries: AuditEntry[]; next: string }> {
+  const path = before ? `/api/audit?before=${encodeURIComponent(before)}` : "/api/audit";
+  // api() returns only the body, and the cursor is a header.
+  const res = await fetch(path, { headers: { "X-Veronica": "1" }, credentials: "same-origin", signal });
+  if (res.status === 401) await api("GET", path, undefined, signal); // it knows what to do when a session ended
+  const body: unknown = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((body as { error?: string } | null)?.error || res.statusText || `Error ${res.status}`);
+  return { entries: Array.isArray(body) ? body : [], next: res.headers.get("X-Next-Cursor") ?? "" };
+}
 
 export function AuditPage({ refreshKey }: { refreshKey: number }) {
   const st = useStreamer();
-  const [entries, setEntries] = useState<AuditEntry[]>([]);
+  const [entries, setEntries] = useState<AuditEntry[] | null>(null);
+  const [next, setNext] = useState("");
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const page = useRef(0); // goes up on every first page, so a late older page isn't added to a newer list
+  const olderCtrl = useRef<AbortController | null>(null);
   const [graph, setGraph] = useState<TopologyGraph>({ servers: [], projects: [], services: [], databases: [] });
-  const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
   const [err, setErr] = useState("");
+  const [olderErr, setOlderErr] = useState("");
 
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("all");
@@ -24,28 +49,49 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
 
   useEffect(() => {
     const ctrl = new AbortController();
-    setLoading(true);
-    setErr("");
+    olderCtrl.current?.abort();
+    setLoadingOlder(false);
     Promise.all([
-      api<AuditEntry[]>("GET", "/api/audit", undefined, ctrl.signal),
+      loadAudit("", ctrl.signal),
       loadTopology(ctrl.signal).catch(() => ({
         graph: { servers: [], projects: [], services: [], databases: [] } as TopologyGraph,
       })),
     ])
-      .then(([es, t]) => {
+      .then(([first, t]) => {
         if (ctrl.signal.aborted) return;
-        setEntries(Array.isArray(es) ? es : []);
+        page.current++;
+        setEntries(first.entries);
+        setNext(first.next);
         setGraph(t.graph);
-        setLoading(false);
+        setErr("");
+        setOlderErr("");
       })
       .catch((ex) => {
-        if (!ctrl.signal.aborted) {
-          setErr(ex instanceof Error ? ex.message : String(ex));
-          setLoading(false);
-        }
+        if (!ctrl.signal.aborted) setErr(errorText(ex));
       });
-    return () => ctrl.abort();
-  }, [refreshKey]);
+    return () => {
+      ctrl.abort();
+      olderCtrl.current?.abort();
+    };
+  }, [refreshKey, retry]);
+
+  const loadOlder = async () => {
+    if (loadingOlder || !next) return;
+    const from = page.current;
+    const { signal } = (olderCtrl.current = new AbortController());
+    setLoadingOlder(true);
+    try {
+      const older = await loadAudit(next, signal);
+      if (signal.aborted || page.current !== from) return;
+      setEntries((es) => [...(es ?? []), ...older.entries]);
+      setNext(older.next);
+      setOlderErr("");
+    } catch (ex) {
+      if (!signal.aborted && page.current === from) setOlderErr(errorText(ex));
+    } finally {
+      if (!signal.aborted) setLoadingOlder(false);
+    }
+  };
 
   const projByName = Object.fromEntries(graph.projects.map((p) => [p.name, p]));
   const dbByName = Object.fromEntries(graph.databases.map((d) => [d.name, d]));
@@ -78,7 +124,8 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
   };
 
   const needle = q.trim().toLowerCase();
-  const filtered = entries.filter((e) => {
+  const all = entries ?? [];
+  const filtered = all.filter((e) => {
     const action = e.action || "";
     const user = e.user || "";
     const ip = e.ip || "";
@@ -96,43 +143,36 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
   });
 
   const hasActiveFilters = q !== "" || cat !== "all" || actorFilter !== "all" || outcomeFilter !== "all";
+  const reset = () => {
+    setQ("");
+    setCat("all");
+    setActorFilter("all");
+    setOutcomeFilter("all");
+  };
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Audit log"
         micro="SECURITY TRAIL"
-        sub={`${entries.length} recent events across web sessions, MCP clients, and automated backups.`}
+        sub="Who did what, and when: people, connected AI apps and Veronica itself."
       />
 
       <section className="flex flex-col gap-3">
-        <div className="space-y-3">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="relative flex-1 min-w-[240px] max-w-[380px]">
-              <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
-              <OgInput
-                data-page-search="true"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Filter user, action, target, or IP… (Press F)"
-                aria-label="Filter audit log"
-                className="vero-input-icon"
-              />
-            </div>
-
+        {entries && all.length > 0 && (
+          <>
             <div className="flex items-center gap-2 flex-wrap">
-              <OgSegmented
-                label="Filter by actor"
-                size="sm"
-                value={actorFilter}
-                onValueChange={setActorFilter}
-                options={[
-                  { value: "all", label: "All actors" },
-                  { value: "human", label: "Human" },
-                  { value: "mcp", label: "MCP / AI" },
-                  { value: "system", label: "System" },
-                ]}
-              />
+              <div className="relative flex-1 min-w-[220px] max-w-[380px]">
+                <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+                <OgInput
+                  data-page-search="true"
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="Search user, action, target or IP (F)"
+                  aria-label="Search the loaded events"
+                  className="vero-input-icon"
+                />
+              </div>
               <OgSegmented
                 label="Filter by outcome"
                 size="sm"
@@ -140,82 +180,64 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
                 onValueChange={setOutcomeFilter}
                 options={[
                   { value: "all", label: "All events" },
-                  { value: "alerts", label: "Failed / Destructive", count: entries.filter((e) => isAlertAction(e.action)).length },
+                  { value: "alerts", label: "Failed or destructive", count: all.filter((e) => isAlertAction(e.action)).length },
                 ]}
               />
+              <OgSelect value={actorFilter} onChange={(e) => setActorFilter(e.target.value as typeof actorFilter)} className="og-select--sm w-auto" aria-label="Filter by who did it">
+                <option value="all">Anyone</option>
+                <option value="human">People</option>
+                <option value="mcp">AI apps (MCP)</option>
+                <option value="system">Veronica itself</option>
+              </OgSelect>
+              <OgSelect value={cat} onChange={(e) => setCat(e.target.value)} className="og-select--sm w-auto" aria-label="Filter by category">
+                <option value="all">Any category</option>
+                {CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </OgSelect>
             </div>
-          </div>
-
-          <OgSegmented
-            label="Filter by category"
-            size="sm"
-            value={cat}
-            onValueChange={setCat}
-            options={[
-              { value: "all", label: "All", count: entries.length },
-              { value: "project", label: "Projects", count: entries.filter((e) => (e.action || "").startsWith("project")).length },
-              { value: "container", label: "Containers", count: entries.filter((e) => (e.action || "").startsWith("container")).length },
-              { value: "service", label: "Services", count: entries.filter((e) => (e.action || "").startsWith("service")).length },
-              { value: "db", label: "Databases", count: entries.filter((e) => (e.action || "").startsWith("db")).length },
-              { value: "server", label: "Servers", count: entries.filter((e) => (e.action || "").startsWith("server")).length },
-              { value: "login", label: "Auth", count: entries.filter((e) => (e.action || "").startsWith("login")).length },
-            ]}
-          />
-        </div>
-
-        {!loading && (
-          <FilterSummary
-            shown={filtered.length}
-            total={entries.length}
-            label="events"
-            hasActiveFilters={hasActiveFilters}
-            onReset={() => {
-              setQ("");
-              setCat("all");
-              setActorFilter("all");
-              setOutcomeFilter("all");
-            }}
-          />
+            <FilterSummary
+              shown={filtered.length}
+              total={all.length}
+              label={next ? "loaded events. Search and filters cover only these." : "events"}
+              hasActiveFilters={hasActiveFilters}
+              onReset={reset}
+            />
+          </>
         )}
 
-        {err && (
-          <OgAlert variant="danger" role="alert" title="Failed to load audit log">
-            {err}
+        {entries && (err || olderErr) && (
+          <OgAlert variant="danger" role="alert" title={err ? "Couldn't refresh the log" : "Couldn't load more of the log"}>
+            {err || olderErr}
           </OgAlert>
         )}
 
-        {loading ? (
-          <PageSkeleton cards={2} />
+        {!entries ? (
+          err ? (
+            <OgEmptyState
+              title="Couldn't load the audit log"
+              description={err}
+              actions={<OgButton variant="primary" onClick={() => { setErr(""); setRetry((n) => n + 1); }}>Try again</OgButton>}
+            />
+          ) : (
+            <PageSkeleton rows={8} header={false} />
+          )
+        ) : all.length === 0 ? (
+          <OgEmptyState title="Nothing recorded yet" description="Sign-ins, deploys and changes to your servers show up here as they happen." />
         ) : filtered.length === 0 ? (
           <OgEmptyState
-            title="No matching audit entries"
-            description="Try clearing your search or category filters."
-            actions={
-              hasActiveFilters ? (
-                <OgButton
-                  size="sm"
-                  onClick={() => {
-                    setQ("");
-                    setCat("all");
-                    setActorFilter("all");
-                    setOutcomeFilter("all");
-                  }}
-                >
-                  Clear filters
-                </OgButton>
-              ) : undefined
-            }
+            title="No loaded events match"
+            description={next ? "Clear the filters, or load older events below." : "Try another search or category."}
+            actions={<OgButton onClick={reset}>Clear filters</OgButton>}
           />
         ) : (
           <OgTable>
             <thead>
               <tr>
-                <th>When</th>
-                <th>User</th>
-                <th>IP</th>
+                <th className="hidden md:table-cell">When</th>
+                <th className="hidden md:table-cell">User</th>
+                <th className="hidden md:table-cell">IP</th>
                 <th>Action</th>
                 <th>Target</th>
-                <th>Detail</th>
+                <th className="hidden md:table-cell">Detail</th>
               </tr>
             </thead>
             <tbody>
@@ -227,8 +249,8 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
                 const maskDetail = st.enabled && (detail.includes("@") || /\b\d{1,3}(\.\d{1,3}){3}\b/.test(detail));
                 return (
                   <tr key={`${e.time}-${i}`}>
-                    <td className="whitespace-nowrap align-middle" title={e.time}>{ago(e.time)}</td>
-                    <td className="whitespace-nowrap align-middle">
+                    <td className="hidden md:table-cell whitespace-nowrap align-middle" title={e.time}>{ago(e.time)}</td>
+                    <td className="hidden md:table-cell whitespace-nowrap align-middle">
                       {user.startsWith("mcp:") ? (
                         <OgBadge variant="warning">{st.user(user)}</OgBadge>
                       ) : (
@@ -238,15 +260,29 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
                         </span>
                       )}
                     </td>
-                    <td className="font-mono text-xs text-muted whitespace-nowrap align-middle">{ip ? st.ip(ip) : "—"}</td>
-                    <td className="align-middle"><OgBadge variant={actionVariant(action)}>{action || "—"}</OgBadge></td>
-                    <td className="align-middle">{renderTarget(e)}</td>
-                    <td className="text-muted text-xs align-middle">{maskDetail ? "redacted" : detail || "—"}</td>
+                    <td className="hidden md:table-cell font-mono text-xs text-muted whitespace-nowrap align-middle">{ip ? st.ip(ip) : "—"}</td>
+                    <td className="align-middle whitespace-normal!">
+                      <OgBadge variant={actionVariant(action)}>{action || "—"}</OgBadge>
+                      <div className="md:hidden text-xs text-muted break-words">
+                        {[st.user(user), e.client && `via ${e.client}`, ago(e.time), ip && st.ip(ip)].filter(Boolean).join(" · ")}
+                      </div>
+                    </td>
+                    <td className="align-middle whitespace-normal! break-words">
+                      {renderTarget(e)}
+                      {detail && <div className="md:hidden text-xs text-muted break-words">{maskDetail ? "redacted" : detail}</div>}
+                    </td>
+                    <td className="hidden md:table-cell text-muted text-xs align-middle whitespace-normal!">{maskDetail ? "redacted" : detail || "—"}</td>
                   </tr>
                 );
               })}
             </tbody>
           </OgTable>
+        )}
+
+        {next && (
+          <OgButton className="self-center" loading={loadingOlder} onClick={() => void loadOlder()}>
+            Load older
+          </OgButton>
         )}
       </section>
     </div>

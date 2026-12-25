@@ -4,24 +4,29 @@ import {
   OgBadge,
   OgButton,
   OgCard,
-  OgDialog,
   OgEmptyState,
   OgInput,
+  OgMenuItem,
+  OgMenuSeparator,
   OgSegmented,
   OgSwitch,
   useOgTheme,
 } from "@og-ui/react";
-import { Bell, Cloud, Cpu, EyeOff, HardDrive, KeyRound, LogOut, Pencil, Plus, Shield, SunMoon, Trash2, Users } from "lucide-react";
+import { Bell, Check, Cloud, Cpu, EyeOff, HardDrive, KeyRound, LogOut, Plus, Shield, SunMoon, Users } from "lucide-react";
 import { SecretCopyBox } from "@/components/EntityChips";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
 import { NotifyChannels } from "@/components/NotifyChannels";
+import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import { SafeDialog } from "@/components/SafeDialog";
+import { SidePanel } from "@/components/SidePanel";
 import { BrandIcon } from "@/components/TechIcon";
 import { TwoFactorSetup } from "@/components/TwoFactorSetup";
 import { isAdmin } from "@/lib/access";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
+import { askBeforeClose, useEscape, useLeaveGuard } from "@/lib/escape";
 import { useStreamer } from "@/lib/streamer";
 import { ago, cn, storage, dialogFocus } from "@/lib/utils";
 import type { Account, AccountKind, MCPAppsResp, MeInfo, TeamResp } from "@/types";
@@ -36,28 +41,32 @@ const OG_THEMES = [
   { id: "aurora", label: "Aurora", desc: "Luminous ambient gradient mesh" },
 ] as const;
 
-const KINDS: { kind: AccountKind; title: string; blurb: string; icon: React.ReactNode }[] = [
+const KINDS: { kind: AccountKind; title: string; one: string; blurb: string; icon: React.ReactNode }[] = [
   {
     kind: "vercel",
     title: "Vercel",
+    one: "Vercel account",
     blurb: "Create a token at vercel.com → Account Settings → Tokens, scoped to your account or team. Add one per account.",
     icon: <BrandIcon name="vercel" className="w-4 h-4" />,
   },
   {
     kind: "render",
     title: "Render",
+    one: "Render account",
     blurb: "Create an API key at dashboard.render.com → Account Settings → API Keys. Add one per account.",
     icon: <Cloud className="w-4 h-4" />,
   },
   {
     kind: "storage",
     title: "Storage buckets",
+    one: "storage bucket",
     blurb: "Buckets you browse and edit in Storage (and over MCP). Needs s3:ListBucket, GetObject, PutObject and DeleteObject. No CORS setup: the browser talks to Veronica, never to S3.",
     icon: <HardDrive className="w-4 h-4" />,
   },
   {
     kind: "backup",
     title: "Backup buckets",
+    one: "backup bucket",
     blurb: "Where database backups go (AWS S3, Cloudflare R2, MinIO…). Each database picks one; the first is the default.",
     icon: <BrandIcon name="s3" className="w-4 h-4" />,
   },
@@ -94,11 +103,13 @@ export function SettingsPage({
   const [gitToken, setGitToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ kind: AccountKind; account: Account | null } | null>(null);
-  const [deleting, setDeleting] = useState<Account | null>(null);
+  const [gitErr, setGitErr] = useState("");
+  const [loadErr, setLoadErr] = useState("");
   const [testing, setTesting] = useState("");
   const [team, setTeam] = useState<TeamResp | null>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [setup2fa, setSetup2fa] = useState(false);
+  const [setup2faBusy, setSetup2faBusy] = useState(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     if (!isAdmin()) {
@@ -121,11 +132,23 @@ export function SettingsPage({
     setTeam(t);
   }, []);
 
+  const reload = useCallback(
+    (signal?: AbortSignal) => {
+      setLoadErr("");
+      load(signal).catch((ex) => {
+        if (signal?.aborted) return;
+        setLoadErr(msg(ex));
+        onToast(msg(ex), true);
+      });
+    },
+    [load, onToast]
+  );
+
   useEffect(() => {
     const ctrl = new AbortController();
-    load(ctrl.signal).catch((ex) => !ctrl.signal.aborted && onToast(msg(ex), true));
+    reload(ctrl.signal);
     return () => ctrl.abort();
-  }, [load, refreshKey, onToast]);
+  }, [reload, refreshKey]);
 
   const changeTheme = (next: string) => {
     setTheme(next);
@@ -169,25 +192,33 @@ export function SettingsPage({
   };
 
   const remove = async (a: Account) => {
-    setDeleting(null);
+    const { confirmed } = await confirmDialog({
+      title: `Remove ${st.account(a.name)}?`,
+      description: "Only the key saved in Veronica is deleted, nothing in the account or bucket is touched. Removal is refused while share links or databases still use it.",
+      confirmLabel: "Remove",
+      variant: "danger",
+    });
+    if (!confirmed) return;
     try {
       await api("DELETE", `/api/accounts/${a.id}`);
       onToast(`Removed ${a.name}`);
-      await load();
+      reload();
     } catch (ex) {
       onToast(msg(ex), true);
     }
   };
 
   const saveGit = async () => {
+    if (busy || !gitToken) return;
     setBusy(true);
+    setGitErr("");
     try {
       await api("PUT", "/api/settings", { gitToken });
       setGitToken("");
+      setHasGit(true);
       onToast("GitHub token saved");
-      await load();
     } catch (ex) {
-      onToast(msg(ex), true);
+      setGitErr(msg(ex));
     } finally {
       setBusy(false);
     }
@@ -211,9 +242,13 @@ export function SettingsPage({
       variant: "danger",
     });
     if (!confirmed) return;
-    await api("DELETE", `/api/mcp/apps/${clientId}`);
-    onToast("Access revoked");
-    load();
+    try {
+      await api("DELETE", `/api/mcp/apps/${clientId}`);
+      onToast(`Disconnected ${name}`);
+      reload();
+    } catch (ex) {
+      onToast(msg(ex), true);
+    }
   };
 
   const signOutAll = async () => {
@@ -250,7 +285,19 @@ export function SettingsPage({
   };
 
   const admin = isAdmin();
-  if ((admin && !accounts) || !mcp) return <PageSkeleton cards={4} />;
+  if ((admin && !accounts) || !mcp) {
+    if (!loadErr) return <PageSkeleton cards={4} />;
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader title="Settings" />
+        <OgEmptyState
+          title="Couldn't load your settings"
+          description={loadErr}
+          actions={<OgButton variant="primary" onClick={() => reload()}>Try again</OgButton>}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -274,7 +321,7 @@ export function SettingsPage({
                 : "Ask for a code from your phone after the password."}
             </p>
             <div className="flex flex-wrap gap-2">
-              <OgButton size="sm" onClick={() => setSetup2fa(true)}>{me.twoFactor ? "Set up again" : "Set up"}</OgButton>
+              <OgButton size="sm" variant={me.twoFactor ? "ghost" : "primary"} onClick={() => setSetup2fa(true)}>{me.twoFactor ? "Set up again" : "Set up"}</OgButton>
               {me.twoFactor && me.role === "member" && <OgButton size="sm" variant="ghost" onClick={turnOff2fa}>Turn off</OgButton>}
             </div>
           </OgCard>
@@ -316,19 +363,14 @@ export function SettingsPage({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <OgCard>
             <div className="og-card__head-row">
-              <h3 className="og-card__title flex items-center gap-2"><SunMoon className="w-4 h-4 text-arc" aria-hidden="true" />Theme, Mode &amp; Density</h3>
+              <h3 className="og-card__title flex items-center gap-2"><SunMoon className="w-4 h-4 text-arc" aria-hidden="true" />Look</h3>
               <OgBadge variant={6}>{OG_THEMES.find((t) => t.id === theme)?.label || theme}</OgBadge>
             </div>
             <div className="space-y-4">
               <div className="flex flex-col gap-3">
-                <div className="flex flex-col gap-1">
-                  <div className="text-sm font-medium">Design theme</div>
-                  <div className="text-xs text-muted">
-                    Switch OG UI theme across the entire panel without losing preferences.
-                  </div>
-                </div>
+                <div className="text-sm font-medium">Design theme</div>
                 <div
-                  role="radiogroup"
+                  role="group"
                   aria-label="Design theme"
                   className="grid grid-cols-1 sm:grid-cols-2 gap-2"
                 >
@@ -338,8 +380,7 @@ export function SettingsPage({
                       <button
                         key={t.id}
                         type="button"
-                        role="radio"
-                        aria-checked={selected}
+                        aria-pressed={selected}
                         onClick={() => changeTheme(t.id)}
                         className={cn(
                           "og-surface !rounded-[var(--og-radius-md)] px-3 py-2 text-left transition-all cursor-pointer flex items-center gap-3 border",
@@ -366,6 +407,7 @@ export function SettingsPage({
                             {t.desc}
                           </span>
                         </span>
+                        {selected && <Check className="w-4 h-4 shrink-0 text-[var(--og-color-accent)]" aria-hidden="true" />}
                       </button>
                     );
                   })}
@@ -373,8 +415,8 @@ export function SettingsPage({
               </div>
               <div className="flex items-center justify-between gap-3 flex-wrap pt-1 border-t border-[var(--og-color-divider)]">
                 <div>
-                  <div className="text-sm font-medium">Color polarity</div>
-                  <div className="text-xs text-muted">Switch between light, dark, or OS preference.</div>
+                  <div className="text-sm font-medium">Light or dark</div>
+                  <div className="text-xs text-muted">Auto follows your device.</div>
                 </div>
                 <OgSegmented
                   label="Color mode"
@@ -390,8 +432,8 @@ export function SettingsPage({
               </div>
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div>
-                  <div className="text-sm font-medium">Interface density</div>
-                  <div className="text-xs text-muted">Adjust control height and card padding.</div>
+                  <div className="text-sm font-medium">Density</div>
+                  <div className="text-xs text-muted">How tall controls are and how much space cards have.</div>
                 </div>
                 <OgSegmented
                   label="Density"
@@ -418,7 +460,7 @@ export function SettingsPage({
             <OgSwitch
               checked={st.enabled}
               onChange={(e) => st.setEnabled(e.target.checked)}
-              label={st.enabled ? "Streamer mode enabled (sensitive values masked)" : "Enable Streamer mode"}
+              label="Hide sensitive values"
             />
           </OgCard>
         </div>
@@ -433,15 +475,15 @@ export function SettingsPage({
             <OgCard key={k.kind}>
               <div className="og-card__head-row">
                 <h3 className="og-card__title flex items-center gap-2">{k.icon}{k.title}<OgBadge>{mine.length}</OgBadge></h3>
-                <OgButton size="sm" onClick={() => setEditing({ kind: k.kind, account: null })}><Plus className="w-3.5 h-3.5" aria-hidden="true" />Add</OgButton>
+                <OgButton size="sm" aria-label={`Add a ${k.one}`} onClick={() => setEditing({ kind: k.kind, account: null })}><Plus className="w-3.5 h-3.5" aria-hidden="true" />Add</OgButton>
               </div>
               <p className="text-xs text-muted">{k.blurb}</p>
               {mine.length === 0 ? (
-                <OgEmptyState compact title="Nothing connected yet." />
+                <OgEmptyState compact title={`No ${k.one} yet`} />
               ) : (
                 <div className="og-surface og-surface--inset divide-y divide-[var(--og-color-divider)] !rounded-[var(--og-radius-md)]">
                   {mine.map((a, i) => (
-                    <div key={a.id} className="flex items-center gap-3 px-3 py-3">
+                    <div key={a.id} className="flex items-center gap-2 px-3 py-2">
                       <div className="min-w-0 flex-1">
                         <div className="font-semibold text-sm truncate">
                           {st.account(a.name)}
@@ -449,27 +491,12 @@ export function SettingsPage({
                         </div>
                         <div className="text-xs text-muted truncate">{summary(a)}</div>
                       </div>
-                      <OgButton className="og-button--xs" disabled={testing === a.id} onClick={() => test(a)}>{testing === a.id ? "Testing…" : "Test"}</OgButton>
-                      <OgButton
-                        className="og-button--xs"
-                        icon
-                        variant="ghost"
-                        title="Edit"
-                        aria-label={`Edit ${a.name}`}
-                        onClick={() => setEditing({ kind: a.kind, account: a })}
-                      >
-                        <Pencil className="w-3 h-3" aria-hidden="true" />
-                      </OgButton>
-                      <OgButton
-                        className="og-button--xs hover:!text-bad"
-                        icon
-                        variant="ghost"
-                        title="Remove"
-                        aria-label={`Remove ${a.name}`}
-                        onClick={() => setDeleting(a)}
-                      >
-                        <Trash2 className="w-3 h-3" aria-hidden="true" />
-                      </OgButton>
+                      <OgButton size="sm" variant="ghost" loading={testing === a.id} aria-label={`Test ${st.account(a.name)}`} onClick={() => test(a)}>{testing === a.id ? "Testing…" : "Test"}</OgButton>
+                      <MoreMenu size="sm" label={`More actions for ${st.account(a.name)}`}>
+                        <OgMenuItem onClick={() => setEditing({ kind: a.kind, account: a })}>Edit</OgMenuItem>
+                        <OgMenuSeparator />
+                        <OgMenuItem danger onClick={() => remove(a)}>Remove</OgMenuItem>
+                      </MoreMenu>
                     </div>
                   ))}
                 </div>
@@ -477,40 +504,6 @@ export function SettingsPage({
             </OgCard>
           );
         })}
-
-        <OgCard>
-          <div className="og-card__head-row">
-            <h3 className="og-card__title flex items-center gap-2"><Bell className="w-4 h-4" aria-hidden="true" />Notification channels</h3>
-          </div>
-          <p className="text-xs text-muted">Alerts go to every channel here, except for projects with channels of their own. Pick the events under Notification events.</p>
-          <NotifyChannels
-            base="/api/notifications/channels"
-            empty="Add Discord, a webhook, Telegram or email to get alerts."
-            deleteNote="Veronica stops sending alerts to it."
-            refreshKey={refreshKey}
-            onToast={onToast}
-          />
-        </OgCard>
-
-        <OgCard>
-          <div className="og-card__head-row">
-            <h3 className="og-card__title flex items-center gap-2"><Bell className="w-4 h-4" aria-hidden="true" />Notification events</h3>
-          </div>
-          <p className="text-xs text-muted">Choose which events reach the notification channels. Env variable values are never sent, only names.</p>
-          <div className="space-y-3">
-            {NOTIFY_EVENTS.map((g) => (
-              <div className="flex flex-col gap-2" key={g.group}>
-                <div className="text-xs font-semibold uppercase tracking-wider text-muted">{g.group}</div>
-                <div className="flex flex-col items-start gap-2">
-                  {g.items.map(([kind, label]) => (
-                    <OgSwitch key={kind} checked={!!notifyOn[kind]} onChange={(e) => void toggleNotify(kind, e.target.checked)} label={label} />
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </OgCard>
-
         <OgCard>
           <div className="og-card__head-row">
             <h3 className="og-card__title flex items-center gap-2"><BrandIcon name="github" className="w-4 h-4 text-foreground" />GitHub (all repos)</h3>
@@ -525,13 +518,54 @@ export function SettingsPage({
               autoComplete="new-password"
               value={gitToken}
               onChange={(e) => setGitToken(e.target.value)}
-              placeholder={hasGit ? "•••••• saved — type a new one to replace" : "github_pat_…"}
+              placeholder={hasGit ? "•••••• saved" : "github_pat_…"}
+              hint={hasGit ? "Type a new one to replace it." : undefined}
+              error={gitErr || undefined}
             />
-            <OgButton size="sm" type="submit" className="self-start" disabled={!gitToken} loading={busy}>{busy ? "Saving…" : "Save token"}</OgButton>
+            <OgButton size="sm" variant="primary" type="submit" className="self-start" disabled={!gitToken} loading={busy}>{busy ? "Saving…" : "Save token"}</OgButton>
           </form>
         </OgCard>
       </div>
       </section>}
+
+      {accounts && (
+        <section className="flex flex-col gap-3">
+          <SectionTitle icon={<Bell className="w-3.5 h-3.5 text-arc" />}>Notifications</SectionTitle>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            <OgCard>
+              <div className="og-card__head-row">
+                <h3 className="og-card__title flex items-center gap-2"><Bell className="w-4 h-4" aria-hidden="true" />Where alerts go</h3>
+              </div>
+              <p className="text-xs text-muted">Every channel here gets the alerts, except for projects with channels of their own.</p>
+              <NotifyChannels
+                base="/api/notifications/channels"
+                empty="Add Discord, a webhook, Telegram or email to get alerts."
+                deleteNote="Veronica stops sending alerts to it."
+                refreshKey={refreshKey}
+                onToast={onToast}
+              />
+            </OgCard>
+            <OgCard>
+              <div className="og-card__head-row">
+                <h3 className="og-card__title flex items-center gap-2"><Bell className="w-4 h-4" aria-hidden="true" />What to send</h3>
+              </div>
+              <p className="text-xs text-muted">Env variable values are never sent, only names.</p>
+              <div className="space-y-3">
+                {NOTIFY_EVENTS.map((g) => (
+                  <div className="flex flex-col gap-2" key={g.group}>
+                    <div className="text-xs font-semibold uppercase tracking-wider text-muted">{g.group}</div>
+                    <div className="flex flex-col items-start gap-2">
+                      {g.items.map(([kind, label]) => (
+                        <OgSwitch key={kind} checked={!!notifyOn[kind]} onChange={(e) => void toggleNotify(kind, e.target.checked)} label={label} />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </OgCard>
+          </div>
+        </section>
+      )}
 
       <section className="flex flex-col gap-3">
         <SectionTitle icon={<Cpu className="w-3.5 h-3.5 text-arc" />}>Claude &amp; AI apps (MCP)</SectionTitle>
@@ -564,20 +598,20 @@ export function SettingsPage({
               <div className="divide-y divide-[var(--og-color-divider)]">
                 {mcp.apps.map((a) => (
                   <div key={a.clientId} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-                    <div>
-                      <strong className="text-sm">{a.name}</strong>
+                    <div className="min-w-0">
+                      <strong className="text-sm break-words">{a.name}</strong>
                       <div className="text-xs text-muted">
                         since {ago(a.since)} · {a.scope.includes("write") ? "read + changes" : "read-only"}
                       </div>
                     </div>
-                    <OgButton size="sm" variant="danger" onClick={() => revokeApp(a.clientId, a.name)}>
-                      Revoke
+                    <OgButton size="sm" variant="ghost" aria-label={`Disconnect ${a.name}`} onClick={() => revokeApp(a.clientId, a.name)}>
+                      Disconnect
                     </OgButton>
                   </div>
                 ))}
               </div>
             ) : (
-              <OgEmptyState compact title="Nothing connected yet." />
+              <OgEmptyState compact title="No apps connected" description="Paste the MCP server URL into an AI app and it shows up here." />
             )}
           </OgCard>
         </div>
@@ -585,40 +619,38 @@ export function SettingsPage({
 
       {passwordOpen && <PasswordDialog user={me.user} onClose={() => setPasswordOpen(false)} onSaved={() => { setPasswordOpen(false); onToast("Password changed"); }} />}
       {setup2fa && (
-        <OgDialog open onOpenChange={(o) => !o && setSetup2fa(false)} title="Set up two-factor login">
+        <SafeDialog
+          open
+          busy={setup2faBusy}
+          onOpenChange={(o) => {
+            if (!o) {
+              setSetup2fa(false);
+              setSetup2faBusy(false);
+            }
+          }}
+          title="Set up two-factor login"
+        >
           <TwoFactorSetup
+            onBusyChange={setSetup2faBusy}
             onDone={() => {
               setSetup2fa(false);
+              setSetup2faBusy(false);
               onMeChanged();
             }}
           />
-        </OgDialog>
+        </SafeDialog>
       )}
       {editing && (
-        <AccountDialog
+        <AccountPanel
           kind={editing.kind}
           account={editing.account}
           onClose={() => setEditing(null)}
           onSaved={(name) => {
             setEditing(null);
             onToast(`Saved ${name}`);
-            void load();
+            reload();
           }}
         />
-      )}
-      {deleting && (
-        <OgDialog open onOpenChange={(o) => !o && setDeleting(null)} title="Remove account" className="og-dialog--danger">
-          <div className="flex flex-col gap-4">
-            <p className="text-sm m-0">
-              Remove <b>{deleting.name}</b>? Only the saved key is deleted from Veronica, nothing in the bucket or account is touched.
-              {" "}Removal is refused while share links or databases still use it.
-            </p>
-            <div className="flex justify-end gap-2">
-              <OgButton variant="danger" onClick={() => remove(deleting)}>Remove</OgButton>
-              <OgButton onClick={() => setDeleting(null)}>Cancel</OgButton>
-            </div>
-          </div>
-        </OgDialog>
       )}
     </div>
   );
@@ -631,6 +663,7 @@ function PasswordDialog({ user, onClose, onSaved }: { user: string; onClose: () 
   const [busy, setBusy] = useState(false);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setErr("");
     try {
@@ -642,26 +675,33 @@ function PasswordDialog({ user, onClose, onSaved }: { user: string; onClose: () 
     }
   };
   return (
-    <OgDialog open onOpenChange={(o) => !o && onClose()} title="Change password">
-      <form onSubmit={save} className="flex flex-col gap-4">
+    <SafeDialog
+      open
+      busy={busy}
+      onOpenChange={(o) => !o && onClose()}
+      title="Change password"
+      footer={
+        <>
+          <OgButton variant="ghost" data-og-close="" disabled={busy}>Cancel</OgButton>
+          <OgButton variant="primary" type="submit" form="password-form" loading={busy}>Change password</OgButton>
+        </>
+      }
+    >
+      <form id="password-form" onSubmit={save} className="flex flex-col gap-4">
         <input type="hidden" name="username" autoComplete="username" value={user} readOnly />
         <OgPasswordInput ref={dialogFocus} label="Current password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
         <OgPasswordInput label="New password" autoComplete="new-password" required minLength={12} hint="At least 12 characters." value={next} onChange={(e) => setNext(e.target.value)} />
         {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
-        <div className="flex justify-end gap-2">
-          <OgButton onClick={onClose}>Cancel</OgButton>
-          <OgButton variant="primary" type="submit" loading={busy}>Change password</OgButton>
-        </div>
       </form>
-    </OgDialog>
+    </SafeDialog>
   );
 }
 
-/** Add or edit an account. */
-function AccountDialog({ kind, account, onClose, onSaved }: { kind: AccountKind; account: Account | null; onClose: () => void; onSaved: (name: string) => void }) {
-  const meta = KINDS.find((k) => k.kind === kind)!;
+function AccountPanel({ kind, account, onClose, onSaved }: { kind: AccountKind; account: Account | null; onClose: () => void; onSaved: (name: string) => void }) {
+  const confirm = useConfirm();
+  const { one } = KINDS.find((k) => k.kind === kind)!;
   const isS3 = kind === "storage" || kind === "backup";
-  const [f, setF] = useState({
+  const [saved] = useState({
     name: account?.name ?? "",
     endpoint: account?.endpoint ?? "",
     region: account?.region ?? "",
@@ -671,9 +711,29 @@ function AccountDialog({ kind, account, onClose, onSaved }: { kind: AccountKind;
     teamId: account?.teamId ?? "",
     secret: "",
   });
+  const [f, setF] = useState(saved);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const dirty = JSON.stringify(f) !== JSON.stringify(saved);
+
+  const close = async () => {
+    if (busy) return;
+    if (dirty) {
+      const { confirmed } = await confirm({
+        title: "Discard what you typed?",
+        description: `The ${one} hasn't been saved.`,
+        confirmLabel: "Discard",
+        cancelLabel: "Keep editing",
+        variant: "danger",
+      });
+      if (!confirmed) return;
+    }
+    onClose();
+  };
+  // While busy the password check may be open on top, and Escape belongs to that.
+  useEscape(busy ? null : () => void close());
+  useLeaveGuard(dirty, () => void close());
 
   const save = async () => {
     setBusy(true);
@@ -688,47 +748,52 @@ function AccountDialog({ kind, account, onClose, onSaved }: { kind: AccountKind;
     }
   };
 
-  const secretLabel = isS3
-    ? "Secret access key"
-    : kind === "vercel"
-    ? "Access token"
-    : "API key";
+  const secretField = (label: string, placeholder: string) => (
+    <OgPasswordInput
+      label={label}
+      autoComplete="new-password"
+      value={f.secret}
+      onChange={set("secret")}
+      placeholder={account ? "•••••• saved" : placeholder}
+      hint={account ? "Leave empty to keep the saved one." : undefined}
+    />
+  );
   return (
-    <OgDialog
+    <SidePanel
       open
-      onOpenChange={(o) => !o && !busy && onClose()}
-      onCancel={(e) => {
-        if (busy) e.preventDefault();
-      }}
-      title={`${account ? "Edit" : "Add"} ${meta.title.replace(/s$/, "")}`}
+      isForm
+      {...askBeforeClose(() => void close())}
+      title={`${account ? "Edit" : "Add a"} ${one}`}
+      footer={
+        <>
+          <OgButton variant="ghost" data-og-close="" disabled={busy}>Cancel</OgButton>
+          <OgButton variant="primary" type="submit" form="account-form" loading={busy}>{busy ? "Saving…" : account ? "Save changes" : `Add ${one}`}</OgButton>
+        </>
+      }
     >
-      <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="flex flex-col gap-4">
+      <form id="account-form" onSubmit={(e) => { e.preventDefault(); if (!busy) void save(); }} className="flex flex-col gap-4">
         <OgInput label="Name" ref={dialogFocus} value={f.name} onChange={set("name")} placeholder={isS3 ? "e.g. assets" : "e.g. personal"} />
         {isS3 && (
           <>
-            <OgInput label="Endpoint (empty = AWS S3)" value={f.endpoint} onChange={set("endpoint")} placeholder="https://<account>.r2.cloudflarestorage.com" />
-            <div className="grid grid-cols-2 gap-3">
-              <OgInput label="Region" value={f.region} onChange={set("region")} placeholder="ap-south-1" />
-              <OgInput label="Bucket" value={f.bucket} onChange={set("bucket")} />
-            </div>
-            {kind === "backup" && <OgInput label="Prefix (folder, optional)" value={f.prefix} onChange={set("prefix")} placeholder="vps-backups" />}
+            <h3 className="text-sm font-semibold m-0 pt-2">Where the bucket is</h3>
+            <OgInput label="Bucket" value={f.bucket} onChange={set("bucket")} />
+            <OgInput label="Region" value={f.region} onChange={set("region")} placeholder="ap-south-1" />
+            <OgInput label="Endpoint (optional)" value={f.endpoint} onChange={set("endpoint")} placeholder="https://<account>.r2.cloudflarestorage.com" hint="Leave empty for AWS S3." />
+            {kind === "backup" && <OgInput label="Folder (optional)" value={f.prefix} onChange={set("prefix")} placeholder="vps-backups" />}
+            <h3 className="text-sm font-semibold m-0 pt-2">Access key</h3>
             <OgInput label="Access key ID" value={f.accessKey} onChange={set("accessKey")} autoComplete="off" />
+            {secretField("Secret access key", "")}
           </>
         )}
-        {kind === "vercel" && <OgInput label="Team ID (optional)" value={f.teamId} onChange={set("teamId")} placeholder="team_…" />}
-        <OgPasswordInput
-          label={secretLabel}
-          autoComplete="new-password"
-          value={f.secret}
-          onChange={set("secret")}
-          placeholder={account ? "•••••• saved — leave empty to keep" : kind === "render" ? "rnd_…" : ""}
-        />
+        {kind === "vercel" && (
+          <>
+            {secretField("Access token", "")}
+            <OgInput label="Team ID (optional)" value={f.teamId} onChange={set("teamId")} placeholder="team_…" hint="Only for a token scoped to a team." />
+          </>
+        )}
+        {kind === "render" && secretField("API key", "rnd_…")}
         {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
-        <div className="flex justify-end gap-2 pt-1">
-          <OgButton onClick={onClose} disabled={busy}>Cancel</OgButton>
-          <OgButton variant="primary" type="submit" loading={busy}>{busy ? "Saving…" : "Save"}</OgButton>
-        </div>
       </form>
-    </OgDialog>
+    </SidePanel>
   );
 }

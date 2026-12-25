@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -229,6 +230,12 @@ func (s *Server) Handler() http.Handler {
 		} else if strings.HasPrefix(r.URL.Path, "/assets/") {
 			// Vite content-hashes these names, so they never change; embedded files carry no modtime to revalidate with.
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			w.Header().Set("Vary", "Accept-Encoding")
+			if _, err := fs.Stat(s.web, r.URL.Path[1:]+".br"); err == nil && acceptsBrotli(r) {
+				w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(r.URL.Path)))
+				w.Header().Set("Content-Encoding", "br")
+				r.URL.Path += ".br"
+			}
 		}
 		static.ServeHTTP(w, r)
 	})
@@ -238,6 +245,18 @@ func (s *Server) Handler() http.Handler {
 
 // The dashboard serves site.webmanifest; Go has no built-in type for it.
 func init() { _ = mime.AddExtensionType(".webmanifest", "application/manifest+json") }
+
+func acceptsBrotli(r *http.Request) bool {
+	for _, enc := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		name, params, _ := strings.Cut(enc, ";")
+		if strings.TrimSpace(name) != "br" {
+			continue
+		}
+		q, err := strconv.ParseFloat(strings.TrimPrefix(strings.TrimSpace(params), "q="), 64)
+		return err != nil || q > 0
+	}
+	return false
+}
 
 // ---------- middleware ----------
 

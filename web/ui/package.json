@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/check-spacing.mjs && tsc --noEmit && vite build && node scripts/prerender.mjs",
+    "build": "node scripts/check-spacing.mjs && tsc --noEmit && vite build && node scripts/prerender.mjs && node scripts/compress.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test scripts/*.test.mjs"
   },

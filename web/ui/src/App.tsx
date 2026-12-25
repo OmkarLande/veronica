@@ -146,7 +146,6 @@ export function App() {
   const mainRef = useRef<HTMLElement | null>(null);
   useRouteMotion(mainRef, `${me ? "in" : "out"}:${hash}`);
 
-  // Shared Modals
   const [projModal, setProjModal] = useState<{ open: boolean; project: Project | null }>({ open: false, project: null });
   const [buildProj, setBuildProj] = useState<Project | null>(null);
   const [webhookModal, setWebhookModal] = useState<{ open: boolean; data: { url: string; secret: string; contentType: string } | null }>({ open: false, data: null });

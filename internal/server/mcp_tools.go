@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,7 +67,6 @@ func enum(desc string, vals ...string) map[string]any {
 func (s *Server) mcpTools() []mcpTool {
 	none := obj(map[string]any{})
 	tools := []mcpTool{
-		// ---------------------------------------------------------------- general
 		{Name: "whoami", Title: "Who am I", Description: "Who this connection acts as, its access level, Veronica's version, domains and whether Docker is reachable.",
 			Schema: none, Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
 				access := "read-only"
@@ -107,7 +107,6 @@ func (s *Server) mcpTools() []mcpTool {
 				return s.call(r, "GET", "/api/accounts?"+url.Values{"kind": {a.str("kind")}}.Encode(), nil)
 			}},
 
-		// ---------------------------------------------------------------- servers
 		{Name: "list_servers", Title: "List servers", Description: "Servers Veronica manages (local + SSH servers) with address, pinned host key and default Docker network.",
 			Schema: none, Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
 				res, err := s.call(r, "GET", "/api/servers", nil)
@@ -119,9 +118,9 @@ func (s *Server) mcpTools() []mcpTool {
 		{Name: "test_server", Title: "Test server", Description: "Check SSH + Docker on a managed server.",
 			Schema: obj(map[string]any{"server": str("Server name")}, "server"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				id, err := s.serverID(r, a.str("server"))
-				if err != nil || id == "" {
-					return nil, errors.New("pick a remote server from list_servers")
+				id, err := s.remoteServerID(r, a.str("server"))
+				if err != nil {
+					return nil, err
 				}
 				return s.call(r, "POST", "/api/servers/"+id+"/test", nil)
 			}},
@@ -133,31 +132,27 @@ func (s *Server) mcpTools() []mcpTool {
 				"user":    str("SSH user"),
 			}, "server"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				id, err := s.serverID(r, a.str("server"))
-				if err != nil || id == "" {
-					return nil, errors.New("pick a remote server from list_servers")
+				id, err := s.remoteServerID(r, a.str("server"))
+				if err != nil {
+					return nil, err
 				}
 				sv, err := s.store.Server(id)
 				if err != nil {
 					return nil, err
 				}
-				network := a.str("network")
-				if network == "" {
-					network = sv.Network // the endpoint replaces the network, so keep it unless asked
-				}
+				network := cmp.Or(a.str("network"), sv.Network) // the endpoint replaces the network, so keep it unless asked
 				return s.call(r, "PUT", "/api/servers/"+id, map[string]any{"network": network, "user": a.str("user")})
 			}},
 		{Name: "list_server_networks", Title: "Server networks", Description: "Docker networks on a managed server.",
 			Schema: obj(map[string]any{"server": str("Server name")}, "server"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				id, err := s.serverID(r, a.str("server"))
-				if err != nil || id == "" {
-					return nil, errors.New("pick a remote server from list_servers")
+				id, err := s.remoteServerID(r, a.str("server"))
+				if err != nil {
+					return nil, err
 				}
 				return s.call(r, "GET", "/api/servers/"+id+"/networks", nil)
 			}},
 
-		// ---------------------------------------------------------------- containers
 		{Name: "list_containers", Title: "List containers", Description: "Docker containers on a server with state, image, CPU and memory.",
 			Schema: obj(map[string]any{"server": str("Server name (default: local, this server). See list_servers")}),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
@@ -200,7 +195,6 @@ func (s *Server) mcpTools() []mcpTool {
 				return s.call(r, "POST", "/api/containers/"+url.PathEscape(name)+"/"+url.PathEscape(a.str("action"))+"?server="+url.QueryEscape(id), nil)
 			}},
 
-		// ---------------------------------------------------------------- services
 		{Name: "list_service_templates", Title: "One-click catalog", Description: "Services that can be installed in one click (Postgres, MySQL, Redis, MongoDB, MinIO, n8n, Uptime Kuma, …) with their settings.",
 			Schema: none, Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
 				return s.call(r, "GET", "/api/templates", nil)
@@ -219,17 +213,11 @@ func (s *Server) mcpTools() []mcpTool {
 				"values":   map[string]any{"type": "object", "description": "Template fields, e.g. {\"POSTGRES_DB\":\"app\"}", "additionalProperties": map[string]any{"type": "string"}},
 			}, "template", "name"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				vals := map[string]string{}
-				if m, ok := a["values"].(map[string]any); ok {
-					for k, v := range m {
-						vals[k] = fmt.Sprint(v)
-					}
-				}
 				id, err := s.serverID(r, a.str("server"))
 				if err != nil {
 					return nil, err
 				}
-				return s.call(r, "POST", "/api/services", map[string]any{"template": a.str("template"), "name": a.str("name"), "domain": a.str("domain"), "serverId": id, "values": vals})
+				return s.call(r, "POST", "/api/services", map[string]any{"template": a.str("template"), "name": a.str("name"), "domain": a.str("domain"), "serverId": id, "values": envArg(a["values"])})
 			}},
 		{Name: "service_action", Title: "Start/stop/restart/update service", Write: true,
 			Description: "Control a one-click service. update pulls the latest image and recreates it.",
@@ -256,7 +244,6 @@ func (s *Server) mcpTools() []mcpTool {
 				return tailString(logs, clamp(a.num("tail", 100), 1, 300)), nil
 			}},
 
-		// ---------------------------------------------------------------- projects
 		{Name: "list_projects", Title: "List projects", Description: "Git projects Veronica builds and deploys, with their live container, domain and settings.",
 			Schema: none, Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
 				return s.call(r, "GET", "/api/projects", nil)
@@ -307,7 +294,6 @@ func (s *Server) mcpTools() []mcpTool {
 					}
 					return cur
 				}
-				// mode and server are in the schema, so honour them (they used to be ignored).
 				serverID := p.ServerID
 				if a.has("server") {
 					if serverID, err = s.serverID(r, a.str("server")); err != nil {
@@ -414,7 +400,6 @@ func (s *Server) mcpTools() []mcpTool {
 				return s.call(r, "POST", "/api/projects/"+p.ID+"/rollback", map[string]string{"image": a.str("image"), "commit": a.str("commit")})
 			}},
 
-		// ---------------------------------------------------------------- databases
 		{Name: "list_databases", Title: "List databases", Description: "Database connections (Postgres/MySQL), their backup schedules and whether S3 is configured.",
 			Schema: none, Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
 				return s.call(r, "GET", "/api/databases", nil)
@@ -508,7 +493,6 @@ func (s *Server) mcpTools() []mcpTool {
 				return s.call(r, "GET", "/api/databases/"+c.ID+"/backups", nil)
 			}},
 
-		// ---------------------------------------------------------------- vercel
 		{Name: "vercel_list_projects", Title: "Vercel projects", Description: "Vercel projects with framework, repo and production URL.",
 			Schema: none, Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
 				return s.call(r, "GET", "/api/vercel/projects", nil)
@@ -595,9 +579,8 @@ func (s *Server) mcpTools() []mcpTool {
 					"branch": a.str("branch"), "buildCommand": a.str("build_command"), "outputDir": a.str("output_dir"), "env": envArg(a["env"])})
 			}},
 
-		// ---------------------------------------------------------------- render
 		{Name: "render_list_services", Title: "Render services", Description: "Render.com services (web services, static sites, workers, cron jobs) with type, repo, URL and whether suspended.",
-			Schema: obj(map[string]any{}),
+			Schema: none,
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
 				return s.call(r, "GET", "/api/render/services", nil)
 			}},
@@ -627,7 +610,6 @@ func (s *Server) mcpTools() []mcpTool {
 				return nil, errors.New("action must be deploy, suspend, resume or rollback")
 			}},
 
-		// ---------------------------------------------------------------- storage bucket
 		{Name: "storage_list", Title: "List storage", Description: "Browse the storage bucket (Settings → Storage): files and sub-folders directly under a folder. Returns next when there are more; pass it back as after.",
 			Schema: obj(map[string]any{
 				"prefix": str("Folder to list, ending in / (empty = bucket root)"),
@@ -670,11 +652,7 @@ func (s *Server) mcpTools() []mcpTool {
 				"kind":            enum("Link type", "veronica", "s3"),
 			}, "key"),
 			Run: func(r *http.Request, g oauth.Grant, a args) (any, error) {
-				kind := a.str("kind")
-				if kind == "" {
-					kind = "veronica"
-				}
-				return s.call(r, "POST", "/api/storage/shares", map[string]any{"key": a.str("key"), "seconds": a.num("expires_seconds", 0), "kind": kind})
+				return s.call(r, "POST", "/api/storage/shares", map[string]any{"key": a.str("key"), "seconds": a.num("expires_seconds", 0), "kind": cmp.Or(a.str("kind"), "veronica")})
 			}},
 		{Name: "storage_move", Title: "Rename storage file", Write: true,
 			Description: "Rename or move a file, or a whole folder (both keys end in /). Refuses to overwrite.",
@@ -698,17 +676,10 @@ func (s *Server) mcpTools() []mcpTool {
 		if !strings.HasPrefix(t.Name, "vercel_") && !strings.HasPrefix(t.Name, "render_") && !strings.HasPrefix(t.Name, "storage_") {
 			continue
 		}
-		props := map[string]any{}
-		for k, v := range t.Schema["properties"].(map[string]any) {
-			props[k] = v
-		}
+		props := maps.Clone(t.Schema["properties"].(map[string]any))
 		props["account"] = str("Account name or id (see list_accounts). Default: the first one")
-		sch := map[string]any{}
-		for k, v := range t.Schema {
-			sch[k] = v
-		}
-		sch["properties"] = props
-		t.Schema = sch
+		t.Schema = maps.Clone(t.Schema) // tools without arguments share one schema
+		t.Schema["properties"] = props
 	}
 	return tools
 }
@@ -750,13 +721,7 @@ func envArg(v any) map[string]string {
 }
 
 func clamp(v, lo, hi int) int {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
+	return max(lo, min(v, hi))
 }
 
 // trimQuery keeps tool output small: max rows per result, long cells cut.
@@ -827,6 +792,15 @@ func (s *Server) serverID(r *http.Request, name string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("no server named %q (use list_servers)", name)
+}
+
+// remoteServerID is serverID for tools that don't work on this machine.
+func (s *Server) remoteServerID(r *http.Request, name string) (string, error) {
+	id, err := s.serverID(r, name)
+	if err != nil || id == "" {
+		return "", errors.New("pick a remote server from list_servers")
+	}
+	return id, nil
 }
 
 // trimContainers drops noisy label lists from container listings.

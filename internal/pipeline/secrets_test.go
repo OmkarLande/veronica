@@ -40,10 +40,7 @@ func TestSecretEnvMasksValues(t *testing.T) {
 		mask: mask,
 		log:  mask,
 	}
-	env, err := rc.secretEnv()
-	if err != nil {
-		t.Fatal(err)
-	}
+	env := rc.secretEnv()
 	if env["NPM_TOKEN"] != "npm_s3cr3t" || env["UNLISTED"] != "" {
 		t.Fatalf("env = %v", env)
 	}
@@ -54,9 +51,8 @@ func TestSecretEnvMasksValues(t *testing.T) {
 
 	// A listed secret that isn't set is skipped with a warning, not an error.
 	rc.spec.Secrets = []string{"MISSING"}
-	env, err = rc.secretEnv()
-	if err != nil || len(env) != 0 {
-		t.Fatalf("missing secret: env=%v err=%v", env, err)
+	if env = rc.secretEnv(); len(env) != 0 {
+		t.Fatalf("missing secret: env=%v", env)
 	}
 	if !strings.Contains(buf.String(), "warning: secret MISSING") {
 		t.Fatalf("expected a warning in the log, got %q", buf.String())

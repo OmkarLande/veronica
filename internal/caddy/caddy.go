@@ -4,13 +4,14 @@ package caddy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"sort"
+	"slices"
 	"time"
 )
 
@@ -63,8 +64,8 @@ func (c *Client) build(routes []Route) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(routes, func(i, j int) bool { return routes[i].Host < routes[j].Host })
-	var rs []any
+	slices.SortStableFunc(routes, func(a, b Route) int { return cmp.Compare(a.Host, b.Host) })
+	rs := []any{} // Caddy needs [], not null
 	for _, r := range routes {
 		if r.Host == "" || r.Upstream == "" {
 			continue
@@ -83,16 +84,12 @@ func (c *Client) build(routes []Route) ([]byte, error) {
 			"terminal": true,
 		})
 		if len(r.Paths) > 0 {
-			// Anything else on a path-restricted host is a 404.
 			rs = append(rs, map[string]any{
 				"match":    []any{map[string]any{"host": []string{r.Host}}},
 				"handle":   []any{map[string]any{"handler": "static_response", "status_code": 404}},
 				"terminal": true,
 			})
 		}
-	}
-	if rs == nil {
-		rs = []any{}
 	}
 	issuer := map[string]any{"module": "acme"}
 	if c.Email != "" {

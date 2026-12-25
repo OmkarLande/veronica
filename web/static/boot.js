@@ -24,19 +24,5 @@
   var root = document.getElementById("root");
   if (root && (!home || get("veronica.signedIn"))) {
     root.textContent = "";
-  } else if (root && root.firstElementChild) {
-    var meta = document.querySelector('meta[name="veronica-landing-preload"]');
-    var list = meta ? meta.getAttribute("content") : "";
-    if (list) {
-      var urls = list.split(",");
-      for (var i = 0; i < urls.length; i++) {
-        if (!urls[i]) continue;
-        var link = document.createElement("link");
-        link.rel = "modulepreload";
-        link.crossOrigin = "";
-        link.href = urls[i];
-        document.head.appendChild(link);
-      }
-    }
   }
 })();

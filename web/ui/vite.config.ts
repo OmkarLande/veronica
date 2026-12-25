@@ -21,7 +21,7 @@ function cleanAssetsPlugin() {
   };
 }
 
-/** Passes the landing page's chunk URLs to boot.js, which adds modulepreload links only when keeping the landing HTML. */
+/** Passes the landing page's chunk URLs to preload.js, which fetches them early for visitors who will see that page. */
 function preloadLanding(): Plugin {
   return {
     name: "preload-landing",
@@ -39,8 +39,8 @@ function preloadLanding(): Plugin {
       if (!files.size) return;
       return [
         {
-          tag: "meta",
-          attrs: { name: "veronica-landing-preload", content: [...files].map((f) => `/${f}`).join(",") },
+          tag: "script",
+          attrs: { async: true, src: "/preload.js", "data-files": [...files].map((f) => `/${f}`).join(",") },
           injectTo: "head",
         },
       ];

@@ -30,6 +30,7 @@ export function SidePanel({
         // OG UI closes on a backdrop click. That would throw away what was typed in a form,
         // and it also fires when a text selection ends outside the panel.
         if (e.target === e.currentTarget && (isForm || !pressedBackdrop.current)) e.stopPropagation();
+        pressedBackdrop.current = false;
       }}
     />
   );

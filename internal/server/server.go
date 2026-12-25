@@ -82,7 +82,7 @@ func New(cfg *config.Config, keys *secure.Keys, st *store.Store, au *audit.Log, 
 		log.Printf("warning: ssh config: %v", err)
 	}
 	dbx.HostFor = servers.DockerHost
-	s.pipeline = pipeline.New(st, cfg.DataDir, cfg.AppNetwork, s.ApplyRoutes)
+	s.pipeline = pipeline.New(st, cfg.DataDir, cfg.AppNetwork, cfg.MaxBuilds, s.ApplyRoutes)
 	s.pipeline.Remote = s.servers
 	s.pipeline.HostFor = servers.DockerHost
 	s.dbx = &dbx.Runner{Network: cfg.AppNetwork, TmpDir: filepath.Join(cfg.DataDir, "tmp"), AgentImage: os.Getenv("VERONICA_DBAGENT_IMAGE")}
@@ -126,7 +126,8 @@ func New(cfg *config.Config, keys *secure.Keys, st *store.Store, au *audit.Log, 
 	return s
 }
 
-// ApplyRoutes rebuilds every Caddy route from Veronica's state.
+// ApplyRoutes rebuilds every Caddy route from Veronica's state. The lock covers reading
+// that state too, so with overlapping builds older routes can't replace newer ones.
 func (s *Server) ApplyRoutes(ctx context.Context) error {
 	s.routeMu.Lock()
 	defer s.routeMu.Unlock()
@@ -1228,7 +1229,7 @@ func (s *Server) deploymentLog(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, map[string]any{"deployment": d, "chunk": chunk, "offset": offset,
-		"done": d.Status == "success" || d.Status == "failed"})
+		"done": d.Status != "queued" && d.Status != "running"})
 }
 
 func (s *Server) cancelDeployment(w http.ResponseWriter, r *http.Request) {

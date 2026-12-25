@@ -88,6 +88,7 @@ All settings live in `deploy/.env` (see [`deploy/.env.example`](deploy/.env.exam
 | `VERONICA_HOOKS_DOMAIN` | Public domain that only serves webhooks, `/mcp` and OAuth |
 | `VERONICA_ACME_EMAIL` | Let's Encrypt contact |
 | `VERONICA_IMAGE` | Image to run (default `ghcr.io/omkarlande/veronica:latest`) |
+| `VERONICA_MAX_BUILDS` | How many builds may run at once (default 2). Builds of the same project always run one after another |
 | `TZ` | Timezone for backup schedules (default UTC) |
 
 Everything else (S3, Vercel, Render, GitHub token, notification channels, servers) is set in the dashboard under **Settings**. A project can have its own notification channels, added on its page: its alerts then go only to those, not the global ones. It can also switch events on or off and set its own message template; anything it leaves on default follows Settings.

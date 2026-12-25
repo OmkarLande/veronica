@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -34,6 +35,8 @@ const (
 	testTimeout = 20 * time.Minute
 	keepImages  = 5
 )
+
+var errCancelled = errors.New("cancelled")
 
 // Remote runs shell scripts on managed servers (implemented by servers.Manager).
 type Remote interface {
@@ -75,19 +78,21 @@ type Engine struct {
 	dataDir   string
 	network   string
 	onRouting func(context.Context) error
-	queue     chan job
-	mu        sync.Mutex
-	running   map[string]context.CancelFunc
+	maxBuilds int
+
+	mu      sync.Mutex
+	queue   []job                // waiting, oldest first
+	running map[string]activeRun // by deployment ID
 }
 
-func New(st *store.Store, dataDir, network string, onRouting func(context.Context) error) *Engine {
+// New returns an engine that runs up to maxBuilds jobs at once, and at least one.
+func New(st *store.Store, dataDir, network string, maxBuilds int, onRouting func(context.Context) error) *Engine {
 	e := &Engine{
 		store: st, dataDir: dataDir, network: network, onRouting: onRouting,
-		queue: make(chan job, 100), running: map[string]context.CancelFunc{},
+		maxBuilds: max(1, maxBuilds), running: map[string]activeRun{},
 	}
 	_ = os.MkdirAll(e.logDir(), 0o700)
 	_ = os.MkdirAll(filepath.Join(dataDir, "builds"), 0o700)
-	go e.worker()
 	return e
 }
 
@@ -130,6 +135,10 @@ func (e *Engine) Enqueue(projectID string, o EnqueueOpts) (store.Deployment, err
 	if err := ValidateParams(o.Params); err != nil {
 		return store.Deployment{}, err
 	}
+	// Held until the job is queued, so jobs line up in build number order and
+	// Cancel finds every deployment the store shows as queued.
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	n, err := e.store.NextBuildNumber(projectID)
 	if err != nil {
 		return store.Deployment{}, err
@@ -152,22 +161,26 @@ func (e *Engine) Enqueue(projectID string, o EnqueueOpts) (store.Deployment, err
 		image = o.Rollback
 	}
 	plan := buildPlan(nil, p.TestCommand != "", o.Rollback != "", mode == "compose")
-	d := &store.Deployment{
+	d := store.Deployment{
 		ID: secure.RandomToken(6), ProjectID: projectID, Number: n, Trigger: o.Trigger, By: o.By,
 		Commit: o.Commit, Message: o.Message, Image: image, Status: "queued", CreatedAt: time.Now().UTC(),
 		Branch: branch, Ref: o.Params.Ref, EnvKeys: keys, Mode: mode, ServerID: p.ServerID,
 		Stages: stagesFor(plan),
 	}
-	if err := e.store.AddDeployment(d); err != nil {
+	full := len(e.queue) >= maxQueue
+	if full {
+		d.Status, d.Error, d.FinishedAt = "failed", "queue full", d.CreatedAt
+	}
+	stored := d // the store keeps the pointer
+	if err := e.store.AddDeployment(&stored); err != nil {
 		return store.Deployment{}, err
 	}
-	select {
-	case e.queue <- job{deployID: d.ID, projectID: projectID, rollback: o.Rollback, params: o.Params}:
-	default:
-		_ = e.store.UpdateDeployment(d.ID, func(x *store.Deployment) { x.Status = "failed"; x.Error = "queue full" })
-		return *d, errors.New("deploy queue is full")
+	if full {
+		return d, errors.New("deploy queue is full")
 	}
-	return *d, nil
+	e.queue = append(e.queue, job{deployID: d.ID, projectID: projectID, rollback: o.Rollback, params: o.Params})
+	e.dispatch()
+	return d, nil
 }
 
 func stagesFor(plan []planStage) []store.Stage {
@@ -178,56 +191,27 @@ func stagesFor(plan []planStage) []store.Stage {
 	return out
 }
 
-func (e *Engine) Cancel(deployID string) bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if c, ok := e.running[deployID]; ok {
-		c()
-		return true
-	}
-	return false
-}
-
-func (e *Engine) worker() {
-	for j := range e.queue {
-		e.run(j)
-	}
-}
-
 // ---------------------------------------------------------------- run
 
-func (e *Engine) run(j job) {
-	ctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
-	e.mu.Lock()
-	e.running[j.deployID] = cancel
-	e.mu.Unlock()
-	defer func() {
-		cancel()
-		e.mu.Lock()
-		delete(e.running, j.deployID)
-		e.mu.Unlock()
-	}()
-
+// run gets the project as dispatch saw it, so an edit can't move the run to another target.
+func (e *Engine) run(ctx context.Context, j job, p store.Project) {
+	d, err := e.store.Deployment(j.deployID)
+	if err != nil {
+		return // trimmed from the history while it waited, or deleted with its project
+	}
 	f, err := os.OpenFile(e.LogPath(j.deployID), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		e.finish(j.deployID, err)
 		return
 	}
 	defer f.Close()
-	p, err := e.store.Project(j.projectID)
-	if err != nil {
-		e.finish(j.deployID, err)
-		return
-	}
 	p.GitToken = gitTokenFor(p, e.store.Settings().GitToken)
-	d, _ := e.store.Deployment(j.deployID)
 	cw := &countWriter{w: f}
-	mask := &maskWriter{w: cw}
+	log := &maskWriter{w: cw}
 	if r, err := remoteFor(p.RepoURL, p.GitToken); err == nil {
-		mask.add(r.password)
+		log.add(r.password)
 	}
-	var log io.Writer = mask
-	rc := &runCtx{e: e, j: j, p: p, cw: cw, log: log, mask: mask, stages: d.Stages}
+	rc := &runCtx{e: e, j: j, p: p, cw: cw, log: log, mask: log, stages: slices.Clone(d.Stages)}
 	_ = e.store.UpdateDeployment(j.deployID, func(x *store.Deployment) { x.Status = "running" })
 	fmt.Fprintf(log, "Build #%d · %s · %s mode", d.Number, p.Name, d.Mode)
 	if p.ServerID != "" {
@@ -242,15 +226,20 @@ func (e *Engine) run(j job) {
 	}
 	if err != nil {
 		if errors.Is(ctx.Err(), context.Canceled) {
-			err = errors.New("cancelled")
+			err = errCancelled
 		} else if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			err = errors.New("timed out")
 		}
 		rc.failRunning(err)
-		rc.skipPending()
-		fmt.Fprintf(log, "\n✖ Build #%d failed: %v\n", d.Number, err)
-	} else {
+		skipPending(rc.stages)
+	}
+	switch err {
+	case nil:
 		fmt.Fprintf(log, "\n✔ Build #%d complete. Veronica out.\n", d.Number)
+	case errCancelled:
+		fmt.Fprintf(log, "\n✖ Build #%d cancelled\n", d.Number)
+	default:
+		fmt.Fprintf(log, "\n✖ Build #%d failed: %v\n", d.Number, err)
 	}
 	rc.save()
 	e.finish(j.deployID, err)
@@ -259,17 +248,20 @@ func (e *Engine) run(j job) {
 func (e *Engine) finish(id string, err error) {
 	_ = e.store.UpdateDeployment(id, func(d *store.Deployment) {
 		d.FinishedAt = time.Now().UTC()
-		if err != nil {
-			d.Status, d.Error = "failed", err.Error()
-		} else {
+		switch err {
+		case nil:
 			d.Status = "success"
+		case errCancelled:
+			d.Status = "cancelled"
+		default:
+			d.Status, d.Error = "failed", err.Error()
 		}
 	})
 	d, derr := e.store.Deployment(id)
 	if derr != nil {
 		return
 	}
-	if err != nil && e.OnFailed != nil && err.Error() != "cancelled" {
+	if err != nil && err != errCancelled && e.OnFailed != nil {
 		e.OnFailed(d, err)
 	}
 	if err == nil && e.OnSucceeded != nil {
@@ -361,10 +353,10 @@ func (rc *runCtx) failRunning(err error) {
 	}
 }
 
-func (rc *runCtx) skipPending() {
-	for i := range rc.stages {
-		if rc.stages[i].Status == "pending" {
-			rc.stages[i].Status = "skipped"
+func skipPending(stages []store.Stage) {
+	for i := range stages {
+		if stages[i].Status == "pending" {
+			stages[i].Status = "skipped"
 		}
 	}
 }
@@ -605,10 +597,10 @@ func (m *maskWriter) Write(b []byte) (int, error) {
 // secretEnv returns the project env vars veronica.yml lists under secrets and
 // registers their values with the log mask. A listed secret that isn't set is
 // left out with a warning, so only the step that needs it fails, not every stage.
-func (rc *runCtx) secretEnv() (map[string]string, error) {
+func (rc *runCtx) secretEnv() map[string]string {
 	out := map[string]string{}
 	if rc.spec == nil {
-		return out, nil
+		return out
 	}
 	for _, name := range rc.spec.Secrets {
 		v := rc.p.Env[name]
@@ -619,5 +611,5 @@ func (rc *runCtx) secretEnv() (map[string]string, error) {
 		rc.mask.add(v)
 		out[name] = v
 	}
-	return out, nil
+	return out
 }

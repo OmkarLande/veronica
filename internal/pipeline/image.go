@@ -20,6 +20,15 @@ func (e *Engine) hostCtx(ctx context.Context, p store.Project) context.Context {
 	return dockerx.WithHost(ctx, e.HostFor(p.ServerID))
 }
 
+// ensureNetwork tries twice: when two runs both find the network missing, the one
+// that loses the race to create it finds it the second time.
+func (e *Engine) ensureNetwork(ctx context.Context) error {
+	if dockerx.EnsureNetwork(ctx, e.network) == nil {
+		return nil
+	}
+	return dockerx.EnsureNetwork(ctx, e.network)
+}
+
 // image-mode state carried between stages
 type imageState struct {
 	image      string
@@ -218,10 +227,7 @@ func (rc *runCtx) inContainer(ctx context.Context, image, cmd string, timeout ti
 	name := "vero-step-" + rc.j.deployID + "-" + fmt.Sprint(time.Now().UnixNano()%100000)
 	args := []string{"run", "--rm", "--name", name, "--memory", "2g", "--cpus", "2", "--pids-limit", "1024",
 		"--label", "veronica.role=step", "-v", rc.dir + ":/src", "-w", "/src"}
-	env, err := rc.secretEnv()
-	if err != nil {
-		return err
-	}
+	env := rc.secretEnv()
 	for k, v := range rc.env() {
 		env[k] = v
 	}
@@ -276,7 +282,7 @@ func (rc *runCtx) runCustom(ctx context.Context, s *StageSpec, st *imageState) e
 func (rc *runCtx) appContainer(ctx context.Context, s *StageSpec, image string) error {
 	e, p := rc.e, rc.p
 	hctx := e.hostCtx(ctx, p)
-	if err := dockerx.EnsureNetwork(hctx, e.network); err != nil {
+	if err := e.ensureNetwork(hctx); err != nil {
 		return err
 	}
 	env := map[string]string{}
@@ -310,7 +316,7 @@ func (rc *runCtx) appContainer(ctx context.Context, s *StageSpec, image string) 
 // startContainer starts the new version next to the old one.
 func (e *Engine) startContainer(ctx context.Context, rc *runCtx, image string) (string, error) {
 	p := rc.p
-	if err := dockerx.EnsureNetwork(ctx, e.network); err != nil {
+	if err := e.ensureNetwork(ctx); err != nil {
 		return "", err
 	}
 	name := fmt.Sprintf("vero-%s-%s", p.Name, rc.j.deployID[:6])
@@ -372,13 +378,14 @@ func (e *Engine) healthAndSwitch(ctx context.Context, rc *runCtx, image, name st
 	if p.Domain != "" {
 		fmt.Fprintf(rc.log, "switching %s → %s:%d\n", p.Domain, name, p.Port)
 	}
-	if err := e.onRouting(ctx); err != nil {
+	// The new version is live from here on, so a late cancel must not stop halfway.
+	if err := e.onRouting(bg); err != nil {
 		fmt.Fprintf(rc.log, "warning: routing update failed: %v\n", err)
 	}
 	if old != "" && old != name {
 		time.Sleep(2 * time.Second)
 		fmt.Fprintf(rc.log, "removing previous container %s\n", old)
-		_ = dockerx.Remove(ctx, old)
+		_ = dockerx.Remove(bg, old)
 	}
 	return nil
 }

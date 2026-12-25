@@ -1,0 +1,106 @@
+package pipeline
+
+import (
+	"context"
+	"os"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/OmkarLande/veronica/internal/store"
+)
+
+// maxQueue bounds the waiting jobs, so a flood of webhooks can't pile up without end.
+const maxQueue = 100
+
+type activeRun struct {
+	cancel context.CancelFunc
+	target target
+}
+
+// target is what a run changes. Runs whose targets overlap never run together.
+type target struct {
+	projectID string
+	host, dir string // compose mode: the checkout on the server
+}
+
+func (e *Engine) targetOf(p store.Project) target {
+	t := target{projectID: p.ID}
+	if p.Mode == "compose" {
+		t.host = p.ServerID
+		if sv, err := e.store.Server(p.ServerID); err == nil {
+			t.host = strings.ToLower(sv.Host) // one machine can be added as two servers
+		}
+		t.dir = strings.TrimSuffix(path.Clean(p.RemoteDir), "/") + "/"
+	}
+	return t
+}
+
+// overlaps also catches nested directories: a git reset in the outer one can change the inner one.
+func (t target) overlaps(o target) bool {
+	if t.projectID == o.projectID {
+		return true
+	}
+	return t.dir != "" && o.dir != "" && t.host == o.host &&
+		(strings.HasPrefix(t.dir, o.dir) || strings.HasPrefix(o.dir, t.dir))
+}
+
+// dispatch starts every waiting job that may run now, oldest first. A job also waits
+// for older waiting jobs with an overlapping target, which keeps them in order.
+// The caller holds e.mu.
+func (e *Engine) dispatch() {
+	var busy []target
+	for _, r := range e.running {
+		busy = append(busy, r.target)
+	}
+	var waiting []job
+	for _, j := range e.queue {
+		p, err := e.store.Project(j.projectID)
+		if err != nil {
+			continue // deleted while the job waited, and its deployments with it
+		}
+		t := e.targetOf(p)
+		blocked := slices.ContainsFunc(busy, t.overlaps)
+		busy = append(busy, t)
+		if blocked || len(e.running) >= e.maxBuilds {
+			waiting = append(waiting, j)
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
+		e.running[j.deployID] = activeRun{cancel, t}
+		go func() {
+			defer func() {
+				cancel()
+				e.mu.Lock()
+				defer e.mu.Unlock()
+				delete(e.running, j.deployID)
+				e.dispatch()
+			}()
+			e.run(ctx, j, p)
+		}()
+	}
+	e.queue = waiting
+}
+
+// Cancel stops a running job or drops a waiting one. It reports whether it found the job.
+func (e *Engine) Cancel(deployID string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if r, ok := e.running[deployID]; ok {
+		r.cancel()
+		return true
+	}
+	i := slices.IndexFunc(e.queue, func(j job) bool { return j.deployID == deployID })
+	if i < 0 {
+		return false
+	}
+	e.queue = slices.Delete(e.queue, i, i+1)
+	_ = os.WriteFile(e.LogPath(deployID), []byte("✖ Cancelled while waiting in the queue\n"), 0o600)
+	_ = e.store.UpdateDeployment(deployID, func(d *store.Deployment) {
+		d.Stages = slices.Clone(d.Stages) // copies handed out by the store share the old slice
+		skipPending(d.Stages)
+	})
+	e.finish(deployID, errCancelled)
+	e.dispatch() // jobs may have waited behind this one
+	return true
+}

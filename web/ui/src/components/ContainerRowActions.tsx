@@ -10,6 +10,7 @@ import { errorText } from "@/lib/utils";
 export function ContainerRowActions({
   name,
   serverId,
+  serverName,
   running,
   onConnectDb,
   onShowLogs,
@@ -19,6 +20,8 @@ export function ContainerRowActions({
 }: {
   name: string;
   serverId: string;
+  /** Added to the log title where the list mixes servers. */
+  serverName?: string;
   running: boolean;
   onConnectDb?: () => void;
   onShowLogs: (title: string, text: string) => void;
@@ -43,7 +46,7 @@ export function ContainerRowActions({
   const logs = () =>
     run(async () => {
       const r = await api<{ logs: string }>("GET", url("logs"));
-      onShowLogs(`Logs · ${name}`, r.logs);
+      onShowLogs(`Logs · ${name}${serverName ? ` (${serverName})` : ""}`, r.logs);
     });
   const act = (op: "start" | "stop" | "restart") =>
     run(async () => {

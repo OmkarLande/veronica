@@ -1,8 +1,10 @@
 package server
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,7 +26,7 @@ func TestMain(m *testing.M) {
 	fmt.Fprintln(f, os.Getenv("DOCKER_HOST"), strings.Join(os.Args[1:], " "))
 	f.Close()
 	if strings.Contains(os.Getenv("DOCKER_HOST"), "off") {
-		fmt.Fprint(os.Stderr, "a warning\nCannot connect to the Docker daemon\n")
+		fmt.Fprint(os.Stderr, "Error response from daemon: No such container: gone\nssh: root@10.9.8.7 port 22: lost while reading other-app\n")
 		os.Exit(1)
 	}
 	for _, name := range os.Args[5:] { // container inspect -f <format> <names>
@@ -45,8 +47,10 @@ func TestContainersShareOneInspect(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.store.PutService(store.Service{ID: "lost", Name: "lost", Container: "web", ServerID: "off"}, "u_x"); err != nil {
-		t.Fatal(err)
+	for id, name := range map[string]string{"lost": "web", "lost2": "db", "lostgone": "gone"} {
+		if err := s.store.PutService(store.Service{ID: id, Name: id, Container: name, ServerID: "off"}, "u_x"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	want := map[string]string{"web": "", "db": "", "old": "container old is not running", "sick": "container sick is unhealthy", "gone": "container gone not found"}
 	for name := range want {
@@ -69,9 +73,12 @@ func TestContainersShareOneInspect(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, exe), b, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	log := filepath.Join(dir, "calls")
+	callLog := filepath.Join(dir, "calls")
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("FAKE_DOCKER_LOG", log)
+	t.Setenv("FAKE_DOCKER_LOG", callLog)
+	var logged bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&logged)
 
 	s.runProbes(s.probes(false))
 	for name, detail := range want {
@@ -81,10 +88,20 @@ func TestContainersShareOneInspect(t *testing.T) {
 			}
 		}
 	}
-	if c := s.mon.checks["service:lost"]; c == nil || c.Detail != "could not check container web: Cannot connect to the Docker daemon" {
-		t.Errorf("when docker fails: %+v", c)
+	// Docker's own words can name other projects' containers and the host, so only the log has them.
+	for id, detail := range map[string]string{
+		"lost":     "could not check container web: docker is unavailable",
+		"lost2":    "could not check container db: docker is unavailable",
+		"lostgone": "container gone not found",
+	} {
+		if c := s.mon.checks["service:"+id]; c == nil || c.Detail != detail {
+			t.Errorf("when docker fails: %+v, want %q", c, detail)
+		}
 	}
-	calls, _ := os.ReadFile(log)
+	if n := strings.Count(logged.String(), "docker inspect failed"); n != 1 || !strings.Contains(logged.String(), "10.9.8.7") {
+		t.Errorf("want docker's error logged once, got:\n%s", logged.String())
+	}
+	calls, _ := os.ReadFile(callLog)
 	if n := strings.Count(string(calls), "\n"); n != 3 || strings.Count(string(calls), "ssh://") != 2 {
 		t.Errorf("want one docker call per server, got:\n%s", calls)
 	}

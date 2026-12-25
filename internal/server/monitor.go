@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -110,8 +111,11 @@ type inspection struct {
 	names []string
 	once  sync.Once
 	state map[string][]string // by container: its status, then its healthcheck's if it has one
-	err   error               // why docker failed, unless a container was just missing
+	gone  map[string]bool     // containers docker said don't exist
+	err   error               // set when docker failed; every project on the server sees it, so no docker output
 }
+
+var noSuchContainer = regexp.MustCompile(`(?i)no such container: (\S+)`)
 
 // health fails when the container is not running or its healthcheck says unhealthy.
 func (in *inspection) health(ctx context.Context, name string) error {
@@ -119,28 +123,40 @@ func (in *inspection) health(ctx context.Context, name string) error {
 		args := []string{"container", "inspect", "-f", "{{.Name}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"}
 		// One missing container is an error, but docker still prints the others.
 		out, err := dockerx.Command(ctx, append(args, in.names...)...).Output()
-		var exit *exec.ExitError
-		if ctx.Err() != nil {
-			err = errors.New("docker did not answer in time")
-		} else if errors.As(err, &exit) {
-			stderr := strings.TrimSpace(string(exit.Stderr))
-			if strings.Contains(strings.ToLower(stderr), "no such container") {
-				err = nil
-			} else if stderr != "" {
-				err = errors.New(stderr[strings.LastIndex(stderr, "\n")+1:])
-			}
-		}
-		in.err = err
-		in.state = map[string][]string{}
+		in.state, in.gone = map[string][]string{}, map[string]bool{}
 		for _, line := range strings.Split(string(out), "\n") {
 			if f := strings.Fields(line); len(f) > 1 && f[0][0] == '/' {
 				in.state[f[0][1:]] = f[1:]
 			}
 		}
+		if err == nil {
+			return
+		}
+		in.err = errors.New("docker is unavailable")
+		if ctx.Err() != nil {
+			in.err = errors.New("docker did not answer in time")
+		}
+		why := err.Error()
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			for _, line := range strings.Split(string(exit.Stderr), "\n") {
+				if m := noSuchContainer.FindStringSubmatch(line); m != nil {
+					in.gone[m[1]] = true
+				} else if line = strings.TrimSpace(line); line != "" {
+					why = line
+				}
+			}
+		}
+		for _, n := range in.names {
+			if in.state[n] == nil && !in.gone[n] {
+				log.Printf("monitor: docker inspect failed (host %q): %s", dockerx.HostOf(ctx), why)
+				return
+			}
+		}
 	})
 	st, ok := in.state[name]
 	switch {
-	case !ok && in.err != nil:
+	case !ok && in.err != nil && !in.gone[name]:
 		return fmt.Errorf("could not check container %s: %v", name, in.err)
 	case !ok:
 		return fmt.Errorf("container %s not found", name)

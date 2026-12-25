@@ -204,7 +204,6 @@ func (e *Engine) run(ctx context.Context, j job, p store.Project) {
 		e.finish(j.deployID, err)
 		return
 	}
-	defer f.Close()
 	p.GitToken = gitTokenFor(p, e.store.Settings().GitToken)
 	cw := &countWriter{w: f}
 	log := &maskWriter{w: cw}
@@ -242,6 +241,7 @@ func (e *Engine) run(ctx context.Context, j job, p store.Project) {
 		fmt.Fprintf(log, "\n✖ Build #%d failed: %v\n", d.Number, err)
 	}
 	rc.save()
+	f.Close() // before the status says the job ended, so nobody finds the log still open
 	e.finish(j.deployID, err)
 }
 

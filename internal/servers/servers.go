@@ -58,8 +58,6 @@ func DockerHost(id string) string {
 	return "ssh://" + Alias(id)
 }
 
-// ---------------------------------------------------------------- key
-
 // PublicKey returns Veronica's public key, generating the pair on first use.
 func (m *Manager) PublicKey() (string, error) {
 	m.mu.Lock()
@@ -122,8 +120,6 @@ func marshalOpenSSHPrivate(pub ed25519.PublicKey, priv ed25519.PrivateKey, comme
 	return pem.EncodeToMemory(&pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: b.Bytes()})
 }
 
-// ---------------------------------------------------------------- host keys
-
 type HostKey struct {
 	Line        string `json:"line"`        // known_hosts line as ssh-keyscan printed it
 	Type        string `json:"type"`        // ssh-ed25519, ecdsa-sha2-nistp256, ssh-rsa
@@ -171,8 +167,6 @@ func Scan(ctx context.Context, host string, port int) ([]HostKey, error) {
 	return keys, nil
 }
 
-// ---------------------------------------------------------------- config
-
 // Sync rewrites data/ssh/config and known_hosts from the stored servers.
 func (m *Manager) Sync() error {
 	if _, err := m.PublicKey(); err != nil {
@@ -197,10 +191,8 @@ func (m *Manager) Sync() error {
 	return os.WriteFile(m.knownHosts(), []byte(kh.String()), 0o600)
 }
 
-// ---------------------------------------------------------------- exec
-
 // Command builds `ssh -F config vero-<id> -- <script>`. The script runs in the
-// remote user's shell; callers must quote every dynamic value with Quote.
+// remote user's shell; callers must quote every dynamic value.
 func (m *Manager) Command(ctx context.Context, id, script string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "ssh", "-F", m.ConfigPath(), Alias(id), "--", script)
 	cmd.WaitDelay = 5 * time.Second
@@ -213,9 +205,6 @@ func (m *Manager) Run(ctx context.Context, id, script string, w io.Writer) error
 	cmd.Stdout, cmd.Stderr = w, w
 	return cmd.Run()
 }
-
-// Quote single-quotes s for a POSIX shell.
-func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // Test checks SSH and Docker on a server; returns the Docker version.
 func (m *Manager) Test(ctx context.Context, id string) (string, error) {

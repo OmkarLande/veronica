@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -42,10 +42,6 @@ func New(st *store.Store, runner *dbx.Runner, dataDir string) *Manager {
 func (m *Manager) s3For(c store.DBConn) (*s3.Client, store.Account) {
 	a, _ := m.store.ResolveAccount("backup", c.BackupAccount)
 	return &s3.Client{Endpoint: a.Endpoint, Region: a.Region, Bucket: a.Bucket, AccessKey: a.AccessKey, SecretKey: a.Secret}, a
-}
-
-func (m *Manager) LocalDir(connName string) string {
-	return filepath.Join(m.dataDir, "backups", connName)
 }
 
 // Start kicks off a backup in the background and returns its record.
@@ -90,13 +86,14 @@ func (m *Manager) run(c store.DBConn, b store.Backup) {
 		log.Printf("backup %s failed: %v", c.Name, err)
 	}
 
-	dir := m.LocalDir(safeName.ReplaceAllString(c.Name, "_"))
+	name := safeName.ReplaceAllString(c.Name, "_")
+	dir := filepath.Join(m.dataDir, "backups", name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		fail(err)
 		return
 	}
 	stamp := time.Now().UTC().Format("2006-01-02T150405Z")
-	file := fmt.Sprintf("%s-%s.sql.gz", safeName.ReplaceAllString(c.Name, "_"), stamp)
+	file := fmt.Sprintf("%s-%s.sql.gz", name, stamp)
 	path := filepath.Join(dir, file)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -161,7 +158,7 @@ func (m *Manager) pruneS3(ctx context.Context, cl *s3.Client, prefix string, kee
 
 func (m *Manager) pruneLocal(dir string, keep int) {
 	matches, _ := filepath.Glob(filepath.Join(dir, "*.sql.gz"))
-	sort.Strings(matches)
+	slices.Sort(matches)
 	if len(matches) <= keep {
 		return
 	}

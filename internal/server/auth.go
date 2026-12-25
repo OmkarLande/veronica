@@ -27,8 +27,6 @@ const (
 	failsWindow  = 15 * time.Minute
 )
 
-// ---------- who is asking ----------
-
 type ctxKey struct{}
 
 func actorOf(r *http.Request) team.Actor { a, _ := r.Context().Value(ctxKey{}).(team.Actor); return a }
@@ -88,8 +86,6 @@ func writeErrCode(w http.ResponseWriter, status int, code, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg, "code": code})
 }
 
-// ---------- failed tries ----------
-
 type loginLimiter struct {
 	mu    sync.Mutex
 	fails map[string][]time.Time
@@ -143,8 +139,6 @@ func (l *loginLimiter) take(ip, name string) (giveBack func(), ok bool) {
 		}
 	}, true
 }
-
-// ---------- signing in ----------
 
 type credentials struct {
 	Username string `json:"username"`
@@ -262,8 +256,6 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true, Secure: s.cfg.SecureCookie, SameSite: http.SameSiteStrictMode})
 	writeJSON(w, map[string]bool{"ok": true})
 }
-
-// ---------- your own account ----------
 
 func (s *Server) registerMe(api *apiMux) {
 	api.route("GET /api/me", anyone, s.me)

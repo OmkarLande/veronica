@@ -93,7 +93,7 @@ type Deployment struct {
 	Author     string    `json:"author,omitempty"` // last commit's author
 	Image      string    `json:"image"`
 	PrevCommit string    `json:"prevCommit,omitempty"` // compose mode: commit before this deploy
-	Status     string    `json:"status"`               // queued | running | success | failed
+	Status     string    `json:"status"`               // queued | running | success | failed | cancelled
 	Error      string    `json:"error,omitempty"`
 	CreatedAt  time.Time `json:"createdAt"`
 	FinishedAt time.Time `json:"finishedAt,omitempty"`

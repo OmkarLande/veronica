@@ -4,6 +4,7 @@ package render
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -151,7 +152,7 @@ func (c *Client) Services(ctx context.Context) ([]Service, error) {
 		s := x.Service
 		out = append(out, Service{
 			ID: s.ID, Name: s.Name, Type: s.Type, Repo: strings.TrimPrefix(s.Repo, "https://github.com/"), Branch: s.Branch,
-			URL: s.ServiceDetails.URL, Region: s.ServiceDetails.Region, Runtime: first(s.ServiceDetails.Runtime, s.ServiceDetails.Env),
+			URL: s.ServiceDetails.URL, Region: s.ServiceDetails.Region, Runtime: cmp.Or(s.ServiceDetails.Runtime, s.ServiceDetails.Env),
 			Suspended: s.Suspended == "suspended", UpdatedAt: s.UpdatedAt, Dashboard: s.DashboardURL,
 		})
 	}
@@ -220,13 +221,4 @@ func (c *Client) Delete(ctx context.Context, serviceID string) error {
 // Rollback redeploys an earlier deploy of the service.
 func (c *Client) Rollback(ctx context.Context, serviceID, deployID string) error {
 	return c.do(ctx, "POST", "/services/"+url.PathEscape(serviceID)+"/rollback", nil, map[string]string{"deployId": deployID}, nil)
-}
-
-func first(v ...string) string {
-	for _, s := range v {
-		if s != "" {
-			return s
-		}
-	}
-	return ""
 }

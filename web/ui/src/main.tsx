@@ -5,7 +5,7 @@ import { ConfirmProvider } from "@/lib/confirm";
 import { StreamerProvider } from "@/lib/streamer";
 import { prerendered } from "@/lib/prerender";
 import { storage } from "@/lib/utils";
-import { App } from "./App";
+import { App, preloadFirstPage } from "./App";
 import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/jetbrains-mono";
@@ -45,5 +45,7 @@ const app = (
   </StrictMode>
 );
 const rootEl = document.getElementById("root")!;
-if (prerendered) hydrateRoot(rootEl, app);
+const firstPage = preloadFirstPage();
+// Hydrating before the landing page's code is here would replace its HTML with a fallback.
+if (prerendered) void firstPage.then(() => hydrateRoot(rootEl, app));
 else createRoot(rootEl).render(app);

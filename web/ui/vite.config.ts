@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
@@ -21,8 +21,28 @@ function cleanAssetsPlugin() {
   };
 }
 
+/** Loads the landing page's code beside the entry: found only once the entry runs, it would delay hydration. */
+function preloadLanding(): Plugin {
+  return {
+    name: "preload-landing",
+    transformIndexHtml(_html, { bundle }) {
+      if (!bundle) return; // dev server
+      const chunks = Object.values(bundle).filter((c) => c.type === "chunk");
+      const files = new Set<string>();
+      const add = (file?: string) => {
+        const chunk = chunks.find((c) => c.fileName === file);
+        if (!chunk || chunk.isEntry || files.has(chunk.fileName)) return;
+        files.add(chunk.fileName);
+        chunk.imports.forEach(add);
+      };
+      add(chunks.find((c) => c.name === "HomePage")?.fileName);
+      return [...files].map((f) => ({ tag: "link", attrs: { rel: "modulepreload", crossorigin: "", href: `/${f}` } }));
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), cleanAssetsPlugin()],
+  plugins: [react(), tailwindcss(), cleanAssetsPlugin(), preloadLanding()],
   resolve: {
     dedupe: ["react", "react-dom"],
     alias: {

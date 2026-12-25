@@ -40,6 +40,7 @@ const (
 var (
 	errCancelled = errors.New("cancelled")
 	errPanicked  = errors.New("internal error, see the build log")
+	errRouting   = errors.New("routing update failed, check which version is live")
 )
 
 // Remote runs shell scripts on managed servers (implemented by servers.Manager).
@@ -226,8 +227,8 @@ func (e *Engine) run(ctx context.Context, j job, p store.Project) {
 
 	err = rc.runStages(ctx)
 	if err != nil {
-		if errors.Is(err, errPanicked) {
-			// a bug, so it counts as failed even when the job was cancelled too
+		if errors.Is(err, errPanicked) || errors.Is(err, errRouting) {
+			// needs a look, so it counts as failed even when the job was cancelled too
 		} else if errors.Is(ctx.Err(), context.Canceled) {
 			err = errCancelled
 		} else if errors.Is(ctx.Err(), context.DeadlineExceeded) {

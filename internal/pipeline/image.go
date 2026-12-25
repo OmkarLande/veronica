@@ -20,6 +20,13 @@ func (e *Engine) hostCtx(ctx context.Context, p store.Project) context.Context {
 	return dockerx.WithHost(ctx, e.HostFor(p.ServerID))
 }
 
+// removeContainer cleans up on ctx's host, even when ctx is cancelled, but never waits long.
+func removeContainer(ctx context.Context, name string) {
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	_ = dockerx.Remove(cctx, name)
+}
+
 // ensureNetwork tries twice: when two runs both find the network missing, the one
 // that loses the race to create it finds it the second time.
 func (e *Engine) ensureNetwork(ctx context.Context) error {
@@ -46,9 +53,7 @@ func (rc *runCtx) runImage(ctx context.Context) error {
 		buildCtx: firstNonEmpty(p.Context, "."), testImage: p.TestImage, testCmd: p.TestCommand}
 	defer func() {
 		if st.newCont != "" {
-			cctx, cancel := context.WithTimeout(e.hostCtx(context.Background(), p), 30*time.Second)
-			defer cancel()
-			_ = dockerx.Remove(cctx, st.newCont)
+			removeContainer(e.hostCtx(ctx, p), st.newCont)
 		}
 		if rc.dir != "" {
 			_ = os.RemoveAll(rc.dir)
@@ -248,7 +253,7 @@ func (rc *runCtx) inContainer(ctx context.Context, image, cmd string, timeout ti
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if err := dockerx.Stream(tctx, rc.log, rc.dir, args...); err != nil {
-		_ = dockerx.Remove(context.Background(), name)
+		removeContainer(ctx, name)
 		if errors.Is(tctx.Err(), context.DeadlineExceeded) {
 			return fmt.Errorf("timed out after %s", timeout)
 		}
@@ -312,7 +317,7 @@ func (rc *runCtx) appContainer(ctx context.Context, s *StageSpec, image string) 
 	tctx, cancel := context.WithTimeout(hctx, s.timeout)
 	defer cancel()
 	if err := dockerx.Stream(tctx, rc.log, "", args...); err != nil {
-		_ = dockerx.Remove(dockerx.WithHost(context.Background(), dockerx.HostOf(hctx)), name)
+		removeContainer(hctx, name)
 		return errors.New("stage failed")
 	}
 	return nil
@@ -348,7 +353,7 @@ func (e *Engine) startContainer(ctx context.Context, rc *runCtx, image string) (
 	}
 	args = append(args, image)
 	if err := dockerx.Stream(ctx, rc.log, "", args...); err != nil {
-		_ = dockerx.Remove(dockerx.WithHost(context.Background(), dockerx.HostOf(ctx)), name)
+		removeContainer(ctx, name)
 		return "", errors.New("container failed to start")
 	}
 	return name, nil
@@ -357,7 +362,8 @@ func (e *Engine) startContainer(ctx context.Context, rc *runCtx, image string) (
 var settleStep = 3 * time.Second // shorter in tests
 
 // healthAndSwitch waits for the new container to stay up, then moves traffic
-// to it and removes the old one. On failure the old version stays live.
+// to it and removes the old one. On failure the old version stays live,
+// except on errRouting, when either may be.
 func (e *Engine) healthAndSwitch(ctx context.Context, rc *runCtx, st *imageState) error {
 	p, name := rc.p, st.newCont
 	bg := dockerx.WithHost(context.Background(), dockerx.HostOf(ctx))
@@ -369,6 +375,9 @@ func (e *Engine) healthAndSwitch(ctx context.Context, rc *runCtx, st *imageState
 		case <-time.After(settleStep):
 		}
 		if !dockerx.IsRunning(ctx, name) {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			logs, _ := dockerx.Logs(ctx, name, 40)
 			fmt.Fprintf(rc.log, "container exited. Last logs:\n%s\n", logs)
 			return errors.New("container crashed on start; previous version is still live")
@@ -379,6 +388,10 @@ func (e *Engine) healthAndSwitch(ctx context.Context, rc *runCtx, st *imageState
 	old := cur.Current
 	st.newCont = "" // it may be live from here on, so runImage must not remove it
 	if err := e.store.UpdateProject(p.ID, func(x *store.Project) { x.Current = name; x.CurrentImg = st.image }); err != nil {
+		if errors.Is(err, store.ErrNotFound) { // the project was deleted, so nothing changed
+			st.newCont = name
+			return err
+		}
 		// The store keeps a change it couldn't save, and another project's routing update
 		// may have used it. Remove the new container only once everything is back on the old one.
 		rerr := e.store.UpdateProject(p.ID, func(x *store.Project) { x.Current = old; x.CurrentImg = cur.CurrentImg })
@@ -395,12 +408,16 @@ func (e *Engine) healthAndSwitch(ctx context.Context, rc *runCtx, st *imageState
 	}
 	// The new version is live from here on, so a late cancel must not stop halfway.
 	if err := e.onRouting(bg); err != nil {
-		fmt.Fprintf(rc.log, "warning: routing update failed: %v\n", err)
+		fmt.Fprintf(rc.log, "routing update failed: %v\nCaddy may or may not have applied it, so %s is kept\n", err, name)
+		if old != "" && old != name {
+			fmt.Fprintf(rc.log, "previous container %s is kept too; remove it by hand once traffic reaches %s\n", old, name)
+		}
+		return errRouting
 	}
 	if old != "" && old != name {
 		time.Sleep(2 * time.Second)
 		fmt.Fprintf(rc.log, "removing previous container %s\n", old)
-		_ = dockerx.Remove(bg, old)
+		removeContainer(ctx, old)
 	}
 	return nil
 }

@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -66,6 +67,7 @@ func TestSwitchRemovesTheRightContainer(t *testing.T) {
 			must(qt.T, os.Mkdir(filepath.Join(qt.e.dataDir, "state.json.tmp"), 0o700))
 		}, "failed", "old", ""},
 		{"routing panics", nil, "failed", "new", ""},
+		{"routing fails", nil, "failed", "new", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			qt := newQueueTest(t, 1)
@@ -74,6 +76,14 @@ func TestSwitchRemovesTheRightContainer(t *testing.T) {
 			qt.e.onRouting = func(context.Context) error {
 				if tc.name == "routing panics" {
 					panic("no")
+				}
+				if tc.name == "routing fails" {
+					qt.e.mu.Lock()
+					for _, r := range qt.e.running {
+						r.cancel() // must not hide the failure
+					}
+					qt.e.mu.Unlock()
+					return errors.New("no")
 				}
 				return nil
 			}
@@ -108,6 +118,12 @@ func TestSwitchRemovesTheRightContainer(t *testing.T) {
 				if c, ok := strings.CutPrefix(l, "rm -f "); ok {
 					removed = append(removed, label.Replace(c))
 				}
+			}
+			out, err := os.ReadFile(qt.e.LogPath(d.ID))
+			must(t, err)
+			if strings.Contains(string(out), "container exited") ||
+				strings.Contains(string(out), "previous container old is kept") != (tc.name == "routing fails") {
+				t.Errorf("wrong log: %s", out)
 			}
 			p, _ := qt.e.store.Project("img")
 			d, _ = qt.e.store.Deployment(d.ID)

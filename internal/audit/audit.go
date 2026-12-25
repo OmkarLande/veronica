@@ -4,6 +4,7 @@ package audit
 import (
 	"bufio"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -41,30 +42,42 @@ func (l *Log) Write(e Entry) {
 	f.Write(append(b, '\n'))
 }
 
-// Recent returns up to n entries, newest first.
-func (l *Log) Recent(n int) []Entry {
+// Page returns up to n entries, newest first, and the cursor of the next older page, 0 when
+// there is none. before is such a cursor, or 0 for the newest entries. A cursor is where an
+// entry starts in the file, so new entries never move it.
+func (l *Log) Page(n int, before int64) (page []Entry, next int64) {
+	page = []Entry{}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	f, err := os.Open(l.path)
 	if err != nil {
-		return []Entry{}
+		return page, 0
 	}
 	defer f.Close()
-	var all []Entry
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	for sc.Scan() {
-		var e Entry
-		if json.Unmarshal(sc.Bytes(), &e) == nil {
-			all = append(all, e)
-			if len(all) > n*4 && n > 0 {
-				all = all[len(all)-n:]
-			}
+	var in io.Reader = f
+	if before > 0 {
+		in = io.LimitReader(f, before)
+	}
+	type line struct {
+		at   int64
+		text []byte
+	}
+	last := make([]line, n) // a ring of the newest n lines, so only those are decoded
+	count, at := 0, int64(0)
+	for r := bufio.NewReader(in); ; count++ {
+		text, err := r.ReadBytes('\n')
+		if err != nil { // the end, or a line that was cut off
+			break
 		}
+		last[count%n] = line{at, text}
+		at += int64(len(text))
 	}
-	out := make([]Entry, 0, n)
-	for i := len(all) - 1; i >= 0 && len(out) < n; i-- {
-		out = append(out, all[i])
+	for i := count - 1; i >= max(count-n, 0); i-- {
+		var e Entry
+		if json.Unmarshal(last[i%n].text, &e) == nil {
+			page = append(page, e)
+		}
+		next = last[i%n].at
 	}
-	return out
+	return page, next
 }

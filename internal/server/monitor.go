@@ -2,9 +2,12 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"os/exec"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -59,61 +62,107 @@ func (s *Server) startMonitor() {
 
 func (s *Server) probes(slow bool) []probe {
 	var out []probe
+	servers := map[string]*inspection{}
+	container := func(key, name, serverID, container string) {
+		in := servers[serverID]
+		if in == nil {
+			in = &inspection{}
+			servers[serverID] = in
+		}
+		in.names = append(in.names, container)
+		out = append(out, probe{key, "container", name, func(ctx context.Context) error {
+			hc, err := s.serverCtx(ctx, serverID)
+			if err != nil {
+				return err
+			}
+			return in.health(hc, container)
+		}})
+	}
 	for _, p := range s.store.Projects() {
-		p := p
 		if p.HealthURL != "" {
 			out = append(out, probe{"project:" + p.ID + ":url", "url", p.Name + " · " + p.HealthURL, func(ctx context.Context) error { return httpProbe(ctx, p.HealthURL) }})
 		}
 		if p.Mode != "compose" && p.Current != "" {
-			out = append(out, probe{"project:" + p.ID + ":container", "container", p.Name + " · container", func(ctx context.Context) error {
-				hc, err := s.serverCtx(ctx, p.ServerID)
-				if err != nil {
-					return err
-				}
-				return containerHealth(hc, p.Current)
-			}})
+			container("project:"+p.ID+":container", p.Name+" · container", p.ServerID, p.Current)
 		}
 	}
 	for _, sv := range s.store.Services() {
-		sv := sv
-		if sv.Container == "" {
-			continue
+		if sv.Container != "" {
+			container("service:"+sv.ID, sv.Name+" · service", sv.ServerID, sv.Container)
 		}
-		out = append(out, probe{"service:" + sv.ID, "container", sv.Name + " · service", func(ctx context.Context) error {
-			hc, err := s.serverCtx(ctx, sv.ServerID)
-			if err != nil {
-				return err
-			}
-			return containerHealth(hc, sv.Container)
-		}})
 	}
 	if slow {
 		for _, sv := range s.store.Servers() {
-			sv := sv
 			out = append(out, probe{"server:" + sv.ID, "server", "server " + sv.Name, func(ctx context.Context) error {
 				_, err := s.servers.Test(ctx, sv.ID)
 				return err
 			}})
 		}
 		for _, c := range s.store.DBConns() {
-			c := c
 			out = append(out, probe{"db:" + c.ID, "db", "database " + c.Name, func(ctx context.Context) error { return s.dbx.Ping(ctx, c) }})
 		}
 	}
 	return out
 }
 
-// containerHealth fails when the container is not running or its healthcheck says unhealthy.
-func containerHealth(ctx context.Context, name string) error {
-	out, err := dockerx.Run(ctx, "inspect", "-f", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}", name)
-	if err != nil {
+// inspection reads the state of one server's containers with a single docker call, made by
+// the first probe that needs it.
+type inspection struct {
+	names []string
+	once  sync.Once
+	state map[string][]string // by container: its status, then its healthcheck's if it has one
+	gone  map[string]bool     // containers docker said don't exist
+	err   error               // set when docker failed; every project on the server sees it, so no docker output
+}
+
+var noSuchContainer = regexp.MustCompile(`(?i)no such container: (\S+)`)
+
+// health fails when the container is not running or its healthcheck says unhealthy.
+func (in *inspection) health(ctx context.Context, name string) error {
+	in.once.Do(func() {
+		args := []string{"container", "inspect", "-f", "{{.Name}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"}
+		// One missing container is an error, but docker still prints the others.
+		out, err := dockerx.Command(ctx, append(args, in.names...)...).Output()
+		in.state, in.gone = map[string][]string{}, map[string]bool{}
+		for _, line := range strings.Split(string(out), "\n") {
+			if f := strings.Fields(line); len(f) > 1 && f[0][0] == '/' {
+				in.state[f[0][1:]] = f[1:]
+			}
+		}
+		if err == nil {
+			return
+		}
+		in.err = errors.New("docker is unavailable")
+		if ctx.Err() != nil {
+			in.err = errors.New("docker did not answer in time")
+		}
+		why := err.Error()
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			for _, line := range strings.Split(string(exit.Stderr), "\n") {
+				if m := noSuchContainer.FindStringSubmatch(line); m != nil {
+					in.gone[m[1]] = true
+				} else if line = strings.TrimSpace(line); line != "" {
+					why = line
+				}
+			}
+		}
+		for _, n := range in.names {
+			if in.state[n] == nil && !in.gone[n] {
+				log.Printf("monitor: docker inspect failed (host %q): %s", dockerx.HostOf(ctx), why)
+				return
+			}
+		}
+	})
+	st, ok := in.state[name]
+	switch {
+	case !ok && in.err != nil && !in.gone[name]:
+		return fmt.Errorf("could not check container %s: %v", name, in.err)
+	case !ok:
 		return fmt.Errorf("container %s not found", name)
-	}
-	st := strings.Fields(out)
-	if len(st) == 0 || st[0] != "running" {
+	case st[0] != "running":
 		return fmt.Errorf("container %s is not running", name)
-	}
-	if len(st) > 1 && st[1] == "unhealthy" {
+	case len(st) > 1 && st[1] == "unhealthy":
 		return fmt.Errorf("container %s is unhealthy", name)
 	}
 	return nil

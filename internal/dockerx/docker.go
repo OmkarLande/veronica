@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -49,11 +50,21 @@ func Command(ctx context.Context, args ...string) *exec.Cmd {
 	if h := HostOf(ctx); h != "" {
 		cmd.Env = append(os.Environ(), "DOCKER_HOST="+h)
 	}
+	cmd.WaitDelay = 5 * time.Second // a leftover ssh child can hold the output open after docker is killed
 	return cmd
 }
 
+// runTimeout stops a Run whose caller set no deadline, so a server that accepts the connection
+// and then goes silent can't hold it forever. A variable for the test.
+var runTimeout = 2 * time.Minute
+
 // Run executes docker with args and returns combined output.
 func Run(ctx context.Context, args ...string) (string, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, runTimeout)
+		defer cancel()
+	}
 	cmd := Command(ctx, args...)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
@@ -72,16 +83,87 @@ func Stream(ctx context.Context, w io.Writer, dir string, args ...string) error 
 	cmd.Dir = dir
 	cmd.Stdout = w
 	cmd.Stderr = w
-	cmd.WaitDelay = 5 * time.Second
 	return cmd.Run()
 }
 
 func Ping(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	_, err := Run(ctx, "version", "--format", "{{.Server.Version}}")
 	return err
 }
 
+// List returns every container with its CPU and memory use.
 func List(ctx context.Context) ([]Container, error) {
+	call := sharedStats(ctx)
+	res, err := PS(ctx)
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case <-call.done:
+	case <-ctx.Done(): // a list without figures beats none
+		return res, nil
+	}
+	for i, c := range res {
+		if s, ok := call.res[c.Name]; ok && c.State == "running" {
+			res[i].CPU, res[i].Mem = s[0], s[1]
+		}
+	}
+	return res, nil
+}
+
+// statsTTL is how long List reuses CPU and memory figures. `docker stats` samples for over a
+// second, so page views close together share one run; the containers are always read fresh.
+const statsTTL = 5 * time.Second
+
+type statsCall struct {
+	done chan struct{} // closed once res is set
+	res  map[string][2]string
+}
+
+var (
+	statsMu    sync.Mutex
+	statsCalls = map[string]*statsCall{} // by host: running, or finished less than statsTTL ago
+)
+
+// sharedStats returns the host's current stats run and starts one if there is none. The run
+// outlives ctx because other callers may be waiting for it; Stats has its own timeout.
+func sharedStats(ctx context.Context) *statsCall {
+	host := HostOf(ctx)
+	statsMu.Lock()
+	defer statsMu.Unlock()
+	if c := statsCalls[host]; c != nil {
+		return c
+	}
+	c := &statsCall{done: make(chan struct{})}
+	statsCalls[host] = c
+	go func() {
+		var err error
+		c.res, err = Stats(context.WithoutCancel(ctx))
+		if err != nil {
+			forgetStats(host, c) // before anyone else can join a failed run
+			close(c.done)
+			return
+		}
+		close(c.done)
+		time.Sleep(statsTTL)
+		forgetStats(host, c)
+	}()
+	return c
+}
+
+// forgetStats makes the next List on host measure again; c limits it to that run, nil means any.
+func forgetStats(host string, c *statsCall) {
+	statsMu.Lock()
+	defer statsMu.Unlock()
+	if c == nil || statsCalls[host] == c {
+		delete(statsCalls, host)
+	}
+}
+
+// PS returns every container without CPU and memory, which are slow to measure.
+func PS(ctx context.Context) ([]Container, error) {
 	out, err := Run(ctx, "ps", "-a", "--no-trunc", "--format", "{{json .}}")
 	if err != nil {
 		return nil, err
@@ -110,12 +192,6 @@ func List(ctx context.Context) ([]Container, error) {
 			ID: id, Name: raw["Names"], Image: raw["Image"], State: raw["State"],
 			Status: raw["Status"], Ports: raw["Ports"], Created: raw["CreatedAt"], Labels: raw["Labels"],
 		})
-	}
-	stats, _ := Stats(ctx)
-	for i := range res {
-		if s, ok := stats[res[i].Name]; ok {
-			res[i].CPU, res[i].Mem = s[0], s[1]
-		}
 	}
 	return res, nil
 }
@@ -148,6 +224,7 @@ func Action(ctx context.Context, action, name string) error {
 		return fmt.Errorf("unknown action %q", action)
 	}
 	_, err := Run(ctx, action, name)
+	forgetStats(HostOf(ctx), nil)
 	return err
 }
 

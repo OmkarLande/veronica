@@ -215,6 +215,42 @@
     }
   }
 
+  /* Wide tables become a list of labelled rows on phones; each cell names itself with data-label */
+  @media (max-width: 40rem) {
+    .vero-table-stack,
+    .vero-table-stack tbody {
+      display: block;
+    }
+    .vero-table-stack thead {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+    .vero-table-stack tbody tr {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      padding: 1rem;
+    }
+    .vero-table-stack tbody td {
+      padding: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .vero-table-stack tbody td[data-label] {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      text-align: right;
+    }
+    .vero-table-stack tbody td[data-label]::before {
+      content: attr(data-label);
+      flex: none;
+      color: var(--og-color-text-muted);
+      font: 0.75rem var(--og-font);
+    }
+  }
+
   /* Card layout polish for equal-height grids & overflow safety */
   .og-card {
     min-width: 0;

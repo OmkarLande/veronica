@@ -146,8 +146,11 @@ func TestListSharesStatsButNotContainers(t *testing.T) {
 }
 
 func TestListDoesNotWaitForStatsPastItsDeadline(t *testing.T) {
-	fakeDocker(t, 4*time.Second)
-	ctx, cancel := context.WithTimeout(WithHost(context.Background(), "ssh://slow"), 2*time.Second)
+	fakeDocker(t, 2*time.Second)
+	if _, err := PS(context.Background()); err != nil { // the first start of a new program can be slow
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(WithHost(context.Background(), "ssh://slow"), time.Second)
 	defer cancel()
 	cs, err := List(ctx)
 	if err != nil || len(cs) != 2 {

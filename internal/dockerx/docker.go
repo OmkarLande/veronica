@@ -141,10 +141,13 @@ func sharedStats(ctx context.Context) *statsCall {
 	go func() {
 		var err error
 		c.res, err = Stats(context.WithoutCancel(ctx))
-		close(c.done)
-		if err == nil {
-			time.Sleep(statsTTL)
+		if err != nil {
+			forgetStats(host, c) // before anyone else can join a failed run
+			close(c.done)
+			return
 		}
+		close(c.done)
+		time.Sleep(statsTTL)
 		forgetStats(host, c)
 	}()
 	return c

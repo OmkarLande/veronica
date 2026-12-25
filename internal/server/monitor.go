@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"os/exec"
 	"sort"
 	"strings"
 	"sync"
@@ -108,6 +110,7 @@ type inspection struct {
 	names []string
 	once  sync.Once
 	state map[string][]string // by container: its status, then its healthcheck's if it has one
+	err   error               // why docker failed, unless a container was just missing
 }
 
 // health fails when the container is not running or its healthcheck says unhealthy.
@@ -115,9 +118,21 @@ func (in *inspection) health(ctx context.Context, name string) error {
 	in.once.Do(func() {
 		args := []string{"container", "inspect", "-f", "{{.Name}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"}
 		// One missing container is an error, but docker still prints the others.
-		out, _ := dockerx.Run(ctx, append(args, in.names...)...)
+		out, err := dockerx.Command(ctx, append(args, in.names...)...).Output()
+		var exit *exec.ExitError
+		if ctx.Err() != nil {
+			err = errors.New("docker did not answer in time")
+		} else if errors.As(err, &exit) {
+			stderr := strings.TrimSpace(string(exit.Stderr))
+			if strings.Contains(strings.ToLower(stderr), "no such container") {
+				err = nil
+			} else if stderr != "" {
+				err = errors.New(stderr[strings.LastIndex(stderr, "\n")+1:])
+			}
+		}
+		in.err = err
 		in.state = map[string][]string{}
-		for _, line := range strings.Split(out, "\n") {
+		for _, line := range strings.Split(string(out), "\n") {
 			if f := strings.Fields(line); len(f) > 1 && f[0][0] == '/' {
 				in.state[f[0][1:]] = f[1:]
 			}
@@ -125,6 +140,8 @@ func (in *inspection) health(ctx context.Context, name string) error {
 	})
 	st, ok := in.state[name]
 	switch {
+	case !ok && in.err != nil:
+		return fmt.Errorf("could not check container %s: %v", name, in.err)
 	case !ok:
 		return fmt.Errorf("container %s not found", name)
 	case st[0] != "running":

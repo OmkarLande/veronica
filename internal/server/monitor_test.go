@@ -23,9 +23,15 @@ func TestMain(m *testing.M) {
 	f, _ := os.OpenFile(log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	fmt.Fprintln(f, os.Getenv("DOCKER_HOST"), strings.Join(os.Args[1:], " "))
 	f.Close()
+	if strings.Contains(os.Getenv("DOCKER_HOST"), "off") {
+		fmt.Fprint(os.Stderr, "a warning\nCannot connect to the Docker daemon\n")
+		os.Exit(1)
+	}
 	for _, name := range os.Args[5:] { // container inspect -f <format> <names>
 		if state := map[string]string{"web": "running ", "db": "running healthy", "old": "exited ", "sick": "running unhealthy"}[name]; state != "" {
-			fmt.Printf("/%s %s\n", name, state)
+			fmt.Printf("/%s ", name)
+			fmt.Fprintln(os.Stderr, "a warning in the middle of the line")
+			fmt.Println(state)
 		}
 	}
 	fmt.Fprintln(os.Stderr, "Error response from daemon: No such container: gone")
@@ -34,7 +40,12 @@ func TestMain(m *testing.M) {
 
 func TestContainersShareOneInspect(t *testing.T) {
 	s := newTestServer(t)
-	if err := s.store.PutServer(store.Server{ID: "vps", Name: "vps"}, "u_x"); err != nil {
+	for _, id := range []string{"vps", "off"} {
+		if err := s.store.PutServer(store.Server{ID: id, Name: id}, "u_x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.store.PutService(store.Service{ID: "lost", Name: "lost", Container: "web", ServerID: "off"}, "u_x"); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{"web": "", "db": "", "old": "container old is not running", "sick": "container sick is unhealthy", "gone": "container gone not found"}
@@ -70,8 +81,11 @@ func TestContainersShareOneInspect(t *testing.T) {
 			}
 		}
 	}
+	if c := s.mon.checks["service:lost"]; c == nil || c.Detail != "could not check container web: Cannot connect to the Docker daemon" {
+		t.Errorf("when docker fails: %+v", c)
+	}
 	calls, _ := os.ReadFile(log)
-	if n := strings.Count(string(calls), "\n"); n != 2 || strings.Count(string(calls), "ssh://") != 1 {
+	if n := strings.Count(string(calls), "\n"); n != 3 || strings.Count(string(calls), "ssh://") != 2 {
 		t.Errorf("want one docker call per server, got:\n%s", calls)
 	}
 }

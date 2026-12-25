@@ -135,7 +135,7 @@ Found a vulnerability? Please open a private security advisory on GitHub instead
 
 1. **Projects → New project.** Repo URL, branch, the port your app listens on, a domain, and optionally a test image and command (e.g. `golang:1.24` + `go test ./...`).
 2. For a private repo, add a fine-grained GitHub token with read-only **Contents** access (per project, or globally in Settings).
-3. **Webhook** → paste the URL and secret into the repo's *Settings → Webhooks* (content type `application/json`, push events).
+3. **Webhook** → paste the URL and secret into the repo's *Settings → Webhooks* (content type `application/json`, push events). A redelivery within 24 hours returns the first deployment instead of building again. API clients get the same for deploys and rollbacks by sending an `Idempotency-Key` header.
 4. Push to the branch and watch the live log.
 
 The repo needs a `Dockerfile`, or pick a preset (`nextjs`, `static`, `node`) and Veronica writes one. Veronica passes `PORT=<port>`. Apps reach services by container name on the `veronica` network, e.g. `postgres://app:PASS@vero-svc-pg:5432/app`.

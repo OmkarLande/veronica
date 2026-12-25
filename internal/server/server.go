@@ -70,12 +70,14 @@ type Server struct {
 	setupMu  sync.Mutex
 	setup    map[string]string // user ID -> two-factor secret shown on the setup page
 	routeMu  sync.Mutex
+	once     deployOnce
 }
 
 func New(cfg *config.Config, keys *secure.Keys, st *store.Store, au *audit.Log, web fs.FS) *Server {
 	s := &Server{
 		cfg: cfg, keys: keys, store: st, audit: au,
 		caddy: caddy.New(cfg.CaddyAdmin, cfg.ACMEEmail), web: web, limiter: newLoginLimiter(), setup: map[string]string{},
+		once: deployOnce{runs: map[onceKey]onceRun{}},
 	}
 	s.servers = servers.New(cfg.DataDir, st)
 	if err := s.servers.Sync(); err != nil {
@@ -1007,8 +1009,14 @@ func (s *Server) deployProject(w http.ResponseWriter, r *http.Request) {
 	if actorOf(r).Via != "" {
 		trigger = "mcp"
 	}
-	d, err := s.pipeline.Enqueue(p.ID, pipeline.EnqueueOpts{Trigger: trigger, By: actorOf(r).Label(),
-		Params: pipeline.Params{Branch: in.Branch, Ref: in.Commit, Env: in.Env}})
+	key, ok := onceKeyOf(w, r, p.ID, "deploy")
+	if !ok {
+		return
+	}
+	d, repeat, err := s.once.do(key, func() (store.Deployment, error) {
+		return s.pipeline.Enqueue(p.ID, pipeline.EnqueueOpts{Trigger: trigger, By: actorOf(r).Label(),
+			Params: pipeline.Params{Branch: in.Branch, Ref: in.Commit, Env: in.Env}})
+	})
 	if err != nil {
 		code := http.StatusServiceUnavailable
 		if strings.Contains(err.Error(), "invalid") || strings.Contains(err.Error(), "must be") || strings.Contains(err.Error(), "may not") {
@@ -1017,7 +1025,9 @@ func (s *Server) deployProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, code, err.Error())
 		return
 	}
-	s.record(r, "project.deploy", p.Name, d.ID)
+	if !repeat {
+		s.record(r, "project.deploy", p.Name, d.ID)
+	}
 	writeJSON(w, d)
 }
 
@@ -1043,43 +1053,40 @@ func (s *Server) rollbackProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	key, ok := onceKeyOf(w, r, p.ID, "rollback")
+	if !ok {
+		return
+	}
+	opts := pipeline.EnqueueOpts{Trigger: "rollback", By: actorOf(r).Label()}
+	target := body.Image
 	if p.Mode == "compose" {
-		ok := false
+		valid := false
 		for _, c := range deployedCommits(s.store.Deployments(p.ID, 50)) {
 			if c["commit"] == body.Commit {
-				ok = true
+				valid = true
 			}
 		}
-		if !ok {
+		if !valid {
 			writeErr(w, http.StatusBadRequest, "pick a commit from this project's deploy history")
 			return
 		}
-		d, err := s.pipeline.Enqueue(p.ID, pipeline.EnqueueOpts{Trigger: "rollback", By: actorOf(r).Label(), Commit: body.Commit,
-			Message: "rollback to " + body.Commit[:7], Rollback: pipeline.RollbackRef + body.Commit})
-		if err != nil {
-			writeErr(w, http.StatusServiceUnavailable, err.Error())
+		target = body.Commit
+		opts.Commit, opts.Message, opts.Rollback = target, "rollback to "+target[:7], pipeline.RollbackRef+target
+	} else {
+		if !slices.Contains(s.pipeline.Images(r.Context(), p), target) {
+			writeErr(w, http.StatusBadRequest, "unknown image for this project")
 			return
 		}
-		s.record(r, "project.rollback", p.Name, body.Commit)
-		writeJSON(w, d)
-		return
+		opts.Message, opts.Rollback = "rollback to "+target, target
 	}
-	valid := false
-	for _, img := range s.pipeline.Images(r.Context(), p) {
-		if img == body.Image {
-			valid = true
-		}
-	}
-	if !valid {
-		writeErr(w, http.StatusBadRequest, "unknown image for this project")
-		return
-	}
-	d, err := s.pipeline.Enqueue(p.ID, pipeline.EnqueueOpts{Trigger: "rollback", By: actorOf(r).Label(), Message: "rollback to " + body.Image, Rollback: body.Image})
+	d, repeat, err := s.once.do(key, func() (store.Deployment, error) { return s.pipeline.Enqueue(p.ID, opts) })
 	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	s.record(r, "project.rollback", p.Name, body.Image)
+	if !repeat {
+		s.record(r, "project.rollback", p.Name, target)
+	}
 	writeJSON(w, d)
 }
 
@@ -1289,12 +1296,21 @@ func (s *Server) githubHook(w http.ResponseWriter, r *http.Request) {
 	if ev.HeadCommit != nil {
 		msg = strings.SplitN(ev.HeadCommit.Message, "\n", 2)[0]
 	}
-	d, err := s.pipeline.Enqueue(p.ID, pipeline.EnqueueOpts{Trigger: "webhook", By: "github", Commit: ev.After, Message: msg})
+	// GitHub sends a redelivery with the ID of the original.
+	delivery := r.Header.Get("X-GitHub-Delivery")
+	if !onceKeyRe.MatchString(delivery) {
+		delivery = ""
+	}
+	d, repeat, err := s.once.do(onceKey{"github", p.ID, "webhook", delivery}, func() (store.Deployment, error) {
+		return s.pipeline.Enqueue(p.ID, pipeline.EnqueueOpts{Trigger: "webhook", By: "github", Commit: ev.After, Message: msg})
+	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	s.audit.Write(audit.Entry{User: "github", IP: clientIP(r), Action: "project.deploy", Target: p.Name, Detail: d.ID})
+	if !repeat {
+		s.audit.Write(audit.Entry{User: "github", IP: clientIP(r), Action: "project.deploy", Target: p.Name, Detail: d.ID})
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	_ = json.NewEncoder(w).Encode(map[string]string{"deployment": d.ID})

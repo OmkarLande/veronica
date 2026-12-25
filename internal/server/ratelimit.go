@@ -8,7 +8,8 @@ import (
 	"time"
 )
 
-// maxLimitedIPs bounds perIP's memory. Addresses beyond it share one count until the window ends.
+// maxLimitedIPs bounds perIP's memory. When it is reached, a new address replaces a random one,
+// whose count starts over: a flood of addresses can loosen the limit but not lock anyone out.
 const maxLimitedIPs = 10_000
 
 // perIP answers 429 once an address has called next n times in the current window. Every call
@@ -28,7 +29,10 @@ func perIP(n int, window time.Duration, next http.HandlerFunc) http.HandlerFunc 
 			ends = now.Add(window)
 		}
 		if _, known := calls[key]; !known && len(calls) >= maxLimitedIPs {
-			key = netip.Prefix{}
+			for k := range calls {
+				delete(calls, k)
+				break
+			}
 		}
 		over := calls[key] >= n
 		if !over {

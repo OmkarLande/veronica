@@ -257,10 +257,12 @@ func clientIP(r *http.Request) string {
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	// Behind Caddy on the private network, trust its X-Forwarded-For.
-	if ip := net.ParseIP(host); ip != nil && ip.IsPrivate() {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			return strings.TrimSpace(strings.Split(xff, ",")[0])
+	// Behind Caddy on the private network or a proxy on this host, trust the last
+	// X-Forwarded-For entry: the proxy added it, while the client can send earlier ones.
+	if ip := net.ParseIP(host); ip != nil && (ip.IsPrivate() || ip.IsLoopback()) {
+		xff := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+		if ip := net.ParseIP(strings.TrimSpace(xff[strings.LastIndex(xff, ",")+1:])); ip != nil {
+			return ip.String()
 		}
 	}
 	return host

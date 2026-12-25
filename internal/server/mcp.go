@@ -301,7 +301,7 @@ func (s *Server) call(r *http.Request, method, path string, body any) (any, erro
 	req := httptest.NewRequest(method, path, rd).WithContext(r.Context())
 	req.RemoteAddr = r.RemoteAddr
 	req.Header.Set("X-Veronica", "1")
-	req.Header.Set("X-Forwarded-For", r.Header.Get("X-Forwarded-For"))
+	req.Header["X-Forwarded-For"] = r.Header.Values("X-Forwarded-For")
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	s.api.ServeHTTP(rec, req)

@@ -50,8 +50,42 @@ func TestPerIP(t *testing.T) {
 	for i := range maxLimitedIPs {
 		call(h, fmt.Sprintf("5.5.%d.%d", i/256, i%256))
 	}
-	if a, b := call(h, "1.1.1.1"), call(h, "2.2.2.2"); a.Code != 200 || b.Code != 429 {
-		t.Errorf("past the memory bound: %d, %d, want 200, 429", a.Code, b.Code)
+	if a, b := call(h, "1.1.1.1"), call(h, "2.2.2.2"); a.Code != 200 || b.Code != 200 {
+		t.Errorf("new addresses are locked out of a full table: %d, %d", a.Code, b.Code)
+	}
+	forgotten := 0
+	for i := range maxLimitedIPs {
+		if call(h, fmt.Sprintf("5.5.%d.%d", i/256, i%256)).Code == 200 {
+			forgotten++
+		}
+	}
+	if forgotten == 0 {
+		t.Error("the table grew past its bound")
+	}
+}
+
+func TestClientIP(t *testing.T) {
+	for _, c := range []struct {
+		peer string
+		xff  []string
+		want string
+	}{
+		{"10.0.0.2:1", nil, "10.0.0.2"},
+		{"10.0.0.2:1", []string{"1.1.1.1"}, "1.1.1.1"},
+		{"10.0.0.2:1", []string{"6.6.6.6, 1.1.1.1"}, "1.1.1.1"},
+		{"10.0.0.2:1", []string{"6.6.6.6", "7.7.7.7,2001:db8::1 "}, "2001:db8::1"},
+		{"127.0.0.1:1", []string{"1.1.1.1"}, "1.1.1.1"},
+		{"[::1]:1", []string{"1.1.1.1"}, "1.1.1.1"},
+		{"8.8.8.8:1", []string{"1.1.1.1"}, "8.8.8.8"}, // not a proxy of ours
+		{"10.0.0.2:1", []string{"1.1.1.1, junk"}, "10.0.0.2"},
+		{"10.0.0.2:1", []string{"1.1.1.1,"}, "10.0.0.2"},
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = c.peer
+		r.Header["X-Forwarded-For"] = c.xff
+		if got := clientIP(r); got != c.want {
+			t.Errorf("clientIP(%s, %q) = %s, want %s", c.peer, c.xff, got, c.want)
+		}
 	}
 }
 

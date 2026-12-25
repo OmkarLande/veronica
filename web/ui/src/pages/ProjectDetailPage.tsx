@@ -22,6 +22,7 @@ import { MoreMenu } from "@/components/MoreMenu";
 import { ProjectAccessCard } from "@/components/ProjectAccessCard";
 import { ProjectNotifySection } from "@/components/ProjectNotifySection";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
+import { ListSkeleton } from "@/components/ListSkeleton";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { StageMatrix } from "@/components/StageView";
 import { BrandIcon } from "@/components/TechIcon";
@@ -65,6 +66,7 @@ export function ProjectDetailPage({
   const [domEdit, setDomEdit] = useState<{ svc: string; value: string; err?: string } | null>(null);
   const [busy, setBusy] = useState<"" | "build" | "rollback" | "domain">("");
   const [err, setErr] = useState("");
+  const [retry, setRetry] = useState(0);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const [d, t, h] = await Promise.all([
@@ -83,8 +85,6 @@ export function ProjectDetailPage({
 
     if (!isAdmin()) return; // the rest is about the server
     const sid = normServer(p.serverId);
-    setCtrErr("");
-    setContainers(null);
     const ctrCtrl = new AbortController();
     let timedOut = false;
     const onParentAbort = () => ctrCtrl.abort();
@@ -98,16 +98,16 @@ export function ProjectDetailPage({
     }, 12000);
     api<Container[]>("GET", `/api/containers?server=${encodeURIComponent(sid)}`, undefined, ctrCtrl.signal)
       .then((cs) => {
-        if (!signal?.aborted) setContainers(cs || []);
+        if (signal?.aborted) return;
+        setContainers(cs || []);
+        setCtrErr("");
       })
       .catch((ex) => {
         if (!signal?.aborted) {
           setCtrErr(
             timedOut
               ? `Timed out fetching containers from ${serverNameOf(p.serverId, t.graph.servers)}`
-              : ex instanceof Error
-              ? ex.message
-              : String(ex)
+              : errorText(ex)
           );
         }
       })
@@ -118,13 +118,20 @@ export function ProjectDetailPage({
   }, [id]);
 
   useEffect(() => {
+    setDetail(null);
+    setContainers(null);
+  }, [id]);
+
+  useEffect(() => {
     const ctrl = new AbortController();
-    setErr("");
-    load(ctrl.signal).catch((ex) => {
-      if (!ctrl.signal.aborted) setErr(ex instanceof Error ? ex.message : String(ex));
-    });
+    load(ctrl.signal).then(
+      () => setErr(""),
+      (ex) => {
+        if (!ctrl.signal.aborted) setErr(errorText(ex));
+      }
+    );
     return () => ctrl.abort();
-  }, [load, refreshKey]);
+  }, [load, refreshKey, retry]);
 
   useEffect(() => {
     if (!detail) return;
@@ -133,14 +140,15 @@ export function ProjectDetailPage({
     return () => clearTimeout(t);
   }, [detail, load]);
 
-  if (err) {
-    return (
-      <OgAlert variant="danger" role="alert" title="Could not load project">
-        {err}
-      </OgAlert>
-    );
-  }
-  if (!detail) return <PageSkeleton cards={3} />;
+  const loadError = err && (
+    <OgAlert variant="danger" role="alert" title={detail ? "Could not refresh, showing the last known state" : "Could not load this project"}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="min-w-0 break-words">{err}</span>
+        <OgButton size="sm" onClick={() => setRetry((n) => n + 1)}>Retry</OgButton>
+      </div>
+    </OgAlert>
+  );
+  if (!detail) return loadError || <PageSkeleton cards={3} />;
 
   const { project: p, deployments, images, commits } = detail;
   const compose = p.mode === "compose";
@@ -222,6 +230,8 @@ export function ProjectDetailPage({
 
   return (
     <div className="flex flex-col gap-6">
+      {loadError}
+
       <PageHeader
         title={p.name}
         micro={compose ? "COMPOSE" : "IMAGE"}
@@ -430,7 +440,7 @@ export function ProjectDetailPage({
           </div>
         </OgAlert>
       ) : containers === null ? (
-        <PageSkeleton cards={1} />
+        <ListSkeleton rows={3} />
       ) : matched.length === 0 ? (
         <OgEmptyState
           compact

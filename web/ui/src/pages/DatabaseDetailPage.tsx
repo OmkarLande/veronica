@@ -30,6 +30,7 @@ export function DatabaseDetailPage({
   const [servers, setServers] = useState<ServerItem[]>([]);
   const [backupsTrigger, setBackupsTrigger] = useState(0);
   const [err, setErr] = useState("");
+  const [retry, setRetry] = useState(0);
   const [testing, setTesting] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
 
@@ -46,16 +47,29 @@ export function DatabaseDetailPage({
   }, [id]);
 
   useEffect(() => {
-    const ctrl = new AbortController();
-    setErr("");
-    load(ctrl.signal).catch((ex) => {
-      if (!ctrl.signal.aborted) setErr(errorText(ex));
-    });
-    return () => ctrl.abort();
-  }, [load, refreshKey]);
+    setDb(null);
+  }, [id]);
 
-  if (err) return <OgAlert variant="danger" role="alert" title="Could not open this database">{err}</OgAlert>;
-  if (!db) return <PageSkeleton cards={2} />;
+  useEffect(() => {
+    const ctrl = new AbortController();
+    load(ctrl.signal).then(
+      () => setErr(""),
+      (ex) => {
+        if (!ctrl.signal.aborted) setErr(errorText(ex));
+      }
+    );
+    return () => ctrl.abort();
+  }, [load, refreshKey, retry]);
+
+  const loadError = err && (
+    <OgAlert variant="danger" role="alert" title={db ? "Could not refresh, showing the last known state" : "Could not open this database"}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="min-w-0 break-words">{err}</span>
+        <OgButton size="sm" onClick={() => setRetry((n) => n + 1)}>Retry</OgButton>
+      </div>
+    </OgAlert>
+  );
+  if (!db) return loadError || <PageSkeleton cards={2} />;
 
   const testDb = async () => {
     setTesting(true);
@@ -101,6 +115,8 @@ export function DatabaseDetailPage({
 
   return (
     <div className="flex flex-col gap-6">
+      {loadError}
+
       <PageHeader
         title={db.name}
         micro={db.kind.toUpperCase()}

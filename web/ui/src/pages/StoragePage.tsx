@@ -188,8 +188,8 @@ export function StoragePage({
     [prefix]
   );
 
+  // Only another folder starts from scratch. A refresh keeps the list and filters until the new list is in.
   useEffect(() => {
-    const ctrl = new AbortController();
     setList(null);
     setErr("");
     setQ("");
@@ -197,17 +197,24 @@ export function StoragePage({
     setKind("all");
     setAge("any");
     setSizeRange("any");
-    setSel(new Set());
     setSizes({});
+  }, [prefix]);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setSel(new Set());
     fetchPage("", ctrl.signal)
-      .then((l) => !ctrl.signal.aborted && setList(l))
+      .then((l) => {
+        if (ctrl.signal.aborted) return;
+        setList(l);
+        setErr("");
+      })
       .catch((ex) => !ctrl.signal.aborted && setErr(msg(ex)));
     return () => ctrl.abort();
   }, [fetchPage, refreshKey]);
 
   useEffect(() => {
     const ctrl = new AbortController();
-    setTotal(undefined);
     api<{ bytes: number; files: number; latest?: string }>("GET", "/api/storage/size?prefix=", undefined, ctrl.signal)
       .then((t) => !ctrl.signal.aborted && setTotal(t))
       .catch(() => !ctrl.signal.aborted && setTotal(null));
@@ -228,14 +235,15 @@ export function StoragePage({
     };
     void Promise.all([worker(), worker(), worker()]);
     return () => ctrl.abort();
-  }, [folderKey]);
+  }, [folderKey, refreshKey]);
 
   const more = async () => {
     if (!list) return;
     setLoadingMore(true);
     try {
       const l = await fetchPage(list.next);
-      setList({ ...l, folders: [...list.folders, ...l.folders], files: [...list.files, ...l.files] });
+      // Dropped if another folder or a refresh replaced the list meanwhile.
+      setList((cur) => (cur === list ? { ...l, folders: [...list.folders, ...l.folders], files: [...list.files, ...l.files] } : cur));
     } catch (ex) {
       onToast(msg(ex), true);
     } finally {
@@ -444,11 +452,21 @@ export function StoragePage({
     };
   }, [allKeys.length, folders, files, sel, prefix, goBack, goForward]);
 
-  if (err) {
+  // The old bucket's files must not show under the new one's name.
+  const switchAccount = () => {
+    setList(null);
+    setSizes({});
+    setTotal(undefined);
+    setHist({ stack: [""], idx: 0 });
+    go("");
+    onRefresh();
+  };
+
+  if (err && !list) {
     const noBucket = err.startsWith("No storage bucket");
     return (
       <div className="flex flex-col gap-6">
-        <PageHeader title="Storage" micro="BUCKET BROWSER" actions={<AccountPicker kind="storage" onChange={() => { go(""); onRefresh(); }} />} />
+        <PageHeader title="Storage" micro="BUCKET BROWSER" actions={<AccountPicker kind="storage" onChange={switchAccount} />} />
         <OgEmptyState
           icon={<HardDrive className="w-5 h-5" aria-hidden="true" />}
           title={noBucket ? "Connect your bucket" : "Couldn't load this folder"}
@@ -499,7 +517,7 @@ export function StoragePage({
         }
         actions={
           <>
-            <AccountPicker kind="storage" onChange={() => { setHist({ stack: [""], idx: 0 }); go(""); onRefresh(); }} />
+            <AccountPicker kind="storage" onChange={switchAccount} />
             <OgButton disabled={busy} onClick={() => setNaming({ mode: "folder", from: "" })}><FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />New folder</OgButton>
             <OgButton variant="primary" loading={busy} onClick={() => fileInput.current?.click()} title="Upload files (U)"><Upload className="w-3.5 h-3.5" aria-hidden="true" />{busy ? "Working…" : "Upload files"}</OgButton>
             <MoreMenu label="More storage actions">
@@ -510,6 +528,8 @@ export function StoragePage({
           </>
         }
       />
+
+      {err && <OgAlert variant="danger" role="alert" title="Couldn't refresh this folder">{err}</OgAlert>}
 
       <section className="flex flex-col gap-3">
         <div className="flex items-center gap-2 flex-wrap">
@@ -584,7 +604,7 @@ export function StoragePage({
           }}
         >
           {!list ? (
-            <PageSkeleton cards={4} />
+            <PageSkeleton rows={8} header={false} />
           ) : allKeys.length === 0 && filtering ? (
             <OgEmptyState
               title="Nothing matches these filters"
@@ -1162,7 +1182,7 @@ function FilePanel({
       <div className="flex flex-col gap-4">
         {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
         {isImg ? (
-          <img src={objUrl(fileKey)} alt={base(fileKey)} className="og-surface og-surface--inset max-w-full mx-auto !rounded-[var(--og-radius-md)]" />
+          <img src={objUrl(fileKey)} alt={base(fileKey)} className="og-surface og-surface--inset max-w-full min-h-64 object-contain mx-auto !rounded-[var(--og-radius-md)]" />
         ) : text !== null ? (
           <OgTextarea value={text} onChange={(e) => setText(e.target.value)} aria-label={`Edit ${fileKey}`} spellCheck={false} className="font-mono text-[12.5px] pointer-coarse:text-base min-h-[65vh]" />
         ) : (

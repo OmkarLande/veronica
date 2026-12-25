@@ -111,7 +111,7 @@ export function TwoFactorSetup({ onDone }: { onDone: () => void }) {
       />
       {!setup && err && (
         <OgAlert variant="danger" role="alert">
-          {err} <button type="button" className="underline cursor-pointer" onClick={start}>Try again</button>
+          {err} <button type="button" className="underline cursor-pointer pointer-coarse:min-h-11" onClick={start}>Try again</button>
         </OgAlert>
       )}
       <OgButton type="submit" variant="primary" loading={busy} disabled={!setup}>Turn on two-factor login</OgButton>

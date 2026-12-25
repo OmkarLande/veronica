@@ -59,7 +59,7 @@ export function PasswordCheck() {
           error={err || undefined}
         />
         <div className="flex justify-end gap-2">
-          <OgButton type="button" onClick={() => finish(false)}>Cancel</OgButton>
+          <OgButton type="button" variant="ghost" onClick={() => finish(false)}>Cancel</OgButton>
           <OgButton type="submit" variant="primary" loading={busy}>Continue</OgButton>
         </div>
       </form>

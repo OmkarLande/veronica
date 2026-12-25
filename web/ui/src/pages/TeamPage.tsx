@@ -355,6 +355,9 @@ function PersonPanel({
         </OgSelect>
         {role === "member" && (
           <>
+            {things.project.length + things.database.length === 0 && (
+              <p className="text-sm text-muted m-0">There are no projects or databases to give access to yet. You can do that here once you add some.</p>
+            )}
             {things.project.length > 0 && (
               <fieldset className="flex flex-col gap-2 border-0 m-0 p-0 min-w-0">
                 <legend className="text-sm font-medium pb-1">Projects</legend>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bold, ChevronLeft, ChevronRight, CornerDownLeft, GripVertical, Pencil, Trash2, Type, Undo2 } from "lucide-react";
-import { OgAlert, OgButton, OgDialog, OgSelect } from "@og-ui/react";
+import { OgAlert, OgButton, OgSelect } from "@og-ui/react";
+import { SidePanel } from "@/components/SidePanel";
 import { useConfirm } from "@/lib/confirm";
 import { askBeforeClose, keepOpen, useEscape, useLeaveGuard } from "@/lib/escape";
 import { defaultMessage, type Field, FIELDS, fillMessage, messageText, movePiece, parseMessage, type Piece, piece, samples } from "@/lib/message";
@@ -20,8 +21,12 @@ interface MessageProps {
 }
 
 /** The message of a channel or project: an example of it, and the editor behind a button. */
-export function MessageField(props: MessageProps) {
-  const [open, setOpen] = useState(false);
+export function MessageField({ onOpenChange, ...props }: MessageProps & { onOpenChange?: (open: boolean) => void }) {
+  const [open, setOpenState] = useState(false);
+  const setOpen = (o: boolean) => {
+    setOpenState(o);
+    onOpenChange?.(o);
+  };
   const own = !props.type && !props.value;
   return (
     <div className="flex flex-col gap-2">
@@ -259,14 +264,15 @@ function MessageEditor({ value, type, projectName, saveLabel = "Save message", o
   ];
 
   return (
-    <OgDialog
+    <SidePanel
       open
+      isForm
+      size="wide"
       {...askBeforeClose(() => void close())}
       title="Edit message"
-      className="og-dialog--wide"
       footer={
         <>
-          <OgButton type="button" disabled={busy} onClick={() => void close()}>Cancel</OgButton>
+          <OgButton type="button" variant="ghost" disabled={busy} data-og-close="">Cancel</OgButton>
           <OgButton type="button" variant="primary" loading={busy} disabled={!text.trim() || tooLong} onClick={() => void save()}>{saveLabel}</OgButton>
         </>
       }
@@ -415,6 +421,6 @@ function MessageEditor({ value, type, projectName, saveLabel = "Save message", o
           </span>
         )}
       </div>
-    </OgDialog>
+    </SidePanel>
   );
 }

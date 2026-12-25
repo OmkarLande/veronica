@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
-import { OgAlert, OgButton, OgDialog, OgEmptyState, OgInput, OgSelect, OgSkeleton } from "@og-ui/react";
+import { Plus } from "lucide-react";
+import { OgAlert, OgButton, OgEmptyState, OgInput, OgMenuItem, OgMenuSeparator, OgSelect, OgSkeleton } from "@og-ui/react";
 import { MessageField } from "@/components/MessageEditor";
+import { MoreMenu } from "@/components/MoreMenu";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
+import { SidePanel } from "@/components/SidePanel";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
+import { askBeforeClose, useEscape, useLeaveGuard } from "@/lib/escape";
 import { useStreamer } from "@/lib/streamer";
 import { dialogFocus } from "@/lib/utils";
 import type { NotifyChannel, NotifyType } from "@/types";
@@ -87,19 +90,26 @@ export function NotifyChannels({
 
   return (
     <div className="flex flex-col gap-3">
-      {err ? (
+      {err && (
         <OgAlert variant="danger" role="alert">
           {err}
         </OgAlert>
-      ) : channels === null ? (
-        <OgSkeleton shape="text" className="w-40" />
+      )}
+      {channels === null ? (
+        err ? (
+          <OgButton size="sm" className="self-start" onClick={() => void load()}>
+            Try again
+          </OgButton>
+        ) : (
+          <OgSkeleton className="w-full h-16" />
+        )
       ) : channels.length === 0 ? (
         <OgEmptyState compact title="No channels yet" description={empty} />
       ) : (
         <>
           <ul className="og-surface og-surface--inset divide-y divide-[var(--og-color-divider)] !rounded-[var(--og-radius-md)] list-none m-0 p-0">
             {channels.map((c) => (
-              <li key={c.id} className="flex items-center gap-2 p-3">
+              <li key={c.id} className="flex items-center gap-2 px-3 py-2">
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold text-sm truncate">{st.account(c.name)}</div>
                   <div className="text-xs text-muted truncate">
@@ -107,29 +117,30 @@ export function NotifyChannels({
                     {c.target && ` · ${st.enabled ? "••••" : c.target}`}
                   </div>
                 </div>
-                <OgButton className="og-button--xs" disabled={testing === c.id} aria-label={`Send a test message to ${c.name}`} onClick={() => void test(c)}>
+                <OgButton size="sm" variant="ghost" loading={testing === c.id} aria-label={`Test ${st.account(c.name)}`} onClick={() => void test(c)}>
                   {testing === c.id ? "Testing…" : "Test"}
                 </OgButton>
-                <OgButton className="og-button--xs" icon variant="ghost" title="Edit" aria-label={`Edit ${c.name}`} onClick={() => setEditing({ channel: c })}>
-                  <Pencil className="w-3 h-3" aria-hidden="true" />
-                </OgButton>
-                <OgButton className="og-button--xs hover:!text-bad" icon variant="ghost" title="Delete" aria-label={`Delete ${c.name}`} onClick={() => void remove(c)}>
-                  <Trash2 className="w-3 h-3" aria-hidden="true" />
-                </OgButton>
+                <MoreMenu size="sm" label={`More actions for ${st.account(c.name)}`}>
+                  <OgMenuItem onClick={() => setEditing({ channel: c })}>Edit</OgMenuItem>
+                  <OgMenuSeparator />
+                  <OgMenuItem danger onClick={() => void remove(c)}>
+                    Delete
+                  </OgMenuItem>
+                </MoreMenu>
               </li>
             ))}
           </ul>
           {filled && <p className="text-xs text-muted m-0">{filled}</p>}
         </>
       )}
-      {!err && channels && (
+      {channels && (
         <OgButton size="sm" className="self-start" onClick={() => setEditing({ channel: null })}>
           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
           Add channel
         </OgButton>
       )}
       {editing && (
-        <ChannelDialog
+        <ChannelPanel
           base={base}
           channel={editing.channel}
           projectName={projectName}
@@ -149,7 +160,7 @@ export function NotifyChannels({
   );
 }
 
-function ChannelDialog({
+function ChannelPanel({
   base,
   channel,
   projectName,
@@ -164,7 +175,8 @@ function ChannelDialog({
   onSaved: (name: string) => void;
   onMessageSaved: () => void;
 }) {
-  const [f, setF] = useState({
+  const confirmDialog = useConfirm();
+  const [initial] = useState({
     name: channel?.name ?? "",
     type: (channel?.type ?? "discord") as NotifyType,
     endpoint: "",
@@ -174,13 +186,37 @@ function ChannelDialog({
     target: channel?.target ?? "",
     template: channel?.template ?? "",
   });
+  const [f, setF] = useState(initial);
+  const [editingMessage, setEditingMessage] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  // A saved channel's message is saved on its own, by the message editor.
+  const dirty = JSON.stringify(f) !== JSON.stringify(channel ? { ...initial, template: f.template } : initial);
+
+  const close = async () => {
+    if (busy) return;
+    if (dirty) {
+      const { confirmed } = await confirmDialog({
+        title: "Discard what you typed?",
+        description: "The channel hasn't been saved.",
+        confirmLabel: "Discard",
+        cancelLabel: "Keep editing",
+        variant: "danger",
+      });
+      if (!confirmed) return;
+    }
+    onClose();
+  };
+  // The message editor opens on top of this panel and handles these itself.
+  useEscape(editingMessage ? null : () => void close());
+  const guard = editingMessage ? {} : askBeforeClose(() => void close());
+  useLeaveGuard(dirty, () => void close());
 
   // The server never sends the address or secret back, so an empty field means "keep it".
   const sameType = channel?.type === f.type;
-  const saved = (has: boolean | undefined, example: string) => (sameType && has ? "•••••• saved — leave empty to keep" : example);
+  const saved = (has: boolean | undefined, example: string) => (sameType && has ? "•••••• saved" : example);
+  const keepHint = (has: boolean | undefined) => (sameType && has ? "Leave empty to keep the saved one." : undefined);
 
   // On a saved channel only the message changes, not what else is being edited here.
   const saveMessage = async (template: string) => {
@@ -206,18 +242,27 @@ function ChannelDialog({
   };
 
   return (
-    <OgDialog
+    <SidePanel
       open
-      onOpenChange={(o) => !o && !busy && onClose()}
-      onCancel={(e) => {
-        if (busy) e.preventDefault();
-      }}
-      title={channel ? `Edit ${channel.name}` : "Add notification channel"}
+      isForm
+      {...guard}
+      title={channel ? `Edit ${channel.name}` : "Add a notification channel"}
+      footer={
+        <>
+          <OgButton variant="ghost" data-og-close="" disabled={busy}>
+            Cancel
+          </OgButton>
+          <OgButton variant="primary" type="submit" form="channel-form" loading={busy}>
+            {busy ? "Saving…" : channel ? "Save changes" : "Add channel"}
+          </OgButton>
+        </>
+      }
     >
       <form
+        id="channel-form"
         onSubmit={(e) => {
           e.preventDefault();
-          void save();
+          if (!busy) void save();
         }}
         className="flex flex-col gap-4"
       >
@@ -238,17 +283,16 @@ function ChannelDialog({
             value={f.endpoint}
             onChange={set("endpoint")}
             placeholder={saved(channel?.hasEndpoint, f.type === "discord" ? "https://discord.com/api/webhooks/…" : "https://example.com/hooks/veronica")}
+            hint={keepHint(channel?.hasEndpoint)}
           />
         )}
         {f.type === "telegram" && <OgInput label="Chat ID" required value={f.target} onChange={set("target")} placeholder="123456789" />}
         {f.type === "email" && (
           <>
-            <OgInput label="SMTP server (host:port)" required={!sameType} value={f.endpoint} onChange={set("endpoint")} placeholder={saved(channel?.hasEndpoint, "smtp.resend.com:587")} />
+            <OgInput label="SMTP server (host:port)" required={!sameType} value={f.endpoint} onChange={set("endpoint")} placeholder={saved(channel?.hasEndpoint, "smtp.resend.com:587")} hint={keepHint(channel?.hasEndpoint)} />
             <OgInput label="SMTP username" value={f.username} onChange={set("username")} autoComplete="off" placeholder="resend" />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <OgInput label="From" type="email" required value={f.sender} onChange={set("sender")} placeholder="veronica@example.com" />
-              <OgInput label="To" type="email" required value={f.target} onChange={set("target")} placeholder="you@example.com" />
-            </div>
+            <OgInput label="From" type="email" required value={f.sender} onChange={set("sender")} placeholder="veronica@example.com" />
+            <OgInput label="To" type="email" required value={f.target} onChange={set("target")} placeholder="you@example.com" />
           </>
         )}
         {f.type !== "discord" && (
@@ -258,23 +302,16 @@ function ChannelDialog({
             value={f.secret}
             onChange={set("secret")}
             placeholder={saved(channel?.hasSecret, "")}
+            hint={keepHint(channel?.hasSecret)}
           />
         )}
-        <MessageField value={f.template} type={f.type} projectName={projectName} saveLabel={channel ? undefined : "Use this message"} onSave={saveMessage} />
+        <MessageField value={f.template} type={f.type} projectName={projectName} saveLabel={channel ? undefined : "Use this message"} onSave={saveMessage} onOpenChange={setEditingMessage} />
         {err && (
           <OgAlert variant="danger" role="alert">
             {err}
           </OgAlert>
         )}
-        <div className="flex justify-end gap-2">
-          <OgButton onClick={onClose} disabled={busy}>
-            Cancel
-          </OgButton>
-          <OgButton variant="primary" type="submit" loading={busy}>
-            {busy ? "Saving…" : "Save"}
-          </OgButton>
-        </div>
       </form>
-    </OgDialog>
+    </SidePanel>
   );
 }

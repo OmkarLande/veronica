@@ -715,7 +715,8 @@ function AccountPanel({ kind, account, onClose, onSaved }: { kind: AccountKind; 
     }
     onClose();
   };
-  useEscape(() => void close());
+  // While busy the password check may be open on top, and Escape belongs to that.
+  useEscape(busy ? null : () => void close());
   useLeaveGuard(dirty, () => void close());
 
   const save = async () => {

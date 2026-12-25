@@ -208,8 +208,8 @@ function ChannelPanel({
     }
     onClose();
   };
-  // The message editor opens on top of this panel and handles these itself.
-  useEscape(editingMessage ? null : () => void close());
+  // The message editor or, while busy, the password check can be on top; Escape belongs to those.
+  useEscape(editingMessage || busy ? null : () => void close());
   const guard = editingMessage ? {} : askBeforeClose(() => void close());
   useLeaveGuard(dirty, () => void close());
 

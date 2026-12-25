@@ -130,7 +130,8 @@ func (rc *runCtx) runCompose(ctx context.Context) error {
 	return err
 }
 
-func (rc *runCtx) composeStages(ctx context.Context, cs *composeState) error {
+func (rc *runCtx) composeStages(ctx context.Context, cs *composeState) (err error) {
+	defer rc.recovered(&err) // here, so runCompose still restores the previous commit
 	for i := 0; i < len(rc.stages); i++ {
 		if ctx.Err() != nil {
 			return ctx.Err()

@@ -2,8 +2,10 @@ package pipeline
 
 import (
 	"context"
+	"log"
 	"os"
 	"path"
+	"runtime/debug"
 	"slices"
 	"strings"
 
@@ -70,6 +72,11 @@ func (e *Engine) dispatch() {
 		e.running[j.deployID] = activeRun{cancel, t}
 		go func() {
 			defer func() {
+				// run handles a panic in the stages; this one is from around them,
+				// such as a notification.
+				if recover() != nil {
+					log.Printf("build %s: internal error\n%s", j.deployID, debug.Stack())
+				}
 				cancel()
 				e.mu.Lock()
 				defer e.mu.Unlock()

@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
@@ -36,7 +37,10 @@ const (
 	keepImages  = 5
 )
 
-var errCancelled = errors.New("cancelled")
+var (
+	errCancelled = errors.New("cancelled")
+	errPanicked  = errors.New("internal error, see the build log")
+)
 
 // Remote runs shell scripts on managed servers (implemented by servers.Manager).
 type Remote interface {
@@ -218,13 +222,11 @@ func (e *Engine) run(ctx context.Context, j job, p store.Project) {
 	}
 	fmt.Fprintf(log, " · branch %s · by %s\n", d.Branch, firstNonEmpty(d.By, d.Trigger))
 
-	if p.Mode == "compose" {
-		err = rc.runCompose(ctx)
-	} else {
-		err = rc.runImage(ctx)
-	}
+	err = rc.runStages(ctx)
 	if err != nil {
-		if errors.Is(ctx.Err(), context.Canceled) {
+		if err == errPanicked {
+			// a bug, so it counts as failed even when the job was cancelled too
+		} else if errors.Is(ctx.Err(), context.Canceled) {
 			err = errCancelled
 		} else if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			err = errors.New("timed out")
@@ -243,6 +245,24 @@ func (e *Engine) run(ctx context.Context, j job, p store.Project) {
 	rc.save()
 	f.Close() // before the status says the job ended, so nobody finds the log still open
 	e.finish(j.deployID, err)
+}
+
+func (rc *runCtx) runStages(ctx context.Context) (err error) {
+	defer rc.recovered(&err)
+	if rc.p.Mode == "compose" {
+		return rc.runCompose(ctx)
+	}
+	return rc.runImage(ctx)
+}
+
+// recovered, when deferred, turns a panic into an error, so a bug fails one build and
+// not all of Veronica. The log gets the stack without the panic value, which could
+// hold a secret the mask doesn't know.
+func (rc *runCtx) recovered(err *error) {
+	if recover() != nil {
+		fmt.Fprintf(rc.log, "\nVeronica hit an internal error:\n%s", debug.Stack())
+		*err = errPanicked
+	}
 }
 
 func (e *Engine) finish(id string, err error) {

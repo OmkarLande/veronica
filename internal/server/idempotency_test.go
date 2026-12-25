@@ -66,7 +66,7 @@ func TestRepeatedDeployRequests(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	defer func() {
+	wait := func() {
 		for _, id := range []string{"mine", "secretproj"} {
 			for _, d := range s.store.Deployments(id, 0) {
 				for d.Status == "queued" || d.Status == "running" {
@@ -75,7 +75,8 @@ func TestRepeatedDeployRequests(t *testing.T) {
 				}
 			}
 		}
-	}()
+	}
+	defer wait()
 
 	push := func(project, delivery, secret string) *httptest.ResponseRecorder {
 		body := `{"ref":"refs/heads/main","after":"abc"}`
@@ -99,8 +100,8 @@ func TestRepeatedDeployRequests(t *testing.T) {
 		}
 	}
 
-	deploy := func(u team.User, key string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("POST", "/api/projects/mine/deploy", nil)
+	deploy := func(u team.User, key, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/api/projects/mine/deploy", strings.NewReader(body))
 		r.Header.Set("X-Veronica", "1")
 		r.Header.Set("Idempotency-Key", key)
 		r.Header.Set("Cookie", sessionCookie+"="+s.as(u))
@@ -108,14 +109,20 @@ func TestRepeatedDeployRequests(t *testing.T) {
 		s.h.ServeHTTP(w, r)
 		return w
 	}
-	id := field(deploy(users["deployer"], "k1"), "id")
-	s.want(deploy(users["deployer"], "k1"), 200, `"id":"`+id+`"`)
-	for _, w := range []*httptest.ResponseRecorder{deploy(users["manager"], "k1"), deploy(users["deployer"], "k2"), deploy(users["deployer"], "")} {
+	id := field(deploy(users["deployer"], "k1", ""), "id")
+	s.want(deploy(users["deployer"], "k1", ""), 200, `"id":"`+id+`"`)
+	for _, w := range []*httptest.ResponseRecorder{deploy(users["manager"], "k1", ""), deploy(users["deployer"], "k2", ""), deploy(users["deployer"], "", "")} {
 		if w.Code != 200 || field(w, "id") == id {
 			t.Errorf("another user, key or no key got %d %s", w.Code, w.Body)
 		}
 	}
-	s.want(deploy(users["deployer"], "bad key"), 400, "Idempotency-Key")
-	s.want(deploy(users["deployer"], strings.Repeat("k", 129)), 400, "Idempotency-Key")
-	s.want(deploy(users["viewer"], "k1"), 403, "Needs Deploy")
+	s.want(deploy(users["deployer"], "bad key", ""), 400, "Idempotency-Key")
+	s.want(deploy(users["deployer"], strings.Repeat("k", 129), ""), 400, "Idempotency-Key")
+	s.want(deploy(users["viewer"], "k1", ""), 403, "Needs Deploy")
+	s.want(deploy(users["manager"], "k1", `{"commit":"nope"}`), 400, "commit must be")
+
+	wait()
+	s.want(deploy(users["deployer"], "k1", ""), 200, `"status":"failed"`)
+	s.once.runs[onceKey{users["deployer"].ID, "mine", "deploy", "old"}] = onceRun{store.Deployment{ID: "trimmed"}, time.Now()}
+	s.want(deploy(users["deployer"], "old", ""), 200, `"id":"trimmed"`)
 }

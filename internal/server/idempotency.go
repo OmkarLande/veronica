@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/OmkarLande/veronica/internal/pipeline"
 	"github.com/OmkarLande/veronica/internal/store"
 )
 
@@ -61,6 +62,17 @@ func (o *deployOnce) do(k onceKey, enqueue func() (store.Deployment, error)) (d 
 	}
 	o.runs[k] = onceRun{d, now}
 	return d, false, nil
+}
+
+// enqueueOnce starts a deployment, or returns the one k started before as it is now.
+func (s *Server) enqueueOnce(k onceKey, o pipeline.EnqueueOpts) (d store.Deployment, repeat bool, err error) {
+	d, repeat, err = s.once.do(k, func() (store.Deployment, error) { return s.pipeline.Enqueue(k.project, o) })
+	if repeat {
+		if now, err := s.store.Deployment(d.ID); err == nil { // else trimmed from the history
+			d = now
+		}
+	}
+	return d, repeat, err
 }
 
 // onceKeyOf reads the optional Idempotency-Key header. ok is false when it was invalid

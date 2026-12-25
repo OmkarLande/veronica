@@ -1009,20 +1009,18 @@ func (s *Server) deployProject(w http.ResponseWriter, r *http.Request) {
 	if actorOf(r).Via != "" {
 		trigger = "mcp"
 	}
+	params := pipeline.Params{Branch: in.Branch, Ref: in.Commit, Env: in.Env}
+	if err := pipeline.ValidateParams(params); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	key, ok := onceKeyOf(w, r, p.ID, "deploy")
 	if !ok {
 		return
 	}
-	d, repeat, err := s.once.do(key, func() (store.Deployment, error) {
-		return s.pipeline.Enqueue(p.ID, pipeline.EnqueueOpts{Trigger: trigger, By: actorOf(r).Label(),
-			Params: pipeline.Params{Branch: in.Branch, Ref: in.Commit, Env: in.Env}})
-	})
+	d, repeat, err := s.enqueueOnce(key, pipeline.EnqueueOpts{Trigger: trigger, By: actorOf(r).Label(), Params: params})
 	if err != nil {
-		code := http.StatusServiceUnavailable
-		if strings.Contains(err.Error(), "invalid") || strings.Contains(err.Error(), "must be") || strings.Contains(err.Error(), "may not") {
-			code = http.StatusBadRequest
-		}
-		writeErr(w, code, err.Error())
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
 	if !repeat {
@@ -1079,7 +1077,7 @@ func (s *Server) rollbackProject(w http.ResponseWriter, r *http.Request) {
 		}
 		opts.Message, opts.Rollback = "rollback to "+target, target
 	}
-	d, repeat, err := s.once.do(key, func() (store.Deployment, error) { return s.pipeline.Enqueue(p.ID, opts) })
+	d, repeat, err := s.enqueueOnce(key, opts)
 	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
@@ -1301,9 +1299,8 @@ func (s *Server) githubHook(w http.ResponseWriter, r *http.Request) {
 	if !onceKeyRe.MatchString(delivery) {
 		delivery = ""
 	}
-	d, repeat, err := s.once.do(onceKey{"github", p.ID, "webhook", delivery}, func() (store.Deployment, error) {
-		return s.pipeline.Enqueue(p.ID, pipeline.EnqueueOpts{Trigger: "webhook", By: "github", Commit: ev.After, Message: msg})
-	})
+	d, repeat, err := s.enqueueOnce(onceKey{"github", p.ID, "webhook", delivery},
+		pipeline.EnqueueOpts{Trigger: "webhook", By: "github", Commit: ev.After, Message: msg})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return

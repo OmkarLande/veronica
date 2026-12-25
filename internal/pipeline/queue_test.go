@@ -3,10 +3,12 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -189,4 +191,52 @@ func TestQueueFull(t *testing.T) {
 		t.Errorf("status %q, finished %v", d.Status, d.FinishedAt)
 	}
 	qt.stopAll(a)
+}
+
+// panicOnce moves a checkout from one commit to another, then panics in the first
+// build step once the test releases it. Later build steps fail; the rest works.
+type panicOnce struct {
+	release chan struct{}
+	done    atomic.Bool
+}
+
+func (r *panicOnce) Run(_ context.Context, _, script string, w io.Writer) error {
+	switch {
+	case strings.Contains(script, "VERONICA_PREV="):
+		fmt.Fprintf(w, "VERONICA_PREV=%s\nVERONICA_COMMIT=%s\n", strings.Repeat("a", 40), strings.Repeat("b", 40))
+	case strings.Contains(script, " build") && !r.done.Swap(true):
+		<-r.release
+		panic("s3cret")
+	case strings.Contains(script, " build"):
+		return errors.New("no")
+	}
+	return nil
+}
+
+func TestPanicFailsOneBuild(t *testing.T) {
+	qt := newQueueTest(t, 1)
+	remote := &panicOnce{release: make(chan struct{})}
+	qt.e.Remote = remote
+	qt.e.OnFailed = func(store.Deployment, error) { panic("in a notification") }
+	a, b := qt.enqueue("a"), qt.enqueue("b")
+	qt.running(a)
+	close(remote.release)
+
+	d := qt.ended(a)
+	if d.Status != "failed" || !strings.Contains(d.Error, "internal error") || !strings.Contains(d.Error, "restored") || d.FinishedAt.IsZero() {
+		t.Errorf("status %q, error %q, finished %v", d.Status, d.Error, d.FinishedAt)
+	}
+	for _, s := range d.Stages {
+		if s.Status == "pending" || s.Status == "running" {
+			t.Errorf("stage %s left %s", s.Name, s.Status)
+		}
+	}
+	l, err := os.ReadFile(qt.e.LogPath(a))
+	must(t, err)
+	if !strings.Contains(string(l), "internal error") || strings.Contains(string(l)+fmt.Sprint(d), "s3cret") {
+		t.Errorf("wrong log: %s", l)
+	}
+	if d := qt.ended(b); d.Status != "failed" || !strings.Contains(d.Error, "docker compose build failed") {
+		t.Errorf("the next build ended %s: %s", d.Status, d.Error)
+	}
 }

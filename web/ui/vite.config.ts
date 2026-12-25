@@ -21,7 +21,7 @@ function cleanAssetsPlugin() {
   };
 }
 
-/** Loads the landing page's code beside the entry: found only once the entry runs, it would delay hydration. */
+/** Passes the landing page's chunk URLs to boot.js, which adds modulepreload links only when keeping the landing HTML. */
 function preloadLanding(): Plugin {
   return {
     name: "preload-landing",
@@ -36,7 +36,14 @@ function preloadLanding(): Plugin {
         chunk.imports.forEach(add);
       };
       add(chunks.find((c) => c.name === "HomePage")?.fileName);
-      return [...files].map((f) => ({ tag: "link", attrs: { rel: "modulepreload", crossorigin: "", href: `/${f}` } }));
+      if (!files.size) return;
+      return [
+        {
+          tag: "meta",
+          attrs: { name: "veronica-landing-preload", content: [...files].map((f) => `/${f}`).join(",") },
+          injectTo: "head",
+        },
+      ];
     },
   };
 }

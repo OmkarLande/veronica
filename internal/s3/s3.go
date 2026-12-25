@@ -4,6 +4,8 @@
 package s3
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -12,10 +14,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
@@ -33,12 +36,7 @@ func (c *Client) Configured() bool {
 	return c.Bucket != "" && c.AccessKey != "" && c.SecretKey != ""
 }
 
-func (c *Client) region() string {
-	if c.Region == "" {
-		return "us-east-1"
-	}
-	return c.Region
-}
+func (c *Client) region() string { return cmp.Or(c.Region, "us-east-1") }
 
 func (c *Client) httpClient() *http.Client {
 	if c.HTTP != nil {
@@ -66,6 +64,15 @@ func (c *Client) objectURL(key string) (*url.URL, error) {
 	return u, nil
 }
 
+// request builds an unsigned request for key.
+func (c *Client) request(ctx context.Context, method, key string, body io.Reader) (*http.Request, error) {
+	u, err := c.objectURL(key)
+	if err != nil {
+		return nil, err
+	}
+	return http.NewRequestWithContext(ctx, method, u.String(), body)
+}
+
 // PutFile uploads a local file.
 func (c *Client) PutFile(ctx context.Context, key, path, contentType string) error {
 	f, err := os.Open(path)
@@ -81,11 +88,7 @@ func (c *Client) PutFile(ctx context.Context, key, path, contentType string) err
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	u, err := c.objectURL(key)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u.String(), f)
+	req, err := c.request(ctx, http.MethodPut, key, f)
 	if err != nil {
 		return err
 	}
@@ -99,15 +102,10 @@ func (c *Client) PutFile(ctx context.Context, key, path, contentType string) err
 
 // PutBytes uploads a small payload (used for connection tests).
 func (c *Client) PutBytes(ctx context.Context, key string, data []byte, contentType ...string) error {
-	u, err := c.objectURL(key)
+	req, err := c.request(ctx, http.MethodPut, key, bytes.NewReader(data))
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u.String(), strings.NewReader(string(data)))
-	if err != nil {
-		return err
-	}
-	req.ContentLength = int64(len(data))
 	if len(contentType) > 0 && contentType[0] != "" {
 		req.Header.Set("Content-Type", contentType[0])
 	}
@@ -117,11 +115,7 @@ func (c *Client) PutBytes(ctx context.Context, key string, data []byte, contentT
 }
 
 func (c *Client) Delete(ctx context.Context, key string) error {
-	u, err := c.objectURL(key)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, u.String(), nil)
+	req, err := c.request(ctx, http.MethodDelete, key, nil)
 	if err != nil {
 		return err
 	}
@@ -140,19 +134,15 @@ func (c *Client) List(ctx context.Context, prefix string) ([]Object, error) {
 	var out []Object
 	token := ""
 	for {
-		u, err := c.objectURL("")
-		if err != nil {
-			return nil, err
-		}
 		q := url.Values{"list-type": {"2"}, "prefix": {prefix}}
 		if token != "" {
 			q.Set("continuation-token", token)
 		}
-		u.RawQuery = canonicalQuery(q)
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+		req, err := c.request(ctx, http.MethodGet, "", nil)
 		if err != nil {
 			return nil, err
 		}
+		req.URL.RawQuery = canonicalQuery(q)
 		c.sign(req, emptySHA, time.Now().UTC())
 		var res struct {
 			Contents              []Object `xml:"Contents"`
@@ -168,26 +158,22 @@ func (c *Client) List(ctx context.Context, prefix string) ([]Object, error) {
 		}
 		token = res.NextContinuationToken
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	slices.SortFunc(out, func(a, b Object) int { return cmp.Compare(a.Key, b.Key) })
 	return out, nil
 }
 
 // ListPage returns one page (up to 1000 entries) of the folder at prefix:
 // objects directly in it and its sub-folder prefixes. next is "" on the last page.
 func (c *Client) ListPage(ctx context.Context, prefix, token string) (objs []Object, dirs []string, next string, err error) {
-	u, err := c.objectURL("")
-	if err != nil {
-		return nil, nil, "", err
-	}
 	q := url.Values{"list-type": {"2"}, "prefix": {prefix}, "delimiter": {"/"}}
 	if token != "" {
 		q.Set("continuation-token", token)
 	}
-	u.RawQuery = canonicalQuery(q)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	req, err := c.request(ctx, http.MethodGet, "", nil)
 	if err != nil {
 		return nil, nil, "", err
 	}
+	req.URL.RawQuery = canonicalQuery(q)
 	c.sign(req, emptySHA, time.Now().UTC())
 	var res struct {
 		Contents       []Object `xml:"Contents"`
@@ -216,11 +202,7 @@ func (c *Client) ListPage(ctx context.Context, prefix, token string) (objs []Obj
 
 // Get opens an object. The caller closes Body.
 func (c *Client) Get(ctx context.Context, key string) (*http.Response, error) {
-	u, err := c.objectURL(key)
-	if err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	req, err := c.request(ctx, http.MethodGet, key, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -241,11 +223,7 @@ func (c *Client) Get(ctx context.Context, key string) (*http.Response, error) {
 
 // Copy duplicates src to dst inside the bucket (metadata is kept).
 func (c *Client) Copy(ctx context.Context, src, dst string) error {
-	u, err := c.objectURL(dst)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u.String(), nil)
+	req, err := c.request(ctx, http.MethodPut, dst, nil)
 	if err != nil {
 		return err
 	}
@@ -288,8 +266,6 @@ func (c *Client) do(req *http.Request, into any) error {
 	return nil
 }
 
-// ---- Signature V4 ----
-
 const emptySHA = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 func (c *Client) sign(req *http.Request, payloadHash string, now time.Time) {
@@ -312,11 +288,7 @@ func (c *Client) sign(req *http.Request, payloadHash string, now time.Time) {
 			headers[lk] = req.Header.Get(k)
 		}
 	}
-	names := make([]string, 0, len(headers))
-	for k := range headers {
-		names = append(names, k)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(headers))
 	var canonHeaders strings.Builder
 	for _, k := range names {
 		canonHeaders.WriteString(k + ":" + strings.TrimSpace(headers[k]) + "\n")
@@ -405,13 +377,8 @@ func uriEncode(s string) string {
 }
 
 func canonicalQuery(q url.Values) string {
-	keys := make([]string, 0, len(q))
-	for k := range q {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
 	var parts []string
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(q)) {
 		for _, v := range q[k] {
 			parts = append(parts, uriEncode(k)+"="+uriEncode(v))
 		}

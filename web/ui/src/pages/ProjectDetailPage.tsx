@@ -80,8 +80,9 @@ export function ProjectDetailPage({
     setGraph(t.graph);
 
     const p = d.project;
-    if (p.mode === "compose" && d.commits.length > 1) setRollbackVal(d.commits[1].commit);
-    else if (p.mode !== "compose" && d.images.length) setRollbackVal(p.currentImage || d.images[0]);
+    // A refresh keeps the version someone already picked
+    if (p.mode === "compose" && d.commits.length > 1) setRollbackVal((v) => v || d.commits[1].commit);
+    else if (p.mode !== "compose" && d.images.length) setRollbackVal((v) => (d.images.includes(v) ? v : p.currentImage || d.images[0]));
 
     if (!isAdmin()) return; // the rest is about the server
     const sid = normServer(p.serverId);
@@ -120,6 +121,9 @@ export function ProjectDetailPage({
   useEffect(() => {
     setDetail(null);
     setContainers(null);
+    setErr("");
+    setDomEdit(null);
+    setRollbackVal("");
   }, [id]);
 
   useEffect(() => {
@@ -136,8 +140,12 @@ export function ProjectDetailPage({
   useEffect(() => {
     if (!detail) return;
     if (!detail.deployments.some((d) => d.status === "running" || d.status === "queued")) return;
-    const t = window.setTimeout(() => load().catch(() => {}), 4000);
-    return () => clearTimeout(t);
+    const ctrl = new AbortController();
+    const t = window.setTimeout(() => load(ctrl.signal).catch(() => {}), 4000);
+    return () => {
+      ctrl.abort();
+      clearTimeout(t);
+    };
   }, [detail, load]);
 
   const loadError = err && (
@@ -220,7 +228,7 @@ export function ProjectDetailPage({
       await api("PUT", `/api/projects/${p.id}/domains`, { domains: { [svc]: clean } });
       onToast(clean ? `Saved ${clean}` : "Domain cleared");
       setDomEdit(null);
-      load().catch(() => {});
+      setRetry((n) => n + 1);
     } catch (ex) {
       setDomEdit({ svc, value, err: errorText(ex) });
     } finally {
@@ -558,7 +566,10 @@ export function ProjectDetailPage({
 
       <OgDialog
         open={!!domEdit}
-        onOpenChange={(open) => !open && setDomEdit(null)}
+        onOpenChange={(open) => !open && busy !== "domain" && setDomEdit(null)}
+        onCancel={(e) => {
+          if (busy === "domain") e.preventDefault();
+        }}
         title={`Domain for ${domEdit?.svc ?? ""}`}
         footer={
           <>

@@ -36,6 +36,8 @@ export function DeploymentDetailPage({
   const logBoxRef = useRef<HTMLPreElement | null>(null);
   const activeStageRef = useRef(-1);
   activeStageRef.current = activeStage;
+  const idRef = useRef(id);
+  idRef.current = id;
 
   useEffect(() => {
     offsetRef.current = 0;
@@ -61,10 +63,11 @@ export function DeploymentDetailPage({
     let timer: number | undefined;
     let loaded = false;
     const tick = async () => {
+      const from = offsetRef.current;
       try {
         const r = await api<{ deployment: Deployment; chunk: string; offset: number; done: boolean }>(
           "GET",
-          `/api/deployments/${id}/log?offset=${offsetRef.current}`,
+          `/api/deployments/${id}/log?offset=${from}`,
           undefined,
           ctrl.signal
         );
@@ -73,9 +76,11 @@ export function DeploymentDetailPage({
         setErr("");
         setDep(r.deployment);
         setDone(r.done);
-        offsetRef.current = r.offset;
+        // The whole log was reloaded meanwhile, so this part is already in it
+        const stale = offsetRef.current !== from;
+        if (!stale) offsetRef.current = r.offset;
 
-        if (activeStageRef.current === -1 && r.chunk) {
+        if (activeStageRef.current === -1 && r.chunk && !stale) {
           const box = logBoxRef.current;
           const atBottom = !box || box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
           setLogText((prev) => prev + r.chunk);
@@ -121,12 +126,12 @@ export function DeploymentDetailPage({
     try {
       if (idx === -1) {
         const r = await api<{ chunk: string; offset: number }>("GET", `/api/deployments/${id}/log?offset=0`);
-        if (activeStageRef.current !== idx) return;
+        if (activeStageRef.current !== idx || idRef.current !== id) return;
         offsetRef.current = r.offset;
         setLogText(r.chunk || "");
       } else {
         const sr = await api<{ stage: Stage; text: string }>("GET", `/api/deployments/${id}/log?stage=${idx}`);
-        if (activeStageRef.current !== idx) return;
+        if (activeStageRef.current !== idx || idRef.current !== id) return;
         setLogText(stageLog(sr));
       }
     } catch (ex) {

@@ -48,6 +48,7 @@ export function DatabaseDetailPage({
 
   useEffect(() => {
     setDb(null);
+    setErr("");
   }, [id]);
 
   useEffect(() => {

@@ -206,7 +206,7 @@ export function ResultGrid({
       </div>
 
       <div
-        className="overflow-auto max-h-[55vh]"
+        className="overflow-auto max-h-[55vh] scroll-pt-14 scroll-pl-16"
         tabIndex={0}
         role="region"
         aria-label="Query result. Use the arrow keys to move between cells."

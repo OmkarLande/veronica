@@ -42,6 +42,7 @@ export function ServersPage({
     loadTopology(ctrl.signal)
       .then(({ graph: g, serversMeta }) => {
         if (ctrl.signal.aborted) return;
+        if (!serversMeta) throw new Error("The server list could not be loaded.");
         setGraph(g);
         setMeta(serversMeta);
         setErr("");

@@ -44,11 +44,12 @@ export function ProjectsPage({
     const ctrl = new AbortController();
     Promise.all([
       loadTopology(ctrl.signal),
+      api<Project[]>("GET", "/api/projects", undefined, ctrl.signal), // loadTopology turns a failed list into an empty one
       api<Deployment[]>("GET", "/api/deployments", undefined, ctrl.signal).catch(() => []),
     ])
-      .then(([t, d]) => {
+      .then(([t, projects, d]) => {
         if (ctrl.signal.aborted) return;
-        setGraph(t.graph);
+        setGraph({ ...t.graph, projects: projects || [] });
         setErr("");
         const sorted = [...(d || [])].sort(
           (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()

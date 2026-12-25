@@ -96,6 +96,7 @@ export function SqlWorkbench({
 
   const allowWriteRef = useRef(false);
   allowWriteRef.current = allowWrite;
+  const runningRef = useRef(false);
 
   const loadSchema = useCallback(async () => {
     setSchemaLoading(true);
@@ -118,6 +119,7 @@ export function SqlWorkbench({
 
   const runSQL = useCallback(
     async (target: { text: string; from: number; to: number }) => {
+      if (runningRef.current) return; // the editor's run shortcut works while the button is busy
       const write = allowWriteRef.current && !db.readOnly;
       if (write && window.VeroEditor) {
         const risky = window.VeroEditor.split(target.text, db.kind)
@@ -139,6 +141,7 @@ export function SqlWorkbench({
         }
       }
 
+      runningRef.current = true;
       setRunning(true);
       setRunningSql(target.text);
       const t0 = performance.now();
@@ -148,6 +151,7 @@ export function SqlWorkbench({
       } catch (err) {
         res = { ok: false, results: [], error: { message: errorText(err) } };
       } finally {
+        runningRef.current = false;
         setRunning(false);
       }
 

@@ -131,7 +131,7 @@ export function ContainersPage({
   const switchServer = (sid: string) => {
     storage.set("vero.ctrServer", sid);
     location.hash = sid === "all" || sid === "local" ? "#/containers" : `#/containers/${sid}`;
-    if (!routeServerId && sid === "all") onRefresh();
+    if (!routeServerId && (sid === "all" || sid === "local")) onRefresh(); // the address stays the same
   };
 
   const needle = q.trim().toLowerCase();

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { OgAlert, OgButton, OgCheckbox, OgInput } from "@og-ui/react";
 import { FormPanel } from "@/components/FormPanel";
 import { api } from "@/lib/api";
@@ -31,6 +31,7 @@ export function AddServerModal({
   const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
+  const addressRef = useRef(0); // goes up when the address changes, so a scan of the old one is dropped
 
   useEffect(() => {
     if (!open) return;
@@ -45,6 +46,7 @@ export function AddServerModal({
   }, [open]);
 
   const scan = async () => {
+    const address = addressRef.current;
     setErr("");
     setScanning(true);
     try {
@@ -52,6 +54,7 @@ export function AddServerModal({
         host: host.trim(),
         port: Number(port) || 22,
       });
+      if (addressRef.current !== address) return;
       setKeys(r.keys || []);
       setSelected(new Set());
     } catch (ex) {
@@ -63,6 +66,7 @@ export function AddServerModal({
 
   // Fingerprints belong to the address they were read from
   const forgetKeys = () => {
+    addressRef.current++;
     setKeys([]);
     setSelected(new Set());
   };

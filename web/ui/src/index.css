@@ -36,6 +36,12 @@
   --og-accent-contrast: #ffffff;
 }
 
+/* The stock cyan and green are under 4.5:1 as text on the light backgrounds and their own tints */
+[data-og-mode="light"] {
+  --og-palette-6: #0e6b85;
+  --og-color-success: #126b33;
+}
+
 [data-og-mode="dark"] {
   --og-accent: #e11d38;
   --og-accent-contrast: #ffffff;

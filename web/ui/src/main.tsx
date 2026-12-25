@@ -1,12 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { OgThemeProvider } from "@og-ui/react";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ConfirmProvider } from "@/lib/confirm";
 import { StreamerProvider } from "@/lib/streamer";
 import { prerendered } from "@/lib/prerender";
 import { returnFocus } from "@/lib/returnFocus";
 import { storage } from "@/lib/utils";
-import { App } from "./App";
+import { App, preloadFirstPage } from "./App";
 import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/jetbrains-mono";
@@ -39,14 +40,24 @@ returnFocus();
 const app = (
   <StrictMode>
     <OgThemeProvider theme={savedTheme} mode={savedMode} density={savedDensity}>
-      <StreamerProvider>
-        <ConfirmProvider>
-          <App />
-        </ConfirmProvider>
-      </StreamerProvider>
+      <ErrorBoundary fullScreen>
+        <StreamerProvider>
+          <ConfirmProvider>
+            <App />
+          </ConfirmProvider>
+        </StreamerProvider>
+      </ErrorBoundary>
     </OgThemeProvider>
   </StrictMode>
 );
 const rootEl = document.getElementById("root")!;
-if (prerendered) hydrateRoot(rootEl, app);
-else createRoot(rootEl).render(app);
+const firstPage = preloadFirstPage();
+// Hydrating before the landing page's code is here would replace its HTML with a fallback.
+// If the landing chunk fails to load, keep the static HTML intact instead of wiping it.
+if (prerendered) {
+  void firstPage.then((ok) => {
+    if (ok) hydrateRoot(rootEl, app);
+  });
+} else {
+  createRoot(rootEl).render(app);
+}

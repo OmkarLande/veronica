@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -224,11 +225,28 @@ func (s *Server) Handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		if _, err := fs.Stat(s.web, strings.TrimPrefix(r.URL.Path, "/")); err != nil || r.URL.Path == "/" {
-			r.URL.Path = "/"
-		} else if strings.HasPrefix(r.URL.Path, "/assets/") {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			info, err := fs.Stat(s.web, name)
+			if err != nil || info.IsDir() {
+				http.NotFound(w, r)
+				return
+			}
 			// Vite content-hashes these names, so they never change; embedded files carry no modtime to revalidate with.
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			w.Header().Set("Vary", "Accept-Encoding")
+			if br, err := fs.Stat(s.web, name+".br"); err == nil && !br.IsDir() && acceptsBrotli(r) {
+				if ct := mime.TypeByExtension(path.Ext(r.URL.Path)); ct != "" {
+					w.Header().Set("Content-Type", ct)
+				}
+				w.Header().Set("Content-Encoding", "br")
+				if r.Header.Get("Range") == "" {
+					w.Header().Set("Content-Length", strconv.FormatInt(br.Size(), 10))
+				}
+				r.URL.Path += ".br"
+			}
+		} else if info, err := fs.Stat(s.web, name); err != nil || info.IsDir() || r.URL.Path == "/" {
+			r.URL.Path = "/"
 		}
 		static.ServeHTTP(w, r)
 	})
@@ -238,6 +256,32 @@ func (s *Server) Handler() http.Handler {
 
 // The dashboard serves site.webmanifest; Go has no built-in type for it.
 func init() { _ = mime.AddExtensionType(".webmanifest", "application/manifest+json") }
+
+func acceptsBrotli(r *http.Request) bool {
+	for _, hdr := range r.Header.Values("Accept-Encoding") {
+		for _, enc := range strings.Split(hdr, ",") {
+			parts := strings.Split(enc, ";")
+			if !strings.EqualFold(strings.TrimSpace(parts[0]), "br") {
+				continue
+			}
+			allowed := true
+			for _, p := range parts[1:] {
+				k, v, ok := strings.Cut(p, "=")
+				if !ok || !strings.EqualFold(strings.TrimSpace(k), "q") {
+					continue
+				}
+				q, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+				if err != nil || !(q > 0 && q <= 1) {
+					allowed = false
+				}
+			}
+			if allowed {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // ---------- middleware ----------
 

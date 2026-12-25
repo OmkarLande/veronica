@@ -41,48 +41,129 @@ export function withAccount(path: string): string {
   return path + (path.includes("?") ? "&" : "?") + "account=" + encodeURIComponent(id);
 }
 
+// Longer than the server's own limits, so its specific error wins: 30s for most reads, about a minute for these.
+// Schema reads can build the DB agent image on first use (up to 10 minutes), so let the server's own timeout govern them.
+const SLOW_READS = /^\/api\/(vercel|render|storage\/size)\b/;
+const UNBOUNDED_READS = /^\/api\/databases\/[^/]+\/schema\b/;
+const readTimeout = (path: string) => (UNBOUNDED_READS.test(path) ? 0 : SLOW_READS.test(path) ? 90_000 : 35_000);
+
+function makeTimeoutError(): Error {
+  return typeof DOMException !== "undefined"
+    ? new DOMException("The operation timed out.", "TimeoutError")
+    : Object.assign(new Error("The operation timed out."), { name: "TimeoutError" });
+}
+
+function combineSignal(signal: AbortSignal | undefined, timeoutMs: number): { stop?: AbortSignal; cleanup: () => void } {
+  if (!timeoutMs) return { stop: signal, cleanup: () => {} };
+  if (!signal && typeof AbortSignal.timeout === "function") {
+    return { stop: AbortSignal.timeout(timeoutMs), cleanup: () => {} };
+  }
+  if (signal && typeof AbortSignal.any === "function" && typeof AbortSignal.timeout === "function") {
+    return { stop: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]), cleanup: () => {} };
+  }
+  // Fallback for browsers without AbortSignal.any (Safari <17.4, Firefox <124) or AbortSignal.timeout.
+  const ctrl = new AbortController();
+  if (signal?.aborted) {
+    ctrl.abort(signal.reason);
+    return { stop: ctrl.signal, cleanup: () => {} };
+  }
+  const onAbort = () => ctrl.abort(signal?.reason);
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(() => ctrl.abort(makeTimeoutError()), timeoutMs);
+  return {
+    stop: ctrl.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    },
+  };
+}
+
+/** Reads time out. Writes don't unless asked: some run for minutes, and giving up here wouldn't undo them. */
 export async function api<T>(
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  timeoutMs = method === "GET" ? readTimeout(path) : 0
 ): Promise<T> {
   const headers: Record<string, string> = { "X-Veronica": "1" };
-  const opts: RequestInit = { method, headers, credentials: "same-origin", signal };
+  const { stop, cleanup } = combineSignal(signal, timeoutMs);
+  const opts: RequestInit = { method, headers, credentials: "same-origin", signal: stop };
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
   }
-  const res = await fetch(withAccount(path), opts);
-  let data: Record<string, unknown> | null = null;
+  let res: Response;
+  let data: Record<string, unknown> | null;
   try {
-    data = (await res.json()) as Record<string, unknown>;
-  } catch {
-    /* empty response */
+    res = await fetch(withAccount(path), opts);
+    data = await res.json().catch(() => {
+      stop?.throwIfAborted();
+      return null; // empty response
+    });
+  } catch (ex) {
+    const timedOut =
+      ((ex instanceof DOMException || ex instanceof Error) && ex.name === "TimeoutError") ||
+      (stop?.aborted && (stop.reason as { name?: string } | undefined)?.name === "TimeoutError");
+    if (timedOut) throw new Error("The server took too long to answer. Try again.");
+    throw ex;
+  } finally {
+    cleanup();
+    if (method !== "GET") topology = null; // it may have been read before this change
   }
   if (res.status === 401 && path !== "/api/login") {
+    topology = null;
     if (onUnauthorized) onUnauthorized();
     throw new Error("Session expired");
   }
   if (!res.ok) {
     const msg = (data && typeof data.error === "string" && data.error) || `${res.status} ${res.statusText}`;
     const code = typeof data?.code === "string" ? data.code : "";
-    if (code === "confirm" && askPassword && (await askPassword())) return api<T>(method, path, body, signal);
+    if (code === "confirm" && askPassword && (await askPassword())) return api<T>(method, path, body, signal, timeoutMs);
     throw new ApiError(msg, code);
   }
   return data as T;
 }
 
-export async function loadTopology(signal?: AbortSignal): Promise<{
-  graph: TopologyGraph;
-  serversMeta: ServersResp | null;
-}> {
+type Topology = { graph: TopologyGraph; serversMeta: ServersResp | null };
+let topology: Promise<Topology> | null = null;
+
+/** Drops any in-flight shared topology request (e.g. on sign-out). */
+export function clearTopology() {
+  topology = null;
+}
+
+/** Tracks request generations so stale responses are ignored and cancel() drops in-flight ones. */
+export function latestGate() {
+  let seq = 0;
+  return {
+    next: () => {
+      const id = ++seq;
+      return () => id === seq;
+    },
+    cancel: () => {
+      seq++;
+    },
+  };
+}
+
+/** Callers that ask while a load is running share it, so a cancel only means that caller ignores the result. */
+export function loadTopology(_signal?: AbortSignal): Promise<Topology> {
+  if (topology) return topology;
+  const load = fetchTopology().finally(() => {
+    if (topology === load) topology = null;
+  });
+  return (topology = load);
+}
+
+async function fetchTopology(): Promise<Topology> {
   const admin = isAdmin(); // members would only get a 403
   const [sr, pr, sv, db] = await Promise.allSettled([
-    admin ? api<ServersResp>("GET", "/api/servers", undefined, signal) : null,
-    api<Project[]>("GET", "/api/projects", undefined, signal),
-    admin ? api<Service[]>("GET", "/api/services", undefined, signal) : [],
-    api<DBListResp>("GET", "/api/databases", undefined, signal),
+    admin ? api<ServersResp>("GET", "/api/servers") : null,
+    api<Project[]>("GET", "/api/projects"),
+    admin ? api<Service[]>("GET", "/api/services") : [],
+    api<DBListResp>("GET", "/api/databases"),
   ]);
   const serversMeta = sr.status === "fulfilled" ? sr.value : null;
   return {
@@ -105,26 +186,8 @@ export async function fetchServerContainers(
   await Promise.allSettled(
     servers.map(async (sv) => {
       const sid = normServer(sv.id);
-      const localCtrl = new AbortController();
-      const onParentAbort = () => localCtrl.abort();
-      if (signal) {
-        if (signal.aborted) {
-          localCtrl.abort();
-          map.set(sid, null);
-          return;
-        }
-        signal.addEventListener("abort", onParentAbort, { once: true });
-      }
-      const timer = window.setTimeout(() => localCtrl.abort(), timeoutMs);
-      try {
-        const cs = await api<Container[]>("GET", `/api/containers?server=${encodeURIComponent(sid)}`, undefined, localCtrl.signal);
-        map.set(sid, cs || []);
-      } catch {
-        map.set(sid, null);
-      } finally {
-        window.clearTimeout(timer);
-        if (signal) signal.removeEventListener("abort", onParentAbort);
-      }
+      const list = api<Container[]>("GET", `/api/containers?server=${encodeURIComponent(sid)}`, undefined, signal, timeoutMs);
+      map.set(sid, await list.then((cs) => cs || [], () => null));
     })
   );
   return map;

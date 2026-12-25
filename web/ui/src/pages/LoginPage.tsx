@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import gsap from "gsap";
 import { OgAlert, OgButton, OgInput, useOgTheme } from "@og-ui/react";
 import { Moon, Sun } from "lucide-react";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
 import { api, ApiError } from "@/lib/api";
+import { fadeIn } from "@/lib/motion";
 import { errorText, storage } from "@/lib/utils";
 
 export function LoginPage({ onSuccess, onBackHome }: { onSuccess: () => void; onBackHome?: () => void }) {
@@ -21,20 +21,7 @@ export function LoginPage({ onSuccess, onBackHome }: { onSuccess: () => void; on
   useEffect(() => {
     const card = cardRef.current;
     if (!card) return;
-    const mm = gsap.matchMedia();
-    mm.add("(prefers-reduced-motion: no-preference)", () => {
-      gsap.fromTo(
-        card,
-        { y: 18, scale: 0.98, opacity: 0 },
-        { y: 0, scale: 1, opacity: 1, duration: 0.45, ease: "power3.out", clearProps: "transform,opacity" }
-      );
-      gsap.fromTo(
-        card.children,
-        { y: 10, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.36, stagger: 0.05, delay: 0.08, ease: "power2.out", clearProps: "transform,opacity" }
-      );
-    });
-    return () => mm.revert();
+    return fadeIn([card, ...card.children]);
   }, []);
 
   useEffect(() => {

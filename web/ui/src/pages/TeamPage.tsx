@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Mail, UserPlus, Users } from "lucide-react";
-import { OgAlert, OgBadge, OgButton, OgDialog, OgEmptyState, OgInput, OgMenuItem, OgMenuSeparator, OgSelect } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton, OgEmptyState, OgInput, OgMenuItem, OgMenuSeparator, OgSelect } from "@og-ui/react";
 import { AccessLevels, withLevel } from "@/components/AccessLevels";
 import { SecretCopyBox } from "@/components/EntityChips";
 import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import { SafeDialog } from "@/components/SafeDialog";
 import { SidePanel } from "@/components/SidePanel";
 import { accessSentence, can, LEVELS, type Things } from "@/lib/access";
 import { api } from "@/lib/api";
@@ -242,14 +243,14 @@ export function TeamPage({ me, refreshKey, onToast }: { me: MeInfo; refreshKey: 
         />
       )}
       {link && (
-        <OgDialog open onOpenChange={(o) => !o && setLink(null)} title={link.reset ? `Reset link for ${link.name}` : `Invite for ${link.name}`} footer={<OgButton variant="primary" onClick={() => setLink(null)}>Done</OgButton>}>
+        <SafeDialog open sticky onOpenChange={(o) => !o && setLink(null)} title={link.reset ? `Reset link for ${link.name}` : `Invite for ${link.name}`} footer={<OgButton variant="primary" onClick={() => setLink(null)}>Done</OgButton>}>
           <div className="flex flex-col gap-4">
             <p className="text-sm m-0">
               Send this link to {link.name} yourself. It works once, for 72 hours, and you can't see it again after closing this. Anyone who has the link can use it.
             </p>
             <SecretCopyBox value={`${location.origin}/#/join/${link.token}`} onCopied={() => onToast("Link copied")} />
           </div>
-        </OgDialog>
+        </SafeDialog>
       )}
     </div>
   );

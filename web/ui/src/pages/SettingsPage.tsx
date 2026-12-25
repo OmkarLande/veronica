@@ -4,7 +4,6 @@ import {
   OgBadge,
   OgButton,
   OgCard,
-  OgDialog,
   OgEmptyState,
   OgInput,
   OgMenuItem,
@@ -20,6 +19,7 @@ import { NotifyChannels } from "@/components/NotifyChannels";
 import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import { SafeDialog } from "@/components/SafeDialog";
 import { SidePanel } from "@/components/SidePanel";
 import { BrandIcon } from "@/components/TechIcon";
 import { TwoFactorSetup } from "@/components/TwoFactorSetup";
@@ -109,6 +109,7 @@ export function SettingsPage({
   const [team, setTeam] = useState<TeamResp | null>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [setup2fa, setSetup2fa] = useState(false);
+  const [setup2faBusy, setSetup2faBusy] = useState(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     if (!isAdmin()) {
@@ -618,14 +619,26 @@ export function SettingsPage({
 
       {passwordOpen && <PasswordDialog user={me.user} onClose={() => setPasswordOpen(false)} onSaved={() => { setPasswordOpen(false); onToast("Password changed"); }} />}
       {setup2fa && (
-        <OgDialog open onOpenChange={(o) => !o && setSetup2fa(false)} title="Set up two-factor login">
+        <SafeDialog
+          open
+          busy={setup2faBusy}
+          onOpenChange={(o) => {
+            if (!o) {
+              setSetup2fa(false);
+              setSetup2faBusy(false);
+            }
+          }}
+          title="Set up two-factor login"
+        >
           <TwoFactorSetup
+            onBusyChange={setSetup2faBusy}
             onDone={() => {
               setSetup2fa(false);
+              setSetup2faBusy(false);
               onMeChanged();
             }}
           />
-        </OgDialog>
+        </SafeDialog>
       )}
       {editing && (
         <AccountPanel
@@ -662,12 +675,10 @@ function PasswordDialog({ user, onClose, onSaved }: { user: string; onClose: () 
     }
   };
   return (
-    <OgDialog
+    <SafeDialog
       open
-      onOpenChange={(o) => !o && !busy && onClose()}
-      onCancel={(e) => {
-        if (busy) e.preventDefault();
-      }}
+      busy={busy}
+      onOpenChange={(o) => !o && onClose()}
       title="Change password"
       footer={
         <>
@@ -682,7 +693,7 @@ function PasswordDialog({ user, onClose, onSaved }: { user: string; onClose: () 
         <OgPasswordInput label="New password" autoComplete="new-password" required minLength={12} hint="At least 12 characters." value={next} onChange={(e) => setNext(e.target.value)} />
         {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
       </form>
-    </OgDialog>
+    </SafeDialog>
   );
 }
 

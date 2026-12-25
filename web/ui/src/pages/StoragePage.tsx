@@ -19,7 +19,6 @@ import {
   OgAlert,
   OgButton,
   OgCheckbox,
-  OgDialog,
   OgDropzone,
   OgEmptyState,
   OgInput,
@@ -35,6 +34,7 @@ import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { AccountPicker } from "@/components/AccountPicker";
+import { SafeDialog } from "@/components/SafeDialog";
 import { SidePanel } from "@/components/SidePanel";
 import { api, getAccount, withAccount } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
@@ -818,12 +818,10 @@ function NameDialog({
   const [busy, setBusy] = useState(false);
   const name = v.trim().replace(/^\/+/, "").replace(/\/+$/, "");
   return (
-    <OgDialog
+    <SafeDialog
       open
-      onOpenChange={(o) => !o && !busy && onClose()}
-      onCancel={(e) => {
-        if (busy) e.preventDefault();
-      }}
+      busy={busy}
+      onOpenChange={(o) => !o && onClose()}
       title={title}
       footer={
         <>
@@ -850,13 +848,14 @@ function NameDialog({
       >
         <OgInput ref={dialogFocus} label={label} value={v} onChange={(e) => setV(e.target.value)} hint={hint} error={err || undefined} />
       </form>
-    </OgDialog>
+    </SafeDialog>
   );
 }
 
 /** With `start` it uploads at once and only waits for an answer when something fails. */
 function UploadPanel({ items, start, prefix, onClose, onUploaded }: { items: Staged[]; start?: boolean; prefix: string; onClose: () => void; onUploaded: (n: number) => void }) {
   const [account] = useState(() => getAccount("storage"));
+  const [folder] = useState(prefix);
   const [rows, setRows] = useState(items);
   const [running, setRunning] = useState(false);
   const [done, setDone] = useState(0);
@@ -878,7 +877,7 @@ function UploadPanel({ items, start, prefix, onClose, onUploaded }: { items: Sta
     let ok = 0;
     for (const r of chosen) {
       try {
-        await upload(prefix + r.path, r.file, r.file.type || "application/octet-stream", account);
+        await upload(folder + r.path, r.file, r.file.type || "application/octet-stream", account);
         ok++;
       } catch (ex) {
         bad.push(r);
@@ -906,7 +905,7 @@ function UploadPanel({ items, start, prefix, onClose, onUploaded }: { items: Sta
       isForm
       {...askBeforeClose(close)}
       title={`Upload ${rows.length} file${rows.length === 1 ? "" : "s"}`}
-      description={<>Into <span className="font-mono">/{prefix}</span>. Files with the same path are overwritten. Empty folders aren't uploaded.</>}
+      description={<>Into <span className="font-mono">/{folder}</span>. Files with the same path are overwritten. Empty folders aren't uploaded.</>}
       footer={
         <>
           <span className="text-xs text-muted mr-auto self-center" role="status">
@@ -983,12 +982,12 @@ function ShareDialog({ keys, onClose, onToast }: { keys: string[]; onClose: () =
   };
 
   return (
-    <OgDialog
+    // Direct S3 links aren't listed under Share links, so keep the result dialog sticky until dismissed by its buttons.
+    <SafeDialog
       open
-      onOpenChange={(o) => !o && !busy && onClose()}
-      onCancel={(e) => {
-        if (busy) e.preventDefault();
-      }}
+      busy={busy}
+      sticky={!!out && kind === "s3"}
+      onOpenChange={(o) => !o && onClose()}
       title={keys.length === 1 ? `Share "${base(keys[0])}"` : `Share ${keys.length} files`}
     >
       {out ? (
@@ -1033,7 +1032,7 @@ function ShareDialog({ keys, onClose, onToast }: { keys: string[]; onClose: () =
           </OgButton>
         </div>
       )}
-    </OgDialog>
+    </SafeDialog>
   );
 }
 

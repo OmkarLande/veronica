@@ -36,6 +36,7 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
   const [next, setNext] = useState("");
   const [loadingOlder, setLoadingOlder] = useState(false);
   const page = useRef(0); // goes up on every first page, so a late older page isn't added to a newer list
+  const olderCtrl = useRef<AbortController | null>(null);
   const [graph, setGraph] = useState<TopologyGraph>({ servers: [], projects: [], services: [], databases: [] });
   const [retry, setRetry] = useState(0);
   const [err, setErr] = useState("");
@@ -48,6 +49,8 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
 
   useEffect(() => {
     const ctrl = new AbortController();
+    olderCtrl.current?.abort();
+    setLoadingOlder(false);
     Promise.all([
       loadAudit("", ctrl.signal),
       loadTopology(ctrl.signal).catch(() => ({
@@ -66,22 +69,27 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
       .catch((ex) => {
         if (!ctrl.signal.aborted) setErr(errorText(ex));
       });
-    return () => ctrl.abort();
+    return () => {
+      ctrl.abort();
+      olderCtrl.current?.abort();
+    };
   }, [refreshKey, retry]);
 
   const loadOlder = async () => {
+    if (loadingOlder || !next) return;
     const from = page.current;
+    const { signal } = (olderCtrl.current = new AbortController());
     setLoadingOlder(true);
     try {
-      const older = await loadAudit(next);
-      if (page.current !== from) return;
+      const older = await loadAudit(next, signal);
+      if (signal.aborted || page.current !== from) return;
       setEntries((es) => [...(es ?? []), ...older.entries]);
       setNext(older.next);
       setOlderErr("");
     } catch (ex) {
-      if (page.current === from) setOlderErr(errorText(ex));
+      if (!signal.aborted && page.current === from) setOlderErr(errorText(ex));
     } finally {
-      setLoadingOlder(false);
+      if (!signal.aborted) setLoadingOlder(false);
     }
   };
 

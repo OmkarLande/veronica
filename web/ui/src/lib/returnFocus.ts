@@ -22,9 +22,10 @@ export function returnFocus() {
     if (!openers.size) observer.disconnect();
     for (const el of back) if (lost()) focus(el);
     // The opener can be gone (a deleted row) or disabled. Behind an open dialog, main can't take focus.
-    if (!lost() || !back.some(Boolean)) return;
+    if (!lost()) return;
     const top = [...openers.keys()].filter((d) => (d as HTMLDialogElement).open).pop();
-    focus(top ? top.querySelector("[data-og-close]") : document.querySelector("main"));
+    if (top) focus(top.querySelector("[data-og-close]"));
+    else if (back.some(Boolean)) focus(document.querySelector("main"));
   };
   const observer = new MutationObserver(() => {
     const gone = [...openers.keys()].filter((d) => !d.isConnected).reverse();

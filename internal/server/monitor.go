@@ -284,7 +284,9 @@ func (s *Server) notifyProject(projectID string, ev notify.Event) {
 		template = p.Notify.Template
 	}
 	for _, c := range s.notes.Route(projectID, template, ev.Kind) {
+		s.sending.Add(1)
 		go func() {
+			defer s.sending.Add(-1)
 			defer func() {
 				if recover() != nil { // the panic value could hold a secret
 					log.Printf("notify %s: internal error\n%s", c.Name, debug.Stack())

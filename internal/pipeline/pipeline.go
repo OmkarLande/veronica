@@ -65,11 +65,12 @@ type EnqueueOpts struct {
 	Params   Params
 }
 
+// job is saved as JSON when Veronica stops while it waits.
 type job struct {
-	deployID  string
-	projectID string
-	rollback  string
-	params    Params
+	DeployID  string
+	ProjectID string
+	Rollback  string
+	Params    Params
 }
 
 type Engine struct {
@@ -85,9 +86,10 @@ type Engine struct {
 	onRouting func(context.Context) error
 	maxBuilds int
 
-	mu      sync.Mutex
-	queue   []job                // waiting, oldest first
-	running map[string]activeRun // by deployment ID
+	mu       sync.Mutex
+	queue    []job                // waiting, oldest first
+	running  map[string]activeRun // by deployment ID
+	draining bool                 // Veronica is stopping: start nothing new
 }
 
 // New returns an engine that runs up to maxBuilds jobs at once, and at least one.
@@ -183,7 +185,7 @@ func (e *Engine) Enqueue(projectID string, o EnqueueOpts) (store.Deployment, err
 	if full {
 		return d, errors.New("deploy queue is full")
 	}
-	e.queue = append(e.queue, job{deployID: d.ID, projectID: projectID, rollback: o.Rollback, params: o.Params})
+	e.queue = append(e.queue, job{DeployID: d.ID, ProjectID: projectID, Rollback: o.Rollback, Params: o.Params})
 	e.dispatch()
 	return d, nil
 }
@@ -200,13 +202,13 @@ func stagesFor(plan []planStage) []store.Stage {
 
 // run gets the project as dispatch saw it, so an edit can't move the run to another target.
 func (e *Engine) run(ctx context.Context, j job, p store.Project) {
-	d, err := e.store.Deployment(j.deployID)
+	d, err := e.store.Deployment(j.DeployID)
 	if err != nil {
 		return // trimmed from the history while it waited, or deleted with its project
 	}
-	f, err := os.OpenFile(e.LogPath(j.deployID), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	f, err := os.OpenFile(e.LogPath(j.DeployID), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
-		e.finish(j.deployID, err)
+		e.finish(j.DeployID, err)
 		return
 	}
 	closeLog := sync.OnceFunc(func() { f.Close() })
@@ -218,7 +220,7 @@ func (e *Engine) run(ctx context.Context, j job, p store.Project) {
 		log.add(r.password)
 	}
 	rc := &runCtx{e: e, j: j, p: p, cw: cw, log: log, mask: log, stages: slices.Clone(d.Stages)}
-	_ = e.store.UpdateDeployment(j.deployID, func(x *store.Deployment) { x.Status = "running" })
+	_ = e.store.UpdateDeployment(j.DeployID, func(x *store.Deployment) { x.Status = "running" })
 	fmt.Fprintf(log, "Build #%d · %s · %s mode", d.Number, p.Name, d.Mode)
 	if p.ServerID != "" {
 		fmt.Fprintf(log, " · server %s", p.ServerID)
@@ -247,7 +249,7 @@ func (e *Engine) run(ctx context.Context, j job, p store.Project) {
 	}
 	rc.save()
 	closeLog() // before the status says the job ended, so nobody finds the log still open
-	e.finish(j.deployID, err)
+	e.finish(j.DeployID, err)
 }
 
 func (rc *runCtx) runStages(ctx context.Context) (err error) {
@@ -297,7 +299,7 @@ func (rc *runCtx) started() {
 	if rc.e.OnStarted == nil {
 		return
 	}
-	if d, err := rc.e.store.Deployment(rc.j.deployID); err == nil {
+	if d, err := rc.e.store.Deployment(rc.j.DeployID); err == nil {
 		rc.e.OnStarted(d)
 	}
 }
@@ -319,7 +321,7 @@ type runCtx struct {
 
 func (rc *runCtx) save() {
 	st := append([]store.Stage(nil), rc.stages...)
-	_ = rc.e.store.UpdateDeployment(rc.j.deployID, func(d *store.Deployment) { d.Stages = st })
+	_ = rc.e.store.UpdateDeployment(rc.j.DeployID, func(d *store.Deployment) { d.Stages = st })
 }
 
 // setPlan replaces not-yet-started stages with a new plan (after the
@@ -392,13 +394,13 @@ func (rc *runCtx) env() map[string]string {
 			out[k] = v
 		}
 	}
-	for k, v := range rc.j.params.Env {
+	for k, v := range rc.j.Params.Env {
 		out[k] = v
 	}
 	return out
 }
 
-func (rc *runCtx) branch() string { return firstNonEmpty(rc.j.params.Branch, rc.p.Branch) }
+func (rc *runCtx) branch() string { return firstNonEmpty(rc.j.Params.Branch, rc.p.Branch) }
 
 // ---------------------------------------------------------------- helpers
 

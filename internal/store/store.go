@@ -258,6 +258,13 @@ type diskState struct {
 	Servers     []*Server     `json:"servers"`
 	Shares      []*Share      `json:"shares,omitempty"`
 	Accounts    []diskAccount `json:"accounts,omitempty"`
+	Queue       []QueuedJob   `json:"queue,omitempty"`
+}
+
+// QueuedJob is a build that waited when Veronica stopped.
+type QueuedJob struct {
+	DeployID string `json:"deployId"`
+	Data     string `json:"data"` // encrypted on disk: a build's parameters can hold secrets
 }
 
 type Store struct {
@@ -274,6 +281,7 @@ type Store struct {
 	servers     []*Server
 	shares      []*Share
 	accounts    []*Account
+	queue       []QueuedJob // as on disk
 }
 
 var ErrNotFound = errors.New("not found")
@@ -345,6 +353,7 @@ func Open(dataDir string, keys *secure.Keys) (*Store, error) {
 	s.backups = d.Backups
 	s.servers = d.Servers
 	s.shares = d.Shares
+	s.queue = d.Queue
 	for _, da := range d.Accounts {
 		a := da.Account
 		if a.Secret, err = keys.Decrypt(da.SecretEnc); err != nil {
@@ -369,9 +378,11 @@ func Open(dataDir string, keys *secure.Keys) (*Store, error) {
 	}
 	// Anything left "running" after a restart was interrupted: close it, stage included,
 	// so the UI doesn't keep a timer ticking on it. Also repairs records an older
-	// version left failed but with a stage still "running".
+	// version left failed but with a stage still "running". Queued ones stay when their
+	// job was saved: the pipeline picks them up again.
 	for _, dep := range s.deployments {
-		if dep.Status == "running" || dep.Status == "queued" {
+		saved := slices.ContainsFunc(s.queue, func(q QueuedJob) bool { return q.DeployID == dep.ID })
+		if dep.Status == "running" || dep.Status == "queued" && !saved {
 			dep.Status, dep.Error = "failed", "interrupted by Veronica restart"
 			changed = true
 		}
@@ -443,6 +454,7 @@ func (s *Store) save() error {
 	d.Backups = s.backups
 	d.Servers = s.servers
 	d.Shares = s.shares
+	d.Queue = s.queue
 	for _, a := range s.accounts {
 		da := diskAccount{Account: *a}
 		if da.SecretEnc, err = s.keys.Encrypt(a.Secret); err != nil {
@@ -656,6 +668,41 @@ func (s *Store) UpdateDeployment(id string, fn func(*Deployment)) error {
 		}
 	}
 	return ErrNotFound
+}
+
+// SaveQueue replaces the saved build queue.
+func (s *Store) SaveQueue(jobs []QueuedJob) error {
+	enc := make([]QueuedJob, len(jobs))
+	for i, j := range jobs {
+		data, err := s.keys.Encrypt(j.Data)
+		if err != nil {
+			return err
+		}
+		enc[i] = QueuedJob{j.DeployID, data}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.queue = enc
+	return s.save()
+}
+
+// TakeQueue returns the saved build queue and clears it. The jobs count even with an
+// error: one that can't be decrypted has no Data.
+func (s *Store) TakeQueue() ([]QueuedJob, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.queue) == 0 {
+		return nil, nil
+	}
+	var errs error
+	jobs := make([]QueuedJob, len(s.queue))
+	for i, j := range s.queue {
+		data, err := s.keys.Decrypt(j.Data)
+		errs = errors.Join(errs, err)
+		jobs[i] = QueuedJob{j.DeployID, data}
+	}
+	s.queue = nil
+	return jobs, errors.Join(errs, s.save())
 }
 
 func (s *Store) Deployment(id string) (Deployment, error) {

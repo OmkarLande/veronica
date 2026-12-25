@@ -2,6 +2,8 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"path"
@@ -52,13 +54,17 @@ func (t target) overlaps(o target) bool {
 // for older waiting jobs with an overlapping target, which keeps them in order.
 // The caller holds e.mu.
 func (e *Engine) dispatch() {
+	if e.draining {
+		e.saveQueue()
+		return
+	}
 	var busy []target
 	for _, r := range e.running {
 		busy = append(busy, r.target)
 	}
 	var waiting []job
 	for _, j := range e.queue {
-		p, err := e.store.Project(j.projectID)
+		p, err := e.store.Project(j.ProjectID)
 		if err != nil {
 			continue // deleted while the job waited, and its deployments with it
 		}
@@ -70,25 +76,81 @@ func (e *Engine) dispatch() {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
-		e.running[j.deployID] = activeRun{cancel, t}
+		e.running[j.DeployID] = activeRun{cancel, t}
 		go func() {
 			defer func() {
 				// run handles a panic in the stages; this one is from around them,
 				// such as a notification.
 				if recover() != nil {
-					log.Printf("build %s: internal error\n%s", j.deployID, debug.Stack())
-					e.failUnfinished(j.deployID)
+					log.Printf("build %s: internal error\n%s", j.DeployID, debug.Stack())
+					e.failUnfinished(j.DeployID)
 				}
 				cancel()
 				e.mu.Lock()
 				defer e.mu.Unlock()
-				delete(e.running, j.deployID)
+				delete(e.running, j.DeployID)
 				e.dispatch()
 			}()
 			e.run(ctx, j, p)
 		}()
 	}
 	e.queue = waiting
+}
+
+// Drain stops starting jobs and waits for the running ones, until ctx ends. Waiting jobs
+// are saved right away, for Resume after the restart. It returns how many still run.
+func (e *Engine) Drain(ctx context.Context) int {
+	e.mu.Lock()
+	e.draining = true
+	e.saveQueue()
+	e.mu.Unlock()
+	for {
+		e.mu.Lock()
+		n := len(e.running)
+		e.mu.Unlock()
+		if n == 0 {
+			return 0
+		}
+		select {
+		case <-ctx.Done():
+			return n
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+// saveQueue is called with e.mu held.
+func (e *Engine) saveQueue() {
+	saved := make([]store.QueuedJob, len(e.queue))
+	for i, j := range e.queue {
+		data, _ := json.Marshal(j)
+		saved[i] = store.QueuedJob{DeployID: j.DeployID, Data: string(data)}
+	}
+	if err := e.store.SaveQueue(saved); err != nil {
+		log.Printf("could not save the build queue: %v", err)
+	}
+}
+
+// Resume queues the jobs that waited when Veronica stopped. An unreadable one fails
+// without holding up the rest.
+func (e *Engine) Resume() error {
+	saved, errs := e.store.TakeQueue()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, q := range saved {
+		if d, _ := e.store.Deployment(q.DeployID); d.Status != "queued" {
+			continue // cancelled just before Veronica was killed
+		}
+		var j job
+		if err := json.Unmarshal([]byte(q.Data), &j); err != nil {
+			errs = errors.Join(errs, err)
+			e.failUnfinished(q.DeployID)
+			continue
+		}
+		e.queue = append(e.queue, j)
+	}
+	e.dispatch()
+	return errs
 }
 
 // failUnfinished ends a deployment whose run panicked before it saved a final status.
@@ -116,7 +178,7 @@ func (e *Engine) Cancel(deployID string) bool {
 		r.cancel()
 		return true
 	}
-	i := slices.IndexFunc(e.queue, func(j job) bool { return j.deployID == deployID })
+	i := slices.IndexFunc(e.queue, func(j job) bool { return j.DeployID == deployID })
 	if i < 0 {
 		return false
 	}

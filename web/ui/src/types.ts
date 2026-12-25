@@ -81,7 +81,7 @@ export interface Deployment {
   message: string;
   image: string;
   prevCommit?: string;
-  status: "queued" | "running" | "success" | "failed";
+  status: "queued" | "running" | "success" | "failed" | "cancelled";
   error?: string;
   createdAt: string;
   finishedAt?: string;

@@ -3,15 +3,17 @@
 package templates
 
 import (
+	"cmp"
 	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/OmkarLande/veronica/internal/dockerx"
@@ -47,11 +49,8 @@ func List() []Template {
 			out = append(out, t)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Category != out[j].Category {
-			return out[i].Category < out[j].Category
-		}
-		return out[i].Name < out[j].Name
+	slices.SortFunc(out, func(a, b Template) int {
+		return cmp.Or(cmp.Compare(a.Category, b.Category), cmp.Compare(a.Name, b.Name))
 	})
 	return out
 }
@@ -84,14 +83,9 @@ func Install(id, dir string, builtins, values map[string]string) (map[string]str
 		return nil, err
 	}
 	final := map[string]string{}
-	for k, v := range builtins {
-		final[k] = v
-	}
+	maps.Copy(final, builtins)
 	for _, f := range t.Fields {
-		v := strings.TrimSpace(values[f.Key])
-		if v == "" {
-			v = f.Default
-		}
+		v := cmp.Or(strings.TrimSpace(values[f.Key]), f.Default)
 		if v == "" && f.Generate {
 			v = secure.RandomToken(16)
 		}
@@ -115,15 +109,10 @@ func Install(id, dir string, builtins, values map[string]string) (map[string]str
 // WriteEnvFile writes KEY='value' lines (0600). Values cannot contain
 // newlines or single quotes.
 func WriteEnvFile(path string, vals map[string]string) error {
-	keys := make([]string, 0, len(vals))
-	for k := range vals {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
 	var b strings.Builder
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(vals)) {
 		v := vals[k]
-		if !validEnvKey(k) {
+		if !ValidEnvKey(k) {
 			return fmt.Errorf("invalid variable name %q", k)
 		}
 		if strings.ContainsAny(v, "\n\r'") {
@@ -139,7 +128,7 @@ func WriteEnvFile(path string, vals map[string]string) error {
 func WriteEnvFileRaw(path string, vals map[string]string) error {
 	var b strings.Builder
 	for k, v := range vals {
-		if !validEnvKey(k) {
+		if !ValidEnvKey(k) {
 			return fmt.Errorf("invalid variable name %q", k)
 		}
 		if strings.ContainsAny(v, "\n\r") {
@@ -151,9 +140,7 @@ func WriteEnvFileRaw(path string, vals map[string]string) error {
 }
 
 // ValidEnvKey reports whether k is a usable environment variable name.
-func ValidEnvKey(k string) bool { return validEnvKey(k) }
-
-func validEnvKey(k string) bool {
+func ValidEnvKey(k string) bool {
 	if k == "" {
 		return false
 	}

@@ -1,12 +1,13 @@
 package server
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
 	"path"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/OmkarLande/veronica/internal/pipeline"
@@ -36,8 +37,6 @@ func (s *Server) registerCloud(api *apiMux) {
 	api.route("POST /api/render/services/{id}/rollback/{did}", need(team.InfraManage, global), s.renderAction)
 	api.route("DELETE /api/render/services/{id}", need(team.InfraManage, global), s.renderDelete) // dashboard only: no MCP tool on purpose
 }
-
-// ---------- vercel controls ----------
 
 func (s *Server) vercelPause(w http.ResponseWriter, r *http.Request) {
 	pid := r.PathValue("pid")
@@ -112,8 +111,6 @@ func (s *Server) vercelDelete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
-// ---------- vercel -> VPS migration ----------
-
 type migrationEnv struct {
 	Key      string   `json:"key"`
 	Targets  []string `json:"targets"`
@@ -151,7 +148,7 @@ func (s *Server) buildMigrationPlan(r *http.Request, pid string) (migrationPlan,
 	}
 	p := migrationPlan{ProjectDetail: d, Domains: doms, Env: []migrationEnv{}, Missing: []string{}, Warnings: []string{}}
 	p.Name = slugName(d.Name)
-	p.Branch = first(d.ProductionBranch, "main")
+	p.Branch = cmp.Or(d.ProductionBranch, "main")
 	var note string
 	p.Preset, p.Port, p.Output, note = pipeline.PresetFor(d.Framework)
 	if d.OutputDirectory != "" && p.Preset == "static" {
@@ -163,7 +160,7 @@ func (s *Server) buildMigrationPlan(r *http.Request, pid string) (migrationPlan,
 	if d.RepoType == "github" && d.Repo != "" {
 		p.RepoURL = "https://github.com/" + d.Repo
 	} else {
-		p.Warnings = append(p.Warnings, "Only GitHub-linked projects can be migrated (this one is "+first(d.RepoType, "not linked to git")+").")
+		p.Warnings = append(p.Warnings, "Only GitHub-linked projects can be migrated (this one is "+cmp.Or(d.RepoType, "not linked to git")+").")
 	}
 	for _, e := range envs {
 		if !e.ForTarget("production") {
@@ -234,11 +231,9 @@ func (s *Server) vercelMigrate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "only GitHub-linked Vercel projects can be migrated")
 		return
 	}
-	in.BuildCommand = strings.TrimSpace(first(in.BuildCommand, plan.BuildCommand))
-	in.OutputDir = strings.Trim(strings.TrimSpace(first(in.OutputDir, plan.Output)), "/")
-	if in.Preset == "" {
-		in.Preset = plan.Preset
-	}
+	in.BuildCommand = strings.TrimSpace(cmp.Or(in.BuildCommand, plan.BuildCommand))
+	in.OutputDir = strings.Trim(strings.TrimSpace(cmp.Or(in.OutputDir, plan.Output)), "/")
+	in.Preset = cmp.Or(in.Preset, plan.Preset)
 	if in.Preset != "static" {
 		in.OutputDir = ""
 	} else if in.OutputDir == "" {
@@ -248,9 +243,7 @@ func (s *Server) vercelMigrate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if in.Port == 0 {
-		in.Port = plan.Port
-	}
+	in.Port = cmp.Or(in.Port, plan.Port)
 	env := map[string]string{}
 	for _, e := range envs {
 		if e.Readable && e.ForTarget("production") {
@@ -274,8 +267,8 @@ func (s *Server) vercelMigrate(w http.ResponseWriter, r *http.Request) {
 	}
 	root := strings.Trim(plan.RootDirectory, "/")
 	pin := projectInput{
-		Name: first(in.Name, plan.Name), RepoURL: plan.RepoURL, Branch: first(in.Branch, plan.Branch),
-		Context: first(root, "."), Dockerfile: path.Join(root, "Dockerfile"),
+		Name: cmp.Or(in.Name, plan.Name), RepoURL: plan.RepoURL, Branch: cmp.Or(in.Branch, plan.Branch),
+		Context: cmp.Or(root, "."), Dockerfile: path.Join(root, "Dockerfile"),
 		Port: in.Port, Domain: in.Domain, ServerID: in.ServerID, Mode: "image", Env: env,
 	}
 	p, code, err := s.newProject(r, pin, func(p *store.Project) {
@@ -285,8 +278,8 @@ func (s *Server) vercelMigrate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, code, err.Error())
 		return
 	}
-	s.record(r, "vercel.migrate", p.Name, fmt.Sprintf("from Vercel %s, preset %s, %d env vars copied", plan.ProjectDetail.Name, first(p.Preset, "repo Dockerfile"), len(env)))
-	sort.Strings(missing)
+	s.record(r, "vercel.migrate", p.Name, fmt.Sprintf("from Vercel %s, preset %s, %d env vars copied", plan.ProjectDetail.Name, cmp.Or(p.Preset, "repo Dockerfile"), len(env)))
+	slices.Sort(missing)
 	writeJSON(w, map[string]any{"project": s.view(p), "copiedEnv": len(env), "missingEnv": missing})
 }
 
@@ -300,17 +293,6 @@ func slugName(name string) string {
 	}
 	return s
 }
-
-func first(v ...string) string {
-	for _, s := range v {
-		if s != "" {
-			return s
-		}
-	}
-	return ""
-}
-
-// ---------- render ----------
 
 func (s *Server) renderErr(w http.ResponseWriter, err error) {
 	code := http.StatusBadGateway

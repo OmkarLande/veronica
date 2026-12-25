@@ -8,6 +8,7 @@ package dbx
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -67,11 +68,6 @@ func (r *Runner) ctxFor(ctx context.Context, c store.DBConn) context.Context {
 	return dockerx.WithHost(ctx, HostFor(c.ServerID))
 }
 
-// ---------------------------------------------------------------- agent
-
-// QueryResult is the agent's response, passed through to the UI.
-type QueryResult = json.RawMessage
-
 type agentConn struct {
 	Kind     string `json:"kind"`
 	Host     string `json:"host"`
@@ -104,7 +100,6 @@ func (r *Runner) Schema(ctx context.Context, c store.DBConn, onlyReader bool) (j
 	return r.agent(r.ctxFor(ctx, c), c, agentReq{Op: "schema", Conn: toAgent(c), ReadOnly: true, OnlyReader: onlyReader})
 }
 
-// Ping checks the connection.
 func (r *Runner) Ping(ctx context.Context, c store.DBConn) error { return r.ping(ctx, c, false) }
 
 // CheckReader fails unless the connection works and its database user can't write.
@@ -225,8 +220,6 @@ func (r *Runner) ensureAgent(ctx context.Context) (string, error) {
 	return tag, nil
 }
 
-// ---------------------------------------------------------------- dumps
-
 // Dump streams a gzipped logical dump into w.
 func (r *Runner) Dump(ctx context.Context, c store.DBConn, w io.Writer) error {
 	if err := os.MkdirAll(r.TmpDir, 0o700); err != nil {
@@ -241,16 +234,8 @@ func (r *Runner) Dump(ctx context.Context, c store.DBConn, w io.Writer) error {
 
 	switch c.Kind {
 	case "postgres":
-		port := c.Port
-		if port == 0 {
-			port = 5432
-		}
-		ssl := c.SSLMode
-		if ssl == "" {
-			ssl = "prefer"
-		}
-		env := [][2]string{{"PGHOST", c.Host}, {"PGPORT", fmt.Sprint(port)}, {"PGUSER", c.User}, {"PGPASSWORD", c.Password},
-			{"PGDATABASE", c.Database}, {"PGSSLMODE", ssl}, {"PGCONNECT_TIMEOUT", "10"}, {"PGAPPNAME", "veronica-backup"}}
+		env := [][2]string{{"PGHOST", c.Host}, {"PGPORT", fmt.Sprint(cmp.Or(c.Port, 5432))}, {"PGUSER", c.User}, {"PGPASSWORD", c.Password},
+			{"PGDATABASE", c.Database}, {"PGSSLMODE", cmp.Or(c.SSLMode, "prefer")}, {"PGCONNECT_TIMEOUT", "10"}, {"PGAPPNAME", "veronica-backup"}}
 		var b strings.Builder
 		for _, kv := range env {
 			if strings.ContainsAny(kv[1], "\n\r") {
@@ -264,16 +249,12 @@ func (r *Runner) Dump(ctx context.Context, c store.DBConn, w io.Writer) error {
 		args = append(args, "--env-file", credPath, PostgresImage,
 			"pg_dump", "--no-owner", "--no-privileges", "--clean", "--if-exists")
 	case "mysql":
-		port := c.Port
-		if port == 0 {
-			port = 3306
-		}
 		if strings.ContainsAny(c.Host+c.User+c.Password, "\n\r") {
 			return errors.New("connection fields may not contain newlines")
 		}
 		// Env file is read by the local docker CLI, so this works on remote
 		// servers too (no bind mount). Only options mysqldump understands.
-		env := fmt.Sprintf("MYSQL_HOST=%s\nMYSQL_TCP_PORT=%d\nMYSQL_PWD=%s\n", c.Host, port, c.Password)
+		env := fmt.Sprintf("MYSQL_HOST=%s\nMYSQL_TCP_PORT=%d\nMYSQL_PWD=%s\n", c.Host, cmp.Or(c.Port, 3306), c.Password)
 		if err := os.WriteFile(credPath, []byte(env), 0o600); err != nil {
 			return err
 		}
@@ -299,8 +280,6 @@ func (r *Runner) Dump(ctx context.Context, c store.DBConn, w io.Writer) error {
 	}
 	return gz.Close()
 }
-
-// ---------------------------------------------------------------- helpers
 
 func cleanErr(stderr string, err error) string {
 	s := strings.TrimSpace(stderr)
@@ -333,11 +312,7 @@ type limitBuf struct {
 
 func (l *limitBuf) Write(p []byte) (int, error) {
 	if room := l.max - l.Len(); room > 0 {
-		if len(p) > room {
-			l.Buffer.Write(p[:room])
-		} else {
-			l.Buffer.Write(p)
-		}
+		l.Buffer.Write(p[:min(len(p), room)])
 	}
 	return len(p), nil
 }

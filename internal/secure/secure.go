@@ -109,16 +109,20 @@ func sign(key []byte, s string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
+func (k *Keys) gcm() (cipher.AEAD, error) {
+	block, err := aes.NewCipher(k.enc)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
 // Encrypt seals plaintext with AES-256-GCM and returns "v1:<base64>".
 func (k *Keys) Encrypt(plain string) (string, error) {
 	if plain == "" {
 		return "", nil
 	}
-	block, err := aes.NewCipher(k.enc)
-	if err != nil {
-		return "", err
-	}
-	gcm, err := cipher.NewGCM(block)
+	gcm, err := k.gcm()
 	if err != nil {
 		return "", err
 	}
@@ -141,11 +145,7 @@ func (k *Keys) Decrypt(s string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	block, err := aes.NewCipher(k.enc)
-	if err != nil {
-		return "", err
-	}
-	gcm, err := cipher.NewGCM(block)
+	gcm, err := k.gcm()
 	if err != nil {
 		return "", err
 	}

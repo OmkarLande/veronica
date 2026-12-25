@@ -368,7 +368,7 @@ func TestDeployBranches(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		for range 200 {
+		for range 1200 {
 			if !slices.ContainsFunc(s.store.Deployments("mine", 0), func(d store.Deployment) bool { return d.Status == "queued" || d.Status == "running" }) {
 				return
 			}

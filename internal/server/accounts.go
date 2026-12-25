@@ -43,12 +43,15 @@ func (s *Server) account(r *http.Request, kind string) store.Account {
 }
 
 func (s *Server) vercelClient(r *http.Request) *vercel.Client {
-	a := s.account(r, "vercel")
-	return &vercel.Client{Token: a.Secret, TeamID: a.TeamID}
+	return vercelFor(s.account(r, "vercel"))
 }
 
 func (s *Server) renderClient(r *http.Request) *render.Client {
 	return &render.Client{Token: s.account(r, "render").Secret}
+}
+
+func vercelFor(a store.Account) *vercel.Client {
+	return &vercel.Client{Token: a.Secret, TeamID: a.TeamID}
 }
 
 func s3Client(a store.Account) *s3.Client {
@@ -222,7 +225,7 @@ func (s *Server) accountTest(w http.ResponseWriter, r *http.Request) {
 	fail := func(err error) { writeErr(w, http.StatusBadGateway, err.Error()) }
 	switch a.Kind {
 	case "vercel":
-		u, err := (&vercel.Client{Token: a.Secret, TeamID: a.TeamID}).User(ctx)
+		u, err := vercelFor(a).User(ctx)
 		if err != nil {
 			fail(err)
 			return

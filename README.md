@@ -88,6 +88,7 @@ All settings live in `deploy/.env` (see [`deploy/.env.example`](deploy/.env.exam
 | `VERONICA_HOOKS_DOMAIN` | Public domain that only serves webhooks, `/mcp` and OAuth |
 | `VERONICA_ACME_EMAIL` | Let's Encrypt contact |
 | `VERONICA_IMAGE` | Image to run (default `ghcr.io/omkarlande/veronica:latest`) |
+| `VERONICA_MAX_BUILDS` | How many builds may run at once (default 2). Builds of the same project always run one after another |
 | `TZ` | Timezone for backup schedules (default UTC) |
 
 Everything else (S3, Vercel, Render, GitHub token, notification channels, servers) is set in the dashboard under **Settings**. A project can have its own notification channels, added on its page: its alerts then go only to those, not the global ones. It can also switch events on or off and set its own message template; anything it leaves on default follows Settings.
@@ -134,7 +135,7 @@ Found a vulnerability? Please open a private security advisory on GitHub instead
 
 1. **Projects → New project.** Repo URL, branch, the port your app listens on, a domain, and optionally a test image and command (e.g. `golang:1.24` + `go test ./...`).
 2. For a private repo, add a fine-grained GitHub token with read-only **Contents** access (per project, or globally in Settings).
-3. **Webhook** → paste the URL and secret into the repo's *Settings → Webhooks* (content type `application/json`, push events).
+3. **Webhook** → paste the URL and secret into the repo's *Settings → Webhooks* (content type `application/json`, push events). A redelivery within 24 hours returns the first deployment instead of building again. API clients get the same for deploys and rollbacks by sending an `Idempotency-Key` header.
 4. Push to the branch and watch the live log.
 
 The repo needs a `Dockerfile`, or pick a preset (`nextjs`, `static`, `node`) and Veronica writes one. Veronica passes `PORT=<port>`. Apps reach services by container name on the `veronica` network, e.g. `postgres://app:PASS@vero-svc-pg:5432/app`.

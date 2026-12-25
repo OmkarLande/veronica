@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,7 +39,7 @@ func (s *Server) serverCtx(ctx context.Context, id string) (context.Context, err
 	return dockerx.WithHost(ctx, servers.DockerHost(id)), nil
 }
 
-// serverOf resolves ?server= (or "" for local) and validates it.
+// serverParam resolves ?server= (or "" for local) and validates it.
 func (s *Server) serverParam(w http.ResponseWriter, r *http.Request) (string, context.Context, bool) {
 	id := r.URL.Query().Get("server")
 	if id == servers.LocalID {
@@ -145,13 +146,9 @@ func (s *Server) createServer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	confirmed := map[string]bool{}
-	for _, f := range in.Fingerprints {
-		confirmed[f] = true
-	}
 	sv := store.Server{ID: secure.RandomToken(4), Name: in.Name, Host: in.Host, Port: in.Port, User: in.User, Network: in.Network, CreatedAt: time.Now().UTC()}
 	for _, k := range keys {
-		if confirmed[k.Fingerprint] {
+		if slices.Contains(in.Fingerprints, k.Fingerprint) {
 			sv.HostKeys = append(sv.HostKeys, k.Line)
 			sv.Fingerprints = append(sv.Fingerprints, k.Type+" "+k.Fingerprint)
 		}
@@ -238,11 +235,7 @@ func (s *Server) testServer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) serverNetworks(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if id == servers.LocalID {
-		id = ""
-	}
-	ctx, err := s.serverCtx(r.Context(), id)
+	ctx, err := s.serverCtx(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "server not found")
 		return

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"html/template"
 	"net/http"
@@ -144,8 +145,6 @@ func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
-// ---------------------------------------------------------------- consent
-
 type authParams struct {
 	ClientID, RedirectURI, State, Challenge, Method, Scope, Resource string
 }
@@ -176,22 +175,12 @@ func (s *Server) checkFormToken(p authParams, tok string) bool {
 }
 
 func secureEqual(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	var v byte
-	for i := 0; i < len(a); i++ {
-		v |= a[i] ^ b[i]
-	}
-	return v == 0
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
-// validate returns the client or a human-readable problem. Problems with the
+// validateAuth returns the client or a human-readable problem. Problems with the
 // client or redirect URI are shown on the page, never redirected.
-func (s *Server) validateAuth(p authParams, responseType string) (*oauthClientView, string) {
-	if responseType != "code" {
-		return nil, "Unsupported response_type (only \"code\")."
-	}
+func (s *Server) validateAuth(p authParams) (*oauthClientView, string) {
 	c, ok := s.oauth.Client(p.ClientID)
 	if !ok {
 		return nil, "Unknown client. Remove the connector and add it again."
@@ -252,7 +241,7 @@ type consentData struct {
 func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, p authParams, d consentData, status int) {
 	a, signedIn := s.session(r)
 	if d.Problem == "" {
-		d.Client, d.Problem = s.validateAuth(p, "code")
+		d.Client, d.Problem = s.validateAuth(p)
 	}
 	if d.Problem == "" && signedIn && a.User.MustSetUpTwoFactor() {
 		d.Problem = needsTwoFactor
@@ -294,7 +283,7 @@ func (s *Server) oauthAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := readAuthParams(r.PostForm)
-	if _, prob := s.validateAuth(p, "code"); prob != "" {
+	if _, prob := s.validateAuth(p); prob != "" {
 		s.renderConsent(w, r, p, consentData{Problem: prob}, http.StatusBadRequest)
 		return
 	}
@@ -352,8 +341,6 @@ func (s *Server) oauthAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	s.audit.Write(audit.Entry{User: user.Username, UserID: user.ID, IP: clientIP(r), Action: "oauth.authorize", Target: c.Name, Detail: scope})
 	redirect(url.Values{"code": {code}})
 }
-
-// ---------------------------------------------------------------- settings API
 
 func (s *Server) listConnectedApps(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"apps": s.oauth.Connected(actorOf(r).User.ID), "mcpUrl": s.apiBase(r) + "/mcp"})

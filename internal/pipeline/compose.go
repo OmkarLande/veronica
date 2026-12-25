@@ -121,7 +121,7 @@ func (rc *runCtx) runCompose(ctx context.Context) error {
 	err := rc.composeStages(ctx, cs)
 	if err != nil && cs.target == "" && cs.serverChanged && shaRe.MatchString(cs.prev) && !errors.Is(ctx.Err(), context.Canceled) {
 		rc.failRunning(err)
-		rc.skipPending()
+		skipPending(rc.stages)
 		if rerr := rc.composeRestore(ctx, cs); rerr != nil {
 			return fmt.Errorf("%v; restoring %s also failed: %v", err, short(cs.prev), rerr)
 		}

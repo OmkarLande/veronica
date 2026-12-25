@@ -134,8 +134,6 @@ func (s *Server) deny(w http.ResponseWriter, r *http.Request, p team.Perm, id, n
 	return true
 }
 
-// ---------- what a person can see ----------
-
 func (s *Server) projectsFor(r *http.Request) []store.Project {
 	return visible(r, team.ProjectView, s.store.Projects(), func(p store.Project) string { return p.ID })
 }

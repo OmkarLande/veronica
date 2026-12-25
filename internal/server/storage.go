@@ -1,6 +1,8 @@
 package server
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -103,6 +105,15 @@ func (s *Server) storageList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"bucket": cl.Bucket, "prefix": prefix, "folders": dirs, "files": files, "next": next})
 }
 
+// fileKey answers 400 unless key names a file (not a folder).
+func fileKey(w http.ResponseWriter, key string) bool {
+	if storageKey(key) != nil || strings.HasSuffix(key, "/") {
+		writeErr(w, http.StatusBadRequest, "key must be a file")
+		return false
+	}
+	return true
+}
+
 // storageText returns an object as UTF-8 text (for the editor and MCP).
 func (s *Server) storageText(w http.ResponseWriter, r *http.Request) {
 	cl := s.storageReady(w, r)
@@ -110,8 +121,7 @@ func (s *Server) storageText(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := r.URL.Query().Get("key")
-	if err := storageKey(key); err != nil || strings.HasSuffix(key, "/") {
-		writeErr(w, http.StatusBadRequest, "key must be a file")
+	if !fileKey(w, key) {
 		return
 	}
 	resp, err := cl.Get(r.Context(), key)
@@ -129,7 +139,7 @@ func (s *Server) storageText(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusRequestEntityTooLarge, "file is over 1 MB: download it instead")
 		return
 	}
-	if !utf8.Valid(b) || strings.IndexByte(string(b), 0) >= 0 {
+	if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
 		writeErr(w, http.StatusUnsupportedMediaType, "not a text file: download it instead")
 		return
 	}
@@ -137,12 +147,7 @@ func (s *Server) storageText(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) put(w http.ResponseWriter, r *http.Request, cl *s3.Client, key, ctype string, body []byte) {
-	if ctype == "" {
-		ctype = mime.TypeByExtension(path.Ext(key))
-	}
-	if ctype == "" {
-		ctype = "application/octet-stream"
-	}
+	ctype = cmp.Or(ctype, mime.TypeByExtension(path.Ext(key)), "application/octet-stream")
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 	if err := cl.PutBytes(ctx, key, body, ctype); err != nil {
@@ -163,8 +168,7 @@ func (s *Server) storagePutText(w http.ResponseWriter, r *http.Request) {
 		Content     string `json:"content"`
 		ContentType string `json:"contentType"`
 	}
-	if err := storageKey(key); err != nil || strings.HasSuffix(key, "/") {
-		writeErr(w, http.StatusBadRequest, "key must be a file")
+	if !fileKey(w, key) {
 		return
 	}
 	if err := decode(r, &in); err != nil {
@@ -204,8 +208,7 @@ func (s *Server) storageGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := r.URL.Query().Get("key")
-	if err := storageKey(key); err != nil || strings.HasSuffix(key, "/") {
-		writeErr(w, http.StatusBadRequest, "key must be a file")
+	if !fileKey(w, key) {
 		return
 	}
 	s.streamObject(w, r, cl, key, r.URL.Query().Get("download") == "1")
@@ -219,10 +222,7 @@ func (s *Server) streamObject(w http.ResponseWriter, r *http.Request, cl *s3.Cli
 	}
 	defer resp.Body.Close()
 	h := w.Header()
-	ct := resp.Header.Get("Content-Type")
-	if ct == "" {
-		ct = "application/octet-stream"
-	}
+	ct := cmp.Or(resp.Header.Get("Content-Type"), "application/octet-stream")
 	h.Set("Content-Type", ct)
 	if cl := resp.Header.Get("Content-Length"); cl != "" {
 		h.Set("Content-Length", cl)

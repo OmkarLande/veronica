@@ -6,7 +6,6 @@ import (
 
 	"github.com/OmkarLande/veronica/internal/notify"
 	"github.com/OmkarLande/veronica/internal/render"
-	"github.com/OmkarLande/veronica/internal/vercel"
 )
 
 // Vercel and Render build alerts. Veronica doesn't run those builds, so while one of
@@ -63,7 +62,7 @@ func (s *Server) watchCloud() {
 func (s *Server) cloudBuilds(ctx context.Context) []cloudBuild {
 	var out []cloudBuild
 	for _, a := range s.store.Accounts("vercel") {
-		ds, err := (&vercel.Client{Token: a.Secret, TeamID: a.TeamID}).Deployments(ctx, "", 20)
+		ds, err := vercelFor(a).Deployments(ctx, "", 20)
 		if err != nil {
 			continue
 		}

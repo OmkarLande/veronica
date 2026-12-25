@@ -4,6 +4,7 @@ package vercel
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -202,15 +204,9 @@ func (c *Client) Deployments(ctx context.Context, projectID string, limit int) (
 	out := make([]Deployment, 0, len(r.Deployments))
 	for _, d := range r.Deployments {
 		dep := Deployment{
-			ID: first(d.UID, d.ID), Name: d.Name, URL: d.URL, State: first(d.State, d.ReadyState),
-			Target: d.Target, Created: d.Created, InspectorURL: d.InspectorURL, Creator: d.Creator.Username,
+			ID: cmp.Or(d.UID, d.ID), Name: d.Name, URL: d.URL, State: cmp.Or(d.State, d.ReadyState),
+			Target: cmp.Or(d.Target, "preview"), Created: cmp.Or(d.Created, d.CreatedAt), InspectorURL: d.InspectorURL, Creator: d.Creator.Username,
 			RollbackCandidate: d.IsRollback,
-		}
-		if dep.Created == 0 {
-			dep.Created = d.CreatedAt
-		}
-		if dep.Target == "" {
-			dep.Target = "preview"
 		}
 		dep.Branch, _ = d.Meta["githubCommitRef"].(string)
 		dep.Commit, _ = d.Meta["githubCommitSha"].(string)
@@ -281,14 +277,14 @@ type ProjectDetail struct {
 
 func (c *Client) Project(ctx context.Context, projectID string) (ProjectDetail, error) {
 	var r struct {
-		ID              string  `json:"id"`
-		Name            string  `json:"name"`
-		Framework       *string `json:"framework"`
-		RootDirectory   *string `json:"rootDirectory"`
-		BuildCommand    *string `json:"buildCommand"`
-		InstallCommand  *string `json:"installCommand"`
-		OutputDirectory *string `json:"outputDirectory"`
-		NodeVersion     string  `json:"nodeVersion"`
+		ID              string `json:"id"`
+		Name            string `json:"name"`
+		Framework       string `json:"framework"`
+		RootDirectory   string `json:"rootDirectory"`
+		BuildCommand    string `json:"buildCommand"`
+		InstallCommand  string `json:"installCommand"`
+		OutputDirectory string `json:"outputDirectory"`
+		NodeVersion     string `json:"nodeVersion"`
 		Link            struct {
 			Type             string `json:"type"`
 			Org              string `json:"org"`
@@ -299,14 +295,8 @@ func (c *Client) Project(ctx context.Context, projectID string) (ProjectDetail, 
 	if err := c.do(ctx, "GET", "/v9/projects/"+url.PathEscape(projectID), nil, nil, &r); err != nil {
 		return ProjectDetail{}, err
 	}
-	s := func(p *string) string {
-		if p == nil {
-			return ""
-		}
-		return *p
-	}
-	d := ProjectDetail{ID: r.ID, Name: r.Name, Framework: s(r.Framework), RootDirectory: s(r.RootDirectory),
-		BuildCommand: s(r.BuildCommand), InstallCommand: s(r.InstallCommand), OutputDirectory: s(r.OutputDirectory),
+	d := ProjectDetail{ID: r.ID, Name: r.Name, Framework: r.Framework, RootDirectory: r.RootDirectory,
+		BuildCommand: r.BuildCommand, InstallCommand: r.InstallCommand, OutputDirectory: r.OutputDirectory,
 		NodeVersion: r.NodeVersion, RepoType: r.Link.Type, ProductionBranch: r.Link.ProductionBranch}
 	if r.Link.Repo != "" {
 		d.Repo = strings.Trim(r.Link.Org+"/"+r.Link.Repo, "/")
@@ -379,15 +369,7 @@ func (c *Client) Env(ctx context.Context, projectID string) ([]EnvVar, error) {
 
 // ForTarget reports whether the variable applies to target (no targets = all).
 func (e EnvVar) ForTarget(target string) bool {
-	if len(e.Targets) == 0 {
-		return true
-	}
-	for _, t := range e.Targets {
-		if t == target {
-			return true
-		}
-	}
-	return false
+	return len(e.Targets) == 0 || slices.Contains(e.Targets, target)
 }
 
 // Events returns build log lines for a deployment.
@@ -407,24 +389,11 @@ func (c *Client) Events(ctx context.Context, deploymentID string) ([]Event, erro
 	}
 	out := make([]Event, 0, len(raw))
 	for _, e := range raw {
-		text := first(e.Text, e.Payload.Text)
+		text := cmp.Or(e.Text, e.Payload.Text)
 		if text == "" {
 			continue
 		}
-		created := e.Created
-		if created == 0 {
-			created = e.Payload.Date
-		}
-		out = append(out, Event{Created: created, Type: e.Type, Text: text})
+		out = append(out, Event{Created: cmp.Or(e.Created, e.Payload.Date), Type: e.Type, Text: text})
 	}
 	return out, nil
-}
-
-func first(v ...string) string {
-	for _, s := range v {
-		if s != "" {
-			return s
-		}
-	}
-	return ""
 }

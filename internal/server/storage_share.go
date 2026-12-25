@@ -2,6 +2,7 @@ package server
 
 import (
 	"archive/zip"
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
@@ -9,11 +10,9 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"sort"
+	"slices"
 	"strings"
 	"time"
-
-	"context"
 
 	"github.com/OmkarLande/veronica/internal/store"
 	"github.com/OmkarLande/veronica/internal/team"
@@ -123,8 +122,6 @@ func (s *Server) storageZip(w http.ResponseWriter, r *http.Request) {
 	zw.Close()
 }
 
-// ---------- share links ----------
-
 const s3MaxPresign = 7 * 24 * time.Hour // S3's own limit for presigned URLs
 
 type shareView struct {
@@ -145,7 +142,7 @@ func (s *Server) shareList(w http.ResponseWriter, r *http.Request) {
 	for _, sh := range s.store.Shares() {
 		out = append(out, s.shareView(r, sh))
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	slices.SortFunc(out, func(a, b shareView) int { return b.CreatedAt.Compare(a.CreatedAt) })
 	writeJSON(w, out)
 }
 
@@ -166,8 +163,7 @@ func (s *Server) shareCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := storageKey(in.Key); err != nil || strings.HasSuffix(in.Key, "/") {
-		writeErr(w, http.StatusBadRequest, "key must be a file")
+	if !fileKey(w, in.Key) {
 		return
 	}
 	if in.Seconds < 0 {

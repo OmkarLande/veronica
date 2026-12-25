@@ -107,8 +107,8 @@ func (rc *runCtx) runCompose(ctx context.Context) error {
 	for _, s := range strings.Fields(p.Services) {
 		cs.svc += " " + q(s)
 	}
-	if strings.HasPrefix(rc.j.rollback, RollbackRef) {
-		cs.target = strings.TrimPrefix(rc.j.rollback, RollbackRef)
+	if strings.HasPrefix(rc.j.Rollback, RollbackRef) {
+		cs.target = strings.TrimPrefix(rc.j.Rollback, RollbackRef)
 		if !shaRe.MatchString(cs.target) {
 			return errors.New("invalid rollback commit")
 		}
@@ -186,9 +186,9 @@ func (rc *runCtx) composeCheckout(ctx context.Context, cs *composeState) error {
 	case cs.target != "":
 		fmt.Fprintf(rc.log, "rolling back to %s\n", short(cs.target))
 		reset = "git cat-file -e " + q(cs.target+"^{commit}") + " 2>/dev/null || git fetch --prune origin\ngit reset --hard " + q(cs.target)
-	case rc.j.params.Ref != "":
-		fmt.Fprintf(rc.log, "checking out commit %s (branch %s)\n", rc.j.params.Ref, rc.branch())
-		reset = "git fetch --prune origin " + q(rc.branch()) + "\ngit cat-file -e " + q(rc.j.params.Ref+"^{commit}") + " 2>/dev/null || git fetch origin " + q(rc.j.params.Ref) + "\ngit reset --hard " + q(rc.j.params.Ref)
+	case rc.j.Params.Ref != "":
+		fmt.Fprintf(rc.log, "checking out commit %s (branch %s)\n", rc.j.Params.Ref, rc.branch())
+		reset = "git fetch --prune origin " + q(rc.branch()) + "\ngit cat-file -e " + q(rc.j.Params.Ref+"^{commit}") + " 2>/dev/null || git fetch origin " + q(rc.j.Params.Ref) + "\ngit reset --hard " + q(rc.j.Params.Ref)
 	default:
 		fmt.Fprintf(rc.log, "updating %s on %s to latest %s\n", p.RemoteDir, p.ServerID, rc.branch())
 		reset = "git fetch --prune origin " + q(rc.branch()) + "\ngit reset --hard " + q("origin/"+rc.branch())
@@ -238,7 +238,7 @@ func (rc *runCtx) composeCheckout(ctx context.Context, cs *composeState) error {
 			}
 		}
 	}
-	_ = rc.e.store.UpdateDeployment(rc.j.deployID, func(d *store.Deployment) { d.Pipeline = name })
+	_ = rc.e.store.UpdateDeployment(rc.j.DeployID, func(d *store.Deployment) { d.Pipeline = name })
 	testCmd := p.TestCommand
 	if rc.spec != nil {
 		testCmd = firstNonEmpty(rc.spec.Test.Command, testCmd)
@@ -261,7 +261,7 @@ func (rc *runCtx) composeCheckout(ctx context.Context, cs *composeState) error {
 		if p.RepoURL == "" {
 			return errors.New("tests / on: veronica stages run here and need the project's repo URL")
 		}
-		rc.dir = filepath.Join(rc.e.dataDir, "builds", p.Name+"-"+rc.j.deployID)
+		rc.dir = filepath.Join(rc.e.dataDir, "builds", p.Name+"-"+rc.j.DeployID)
 		if err := cloneLocal(ctx, rc.log, p, rc.branch(), rc.commit, rc.dir); err != nil {
 			return err
 		}
@@ -289,7 +289,7 @@ func (rc *runCtx) recordMarkers(out string) (prev, commit string) {
 	if !shaRe.MatchString(commit) {
 		commit = ""
 	}
-	_ = rc.e.store.UpdateDeployment(rc.j.deployID, func(d *store.Deployment) {
+	_ = rc.e.store.UpdateDeployment(rc.j.DeployID, func(d *store.Deployment) {
 		if prev != "" {
 			d.PrevCommit = prev
 		}

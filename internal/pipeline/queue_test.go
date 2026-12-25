@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -36,7 +37,10 @@ type queueTest struct {
 
 // newQueueTest makes projects a, b and c, each in its own directory on server s1.
 func newQueueTest(t *testing.T, maxBuilds int) queueTest {
-	dir := t.TempDir()
+	return newQueueTestIn(t, t.TempDir(), maxBuilds)
+}
+
+func newQueueTestIn(t *testing.T, dir string, maxBuilds int) queueTest {
 	st, err := store.Open(dir, secure.NewKeys(make([]byte, 32)))
 	must(t, err)
 	must(t, st.PutServer(store.Server{ID: "s1", Name: "one", Host: "10.0.0.1"}, ""))
@@ -175,6 +179,47 @@ func TestCancel(t *testing.T) {
 	check(run)
 	qt.running(next)
 	check(next)
+}
+
+// A restart waits for the running build and continues with the waiting ones, parameters included.
+func TestDrainAndResume(t *testing.T) {
+	dir := t.TempDir()
+	keys := secure.NewKeys(make([]byte, 32))
+	qt := newQueueTestIn(t, dir, 1)
+	a, b, dropped := qt.enqueue("a"), qt.enqueue("b"), qt.enqueue("b")
+	short, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+	if n := qt.e.Drain(short); n != 1 {
+		t.Fatalf("%d builds left, want 1", n)
+	}
+	late, err := qt.e.Enqueue("c", EnqueueOpts{Trigger: "manual", Params: Params{Env: map[string]string{"KEY": "s3cret"}}})
+	must(t, err)
+	qt.e.Cancel(dropped)
+	qt.running(a)
+	close(qt.remote.release)
+	if n := qt.e.Drain(context.Background()); n != 0 {
+		t.Fatalf("%d builds left", n)
+	}
+	qt.running() // b and c did not start
+	raw, err := os.ReadFile(filepath.Join(dir, "state.json"))
+	must(t, err)
+	if strings.Contains(string(raw), "s3cret") {
+		t.Error("a build parameter is on disk in plain text")
+	}
+
+	st, err := store.Open(dir, keys)
+	must(t, err)
+	next := queueTest{t, New(st, dir, "veronica", 1, nil), blockingRemote{make(chan struct{})}}
+	next.e.Remote = next.remote
+	must(t, next.e.Resume())
+	next.running(b)
+	if q := next.e.queue; len(q) != 1 || q[0].DeployID != late.ID || q[0].Params.Env["KEY"] != "s3cret" {
+		t.Errorf("resumed queue: %+v", q)
+	}
+	if left, err := st.TakeQueue(); err != nil || len(left) != 0 {
+		t.Errorf("the saved queue was not cleared: %v, %v", left, err)
+	}
+	next.stopAll(b, late.ID)
 }
 
 func TestQueueFull(t *testing.T) {

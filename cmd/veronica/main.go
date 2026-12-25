@@ -25,6 +25,10 @@ import (
 
 var version = "dev"
 
+// drainTimeout is how long a stopping Veronica waits for running builds. Docker must wait
+// a little longer before it kills the container: stop_grace_period in the compose file.
+const drainTimeout = 10 * time.Minute
+
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
@@ -114,6 +118,9 @@ func serve() {
 		log.Printf("warning: could not push routes to Caddy: %v", err)
 	}
 	cancel()
+	if err := srv.ResumeBuilds(); err != nil {
+		log.Printf("warning: could not resume the waiting builds: %v", err)
+	}
 
 	httpSrv := &http.Server{
 		Addr: cfg.Addr, Handler: srv.Handler(),
@@ -128,6 +135,17 @@ func serve() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
+	// The dashboard stays up meanwhile. A second signal ends the wait.
+	dctx, dcancel := context.WithTimeout(context.Background(), drainTimeout)
+	go func() {
+		<-stop
+		dcancel()
+	}()
+	log.Println("Stopping once the running builds finish.")
+	if n := srv.DrainBuilds(dctx); n > 0 {
+		log.Printf("warning: stopping with %d unfinished builds", n)
+	}
+	dcancel()
 	sctx, scancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer scancel()
 	_ = httpSrv.Shutdown(sctx)

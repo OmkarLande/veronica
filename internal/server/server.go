@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/OmkarLande/veronica/internal/audit"
@@ -72,6 +73,7 @@ type Server struct {
 	setup    map[string]string // user ID -> two-factor secret shown on the setup page
 	routeMu  sync.Mutex
 	once     deployOnce
+	sending  atomic.Int32 // notifications on their way
 }
 
 func New(cfg *config.Config, keys *secure.Keys, st *store.Store, au *audit.Log, web fs.FS) *Server {
@@ -127,6 +129,19 @@ func New(cfg *config.Config, keys *secure.Keys, st *store.Store, au *audit.Log, 
 	go s.watchCloud()
 	s.startMonitor()
 	return s
+}
+
+// ResumeBuilds continues with the builds that waited when Veronica last stopped.
+func (s *Server) ResumeBuilds() error { return s.pipeline.Resume() }
+
+// DrainBuilds starts no more builds and waits for the running ones, until ctx ends, then
+// a few seconds for their notifications. It returns how many builds are left.
+func (s *Server) DrainBuilds(ctx context.Context) int {
+	n := s.pipeline.Drain(ctx)
+	for end := time.Now().Add(10 * time.Second); s.sending.Load() > 0 && time.Now().Before(end); {
+		time.Sleep(100 * time.Millisecond)
+	}
+	return n
 }
 
 // ApplyRoutes rebuilds every Caddy route from Veronica's state. The lock covers reading

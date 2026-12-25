@@ -15,6 +15,8 @@ services:
     build: ..
     container_name: veronica
     restart: unless-stopped
+    # When stopped, Veronica finishes its running builds first (10 minutes at most).
+    stop_grace_period: 10m30s
     env_file: .env
     environment:
       DOCKER_HOST: tcp://172.30.250.3:2375

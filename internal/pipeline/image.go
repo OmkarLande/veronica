@@ -49,7 +49,7 @@ type imageState struct {
 
 func (rc *runCtx) runImage(ctx context.Context) error {
 	e, p := rc.e, rc.p
-	st := &imageState{image: rc.j.rollback, dockerfile: firstNonEmpty(p.Dockerfile, "Dockerfile"),
+	st := &imageState{image: rc.j.Rollback, dockerfile: firstNonEmpty(p.Dockerfile, "Dockerfile"),
 		buildCtx: firstNonEmpty(p.Context, "."), testImage: p.TestImage, testCmd: p.TestCommand}
 	defer func() {
 		if st.newCont != "" {
@@ -77,10 +77,10 @@ func (rc *runCtx) runImage(ctx context.Context) error {
 		case KCustom:
 			err = rc.runCustom(ctx, rc.specStage(s.Name), st)
 		case KBuild:
-			st.image = fmt.Sprintf("veronica/%s:%s-%s", p.Name, short(rc.commit), rc.j.deployID[:6])
+			st.image = fmt.Sprintf("veronica/%s:%s-%s", p.Name, short(rc.commit), rc.j.DeployID[:6])
 			err = rc.buildImage(ctx, st)
 		case KDeploy:
-			if rc.j.rollback != "" {
+			if rc.j.Rollback != "" {
 				fmt.Fprintf(rc.log, "rolling back to %s\n", st.image)
 			}
 			st.newCont, err = e.startContainer(e.hostCtx(ctx, p), rc, st.image)
@@ -115,21 +115,21 @@ func (rc *runCtx) buildImage(ctx context.Context, st *imageState) error {
 	if err := dockerx.Stream(e.hostCtx(ctx, p), rc.log, rc.dir, append(args, buildCtx)...); err != nil {
 		return errors.New("image build failed")
 	}
-	_ = e.store.UpdateDeployment(rc.j.deployID, func(d *store.Deployment) { d.Image = st.image })
+	_ = e.store.UpdateDeployment(rc.j.DeployID, func(d *store.Deployment) { d.Image = st.image })
 	return nil
 }
 
 func (rc *runCtx) imageCheckout(ctx context.Context, st *imageState) error {
 	p := rc.p
-	rc.dir = filepath.Join(rc.e.dataDir, "builds", p.Name+"-"+rc.j.deployID)
-	if err := cloneLocal(ctx, rc.log, p, rc.branch(), rc.j.params.Ref, rc.dir); err != nil {
+	rc.dir = filepath.Join(rc.e.dataDir, "builds", p.Name+"-"+rc.j.DeployID)
+	if err := cloneLocal(ctx, rc.log, p, rc.branch(), rc.j.Params.Ref, rc.dir); err != nil {
 		return err
 	}
 	rc.commit = gitOut(ctx, rc.dir, "rev-parse", "HEAD")
 	msg := gitOut(ctx, rc.dir, "log", "-1", "--format=%s")
 	author := gitOut(ctx, rc.dir, "log", "-1", "--format=%an")
 	fmt.Fprintf(rc.log, "commit %s — %s\n", short(rc.commit), msg)
-	_ = rc.e.store.UpdateDeployment(rc.j.deployID, func(d *store.Deployment) { d.Commit = rc.commit; d.Message = msg; d.Author = author })
+	_ = rc.e.store.UpdateDeployment(rc.j.DeployID, func(d *store.Deployment) { d.Commit = rc.commit; d.Message = msg; d.Author = author })
 	rc.started()
 
 	sp, err := readSpec(rc.dir)
@@ -155,7 +155,7 @@ func (rc *runCtx) imageCheckout(ctx context.Context, st *imageState) error {
 			}
 		}
 	}
-	_ = rc.e.store.UpdateDeployment(rc.j.deployID, func(d *store.Deployment) { d.Pipeline = name })
+	_ = rc.e.store.UpdateDeployment(rc.j.DeployID, func(d *store.Deployment) { d.Pipeline = name })
 	if !safeRel(st.dockerfile) || !safeRel(st.buildCtx) {
 		return errors.New("dockerfile and context must be paths inside the repo")
 	}
@@ -234,7 +234,7 @@ func (rc *runCtx) runTest(ctx context.Context, image, cmd string) error {
 // machine with the checkout at /src.
 func (rc *runCtx) inContainer(ctx context.Context, image, cmd string, timeout time.Duration, failMsg string) error {
 	fmt.Fprintf(rc.log, "%s $ %s\n", image, cmd)
-	name := "vero-step-" + rc.j.deployID + "-" + fmt.Sprint(time.Now().UnixNano()%100000)
+	name := "vero-step-" + rc.j.DeployID + "-" + fmt.Sprint(time.Now().UnixNano()%100000)
 	args := []string{"run", "--rm", "--name", name, "--memory", "2g", "--cpus", "2", "--pids-limit", "1024",
 		"--label", "veronica.role=step", "-v", rc.dir + ":/src", "-w", "/src"}
 	env := rc.secretEnv()
@@ -302,7 +302,7 @@ func (rc *runCtx) appContainer(ctx context.Context, s *StageSpec, image string) 
 	for k, v := range rc.env() {
 		env[k] = v
 	}
-	name := "vero-app-" + rc.j.deployID
+	name := "vero-app-" + rc.j.DeployID
 	args := []string{"run", "--rm", "--name", name, "--network", e.network, "--label", "veronica.role=step"}
 	if len(env) > 0 {
 		f := filepath.Join(e.dataDir, "builds", name+".env")
@@ -329,19 +329,19 @@ func (e *Engine) startContainer(ctx context.Context, rc *runCtx, image string) (
 	if err := e.ensureNetwork(ctx); err != nil {
 		return "", err
 	}
-	name := fmt.Sprintf("vero-%s-%s", p.Name, rc.j.deployID[:6])
+	name := fmt.Sprintf("vero-%s-%s", p.Name, rc.j.DeployID[:6])
 	fmt.Fprintf(rc.log, "starting %s from %s\n", name, image)
 	args := []string{"run", "-d", "--name", name, "--network", e.network, "--restart", "unless-stopped",
-		"--label", "veronica.project=" + p.Name, "--label", "veronica.deployment=" + rc.j.deployID}
+		"--label", "veronica.project=" + p.Name, "--label", "veronica.deployment=" + rc.j.DeployID}
 	env := map[string]string{}
 	for k, v := range p.Env {
 		env[k] = v
 	}
-	for k, v := range rc.j.params.Env {
+	for k, v := range rc.j.Params.Env {
 		env[k] = v
 	}
 	if len(env) > 0 {
-		envFile := filepath.Join(e.dataDir, "builds", rc.j.deployID+".env")
+		envFile := filepath.Join(e.dataDir, "builds", rc.j.DeployID+".env")
 		if err := templates.WriteEnvFileRaw(envFile, env); err != nil {
 			return "", err
 		}

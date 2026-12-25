@@ -56,8 +56,9 @@ func TestInterruptedDeploymentIsClosedOnOpen(t *testing.T) {
 	st, _ := Open(dir, keys)
 	_ = st.AddDeployment(&Deployment{ID: "a", ProjectID: "p", Status: "running", Stages: []Stage{{Name: "build", Status: "running"}}})
 	_ = st.AddDeployment(&Deployment{ID: "b", ProjectID: "p", Status: "failed", Stages: []Stage{{Name: "build", Status: "running"}}}) // left by an older version
+	_ = st.AddDeployment(&Deployment{ID: "c", ProjectID: "p", Status: "queued", Stages: []Stage{{Name: "build", Status: "running"}}}) // its job was not saved
 	st, _ = Open(dir, keys)
-	for _, id := range []string{"a", "b"} {
+	for _, id := range []string{"a", "b", "c"} {
 		d, _ := st.Deployment(id)
 		if d.Status != "failed" || d.FinishedAt.IsZero() || d.Stages[0].Status != "failed" || d.Stages[0].Finished.IsZero() {
 			t.Fatalf("%s not closed: %+v", id, d)

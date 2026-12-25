@@ -13,7 +13,7 @@ import { api, loadTopology } from "@/lib/api";
 import { normServer } from "@/lib/graph";
 import { useStreamer } from "@/lib/streamer";
 import { ago, balancedCardSpan, balancedGridClass, errorText } from "@/lib/utils";
-import type { DBConn, DBListResp, Service, TopologyGraph } from "@/types";
+import type { DBConn, Service, TopologyGraph } from "@/types";
 
 export function DatabasesPage({
   refreshKey,
@@ -43,14 +43,11 @@ export function DatabasesPage({
 
   useEffect(() => {
     const ctrl = new AbortController();
-    Promise.all([
-      api<DBListResp>("GET", "/api/databases", undefined, ctrl.signal),
-      loadTopology(ctrl.signal),
-    ])
-      .then(([dbRes, t]) => {
+    loadTopology(["databases"])
+      .then((t) => {
         if (ctrl.signal.aborted) return;
-        setS3Configured(dbRes.s3);
-        setGraph({ ...t.graph, databases: dbRes.databases || [] });
+        setS3Configured(t.s3);
+        setGraph(t.graph);
         setErr("");
         setLoading(false);
       })
@@ -290,7 +287,7 @@ export function DatabasesPage({
                       </a>
                       {can("db.write", d.id) && (
                         <MoreMenu label={`More actions for ${d.name}`} size="sm">
-                          <OgMenuItem disabled={!!backingUpId}onClick={() => triggerBackup(d)}>
+                          <OgMenuItem disabled={!!backingUpId} onClick={() => triggerBackup(d)}>
                             <HardDrive className="w-4 h-4" aria-hidden="true" />
                             {backingUpId === d.id ? "Starting backup…" : "Back up now"}
                           </OgMenuItem>

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import gsap from "gsap";
+import { animate, cancelAll, EASE_SPRING } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { Deployment, Project } from "@/types";
 
@@ -16,24 +16,10 @@ export function OutputMatrix({
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const mm = gsap.matchMedia();
-    mm.add("(prefers-reduced-motion: no-preference)", () => {
-      const cells = root.querySelectorAll(".vero-matrix-cell");
-      if (!cells.length) return;
-      gsap.fromTo(
-        cells,
-        { scale: 0.84, opacity: 0 },
-        {
-          scale: 1,
-          opacity: 1,
-          duration: 0.28,
-          stagger: 0.015,
-          ease: "back.out(1.7)",
-          clearProps: "transform,opacity",
-        }
-      );
-    });
-    return () => mm.revert();
+    const running = [...root.querySelectorAll(".vero-matrix-cell")].flatMap((cell, i) =>
+      animate(cell, { transform: ["scale(0.84)", "none"], opacity: [0, 1] }, { duration: 280, delay: i * 15, easing: EASE_SPRING })
+    );
+    return () => cancelAll(running);
   }, [projects, deployments]);
 
   if (!list.length) {

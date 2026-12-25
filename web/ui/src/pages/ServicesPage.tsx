@@ -53,17 +53,17 @@ export function ServicesPage({
     setLoading(true);
     setErr("");
     try {
-      const [t, services, tpls] = await Promise.all([
-        loadTopology(signal),
-        api<Service[]>("GET", "/api/services", undefined, signal), // loadTopology turns a failed list into an empty one
+      const [t, tpls] = await Promise.all([
+        loadTopology(["servers", "services"]),
         api<Template[]>("GET", "/api/templates", undefined, signal),
       ]);
       if (signal?.aborted) return;
-      setGraph({ ...t.graph, services: services || [] });
+      setGraph(t.graph);
       setTemplates(tpls || []);
       setLoading(false);
 
-      if (services?.length) {
+      const { services } = t.graph;
+      if (services.length) {
         const neededIds = new Set(services.map((s) => normServer(s.serverId)));
         const targets = t.graph.servers.filter((sv) => neededIds.has(normServer(sv.id)));
         fetchServerContainers(targets, signal).then((m) => {

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import gsap from "gsap";
 import { OgBadge, OgButton, OgCodeBlock, OgDialog, OgSegmented, OgStatus, useOgTheme } from "@og-ui/react";
 import {
   Activity,
@@ -28,6 +27,7 @@ import {
 import { ArchitectureDiagram } from "@/components/ArchitectureDiagram";
 import { prerendered } from "@/lib/prerender";
 import { ReactorCore } from "@/components/charts/ReactorCore";
+import { animate, cancelAll, fadeIn } from "@/lib/motion";
 import { useStreamer } from "@/lib/streamer";
 import { cn, storage } from "@/lib/utils";
 
@@ -384,60 +384,19 @@ export function HomePage({
   useEffect(() => {
     const root = rootRef.current;
     if (!root || prerendered) return; // prerendered content is already on screen: don't fade it out and back
-    const mm = gsap.matchMedia();
-    mm.add("(prefers-reduced-motion: no-preference)", () => {
-      const items = root.querySelectorAll(".vero-home-reveal");
-      if (!items.length) return;
-      gsap.fromTo(
-        items,
-        { y: 14, opacity: 0 },
-        {
-          y: 0,
-          opacity: 1,
-          duration: 0.48,
-          stagger: 0.055,
-          ease: "power3.out",
-          clearProps: "transform,opacity",
-        }
-      );
-    });
-    return () => mm.revert();
+    return fadeIn([...root.querySelectorAll(".vero-home-reveal")]);
   }, []);
 
   // Gentle GPU crossfade when Hero screenshot switches
   useEffect(() => {
-    const frame = heroFrameRef.current;
-    if (!frame) return;
-    const mm = gsap.matchMedia();
-    mm.add("(prefers-reduced-motion: no-preference)", () => {
-      gsap.fromTo(
-        frame,
-        { opacity: 0.78, scale: 0.99 },
-        { opacity: 1, scale: 1, duration: 0.36, ease: "power2.out", clearProps: "transform,opacity" }
-      );
-    });
-    return () => mm.revert();
+    const running = animate(heroFrameRef.current, { opacity: [0.78, 1], transform: ["scale(0.99)", "none"] }, { duration: 360 });
+    return () => cancelAll(running);
   }, [heroIdx]);
 
   // Gentle Datadog/OG UI frame settle when switching Product Tour screens
   useEffect(() => {
-    const frame = tourFrameRef.current;
-    if (!frame) return;
-    const mm = gsap.matchMedia();
-    mm.add("(prefers-reduced-motion: no-preference)", () => {
-      gsap.fromTo(
-        frame,
-        { opacity: 0.76, scale: 0.99 },
-        {
-          opacity: 1,
-          scale: 1,
-          duration: 0.36,
-          ease: "power2.out",
-          clearProps: "transform,opacity",
-        }
-      );
-    });
-    return () => mm.revert();
+    const running = animate(tourFrameRef.current, { opacity: [0.76, 1], transform: ["scale(0.99)", "none"] }, { duration: 360 });
+    return () => cancelAll(running);
   }, [tourIdx]);
 
   const heroScreen = TOUR_SCREENS[heroIdx] || TOUR_SCREENS[0];

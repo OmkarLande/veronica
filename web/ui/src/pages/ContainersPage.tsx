@@ -77,7 +77,7 @@ export function ContainersPage({
     setErr("");
     setUnreachableServers([]);
     try {
-      const t = await loadTopology(signal);
+      const t = await loadTopology(["servers", "projects", "services", "databases"]);
       if (signal?.aborted) return;
       setGraph(t.graph);
 

@@ -53,9 +53,7 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
     setLoadingOlder(false);
     Promise.all([
       loadAudit("", ctrl.signal),
-      loadTopology(ctrl.signal).catch(() => ({
-        graph: { servers: [], projects: [], services: [], databases: [] } as TopologyGraph,
-      })),
+      loadTopology(), // only for names, so a failed list is fine
     ])
       .then(([first, t]) => {
         if (ctrl.signal.aborted) return;

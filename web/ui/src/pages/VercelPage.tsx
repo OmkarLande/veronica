@@ -37,7 +37,7 @@ export function VercelPage({
     setLoading(true);
     Promise.all([
       api<VercelProject[]>("GET", "/api/vercel/projects", undefined, ctrl.signal),
-      loadTopology(ctrl.signal).catch(() => ({ graph: { projects: [] as Project[] } })),
+      loadTopology(["projects"]), // without them, migrated projects would look new
     ])
       .then(([vp, t]) => {
         if (ctrl.signal.aborted) return;

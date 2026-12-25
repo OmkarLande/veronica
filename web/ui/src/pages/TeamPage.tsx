@@ -126,7 +126,7 @@ export function TeamPage({ me, refreshKey, onToast }: { me: MeInfo; refreshKey: 
   };
 
   if (!team) {
-    if (!err) return <PageSkeleton cards={2} />;
+    if (!err) return <PageSkeleton rows={4} />;
     return (
       <div className="flex flex-col gap-6">
         <PageHeader title="Team" breadcrumbs={[{ label: "Settings", href: "#/settings" }, { label: "Team" }]} />

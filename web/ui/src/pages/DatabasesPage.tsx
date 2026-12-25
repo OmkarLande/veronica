@@ -4,6 +4,7 @@ import { HardDrive, Plus, Search, Sparkles, Terminal } from "lucide-react";
 import { ContainerChip, ServerChip, ServiceChip } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
 import { ListSkeleton } from "@/components/ListSkeleton";
+import { LoadError } from "@/components/LoadError";
 import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader } from "@/components/PageHeader";
 import { BrandIcon } from "@/components/TechIcon";
@@ -31,6 +32,7 @@ export function DatabasesPage({
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [adding, setAdding] = useState("");
+  const [backingUpId, setBackingUpId] = useState("");
 
   const [q, setQ] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | "postgres" | "mysql">("all");
@@ -80,12 +82,16 @@ export function DatabasesPage({
   };
 
   const triggerBackup = async (d: DBConn) => {
+    if (backingUpId) return;
+    setBackingUpId(d.id);
     try {
       await api("POST", `/api/databases/${d.id}/backup`);
       onToast(`Backup started for ${d.name}`);
       onRefresh();
     } catch (ex) {
       onToast(errorText(ex), true);
+    } finally {
+      setBackingUpId("");
     }
   };
 
@@ -241,21 +247,24 @@ export function DatabasesPage({
           onReset={clearFilters}
         />
 
-        {err ? (
-          <OgAlert variant="danger" role="alert" title="Could not load the databases">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="min-w-0 break-words">{err}</span>
-              <OgButton size="sm" onClick={onRefresh}>Retry</OgButton>
-            </div>
-          </OgAlert>
-        ) : loading ? (
+        {err && (
+          <LoadError
+            title={graph.databases.length ? "Could not refresh, showing the last known databases" : "Could not load the databases"}
+            error={err}
+            onRetry={onRefresh}
+          />
+        )}
+
+        {loading ? (
           <ListSkeleton cards={3} />
         ) : graph.databases.length === 0 ? (
-          <OgEmptyState
-            title="No databases yet"
-            description={admin ? "Add one to browse its tables, run queries and schedule backups." : "Ask an admin to give you access to one."}
-            actions={admin && <OgButton size="sm" onClick={onNewDb}>Add connection</OgButton>}
-          />
+          !err && (
+            <OgEmptyState
+              title="No databases yet"
+              description={admin ? "Add one to browse its tables, run queries and schedule backups." : "Ask an admin to give you access to one."}
+              actions={admin && <OgButton size="sm" onClick={onNewDb}>Add connection</OgButton>}
+            />
+          )
         ) : filtered.length === 0 ? (
           <OgEmptyState
             title="No databases match"
@@ -281,9 +290,9 @@ export function DatabasesPage({
                       </a>
                       {can("db.write", d.id) && (
                         <MoreMenu label={`More actions for ${d.name}`} size="sm">
-                          <OgMenuItem onClick={() => triggerBackup(d)}>
+                          <OgMenuItem disabled={backingUpId === d.id} onClick={() => triggerBackup(d)}>
                             <HardDrive className="w-4 h-4" aria-hidden="true" />
-                            Back up now
+                            {backingUpId === d.id ? "Starting backup…" : "Back up now"}
                           </OgMenuItem>
                         </MoreMenu>
                       )}

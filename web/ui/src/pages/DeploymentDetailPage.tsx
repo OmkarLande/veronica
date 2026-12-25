@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Copy } from "lucide-react";
 import { OgAlert, OgBadge, OgButton, OgCard } from "@og-ui/react";
 import { ServerChip, StatusDot } from "@/components/EntityChips";
+import { LoadError } from "@/components/LoadError";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { PipelineBar } from "@/components/StageView";
@@ -161,14 +162,7 @@ export function DeploymentDetailPage({
 
   if (!dep) {
     if (!err) return <PageSkeleton cards={2} />;
-    return (
-      <OgAlert variant="danger" role="alert" title="Could not load this deployment">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="min-w-0 break-words">{err}</span>
-          <OgButton size="sm" onClick={() => setRetry((n) => n + 1)}>Retry</OgButton>
-        </div>
-      </OgAlert>
-    );
+    return <LoadError title="Could not load this deployment" error={err} onRetry={() => setRetry((n) => n + 1)} />;
   }
 
   const projectName = projects.find((p) => p.id === dep.projectId)?.name || "project";

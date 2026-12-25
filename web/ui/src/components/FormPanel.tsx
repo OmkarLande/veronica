@@ -4,6 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { SidePanel } from "@/components/SidePanel";
 import { useConfirm } from "@/lib/confirm";
 import { askBeforeClose, keepOpen, useEscape, useLeaveGuard } from "@/lib/escape";
+import type { ServerItem } from "@/types";
 
 /** A form in a side panel: the buttons stay in view, and closing it asks before typed input is lost. */
 export function FormPanel({
@@ -36,6 +37,7 @@ export function FormPanel({
   const confirmDialog = useConfirm();
   const [dirty, setDirty] = useState(false);
   const [asking, setAsking] = useState(false);
+  const askingRef = useRef(false);
 
   useEffect(() => setDirty(false), [open]);
   useEffect(() => {
@@ -43,18 +45,23 @@ export function FormPanel({
   }, [error]);
 
   const mayClose = async () => {
-    if (busy) return false;
+    if (busy || askingRef.current) return false;
     if (!dirty) return true;
+    askingRef.current = true;
     setAsking(true);
-    const { confirmed } = await confirmDialog({
-      title: "Discard your changes?",
-      description: "What you typed here has not been saved.",
-      confirmLabel: "Discard",
-      cancelLabel: "Keep editing",
-      variant: "danger",
-    });
-    setAsking(false);
-    return confirmed;
+    try {
+      const { confirmed } = await confirmDialog({
+        title: "Discard your changes?",
+        description: "What you typed here has not been saved.",
+        confirmLabel: "Discard",
+        cancelLabel: "Keep editing",
+        variant: "danger",
+      });
+      return confirmed;
+    } finally {
+      askingRef.current = false;
+      setAsking(false);
+    }
   };
   const close = async () => {
     if (await mayClose()) onClose();
@@ -116,5 +123,22 @@ export function MoreOptions({ title, open, children }: { title: string; open?: b
       </summary>
       <div className="flex flex-col gap-4 pt-2">{children}</div>
     </details>
+  );
+}
+
+/** Options for a Server select, keeping the current value selectable even before the server list loads. */
+export function ServerOptions({ servers, value }: { servers: ServerItem[]; value: string }) {
+  const id = value || "local";
+  const label = (sid: string) => (sid === "local" ? "local (this server)" : sid);
+  if (!servers.length) return <option value={id}>{label(id)}</option>;
+  return (
+    <>
+      {value && !servers.some((s) => s.id === value) && <option value={value}>{label(value)}</option>}
+      {servers.map((s) => (
+        <option key={s.id} value={s.id}>
+          {s.local ? "local (this server)" : `${s.name} · ${s.user}@${s.host}`}
+        </option>
+      ))}
+    </>
   );
 }

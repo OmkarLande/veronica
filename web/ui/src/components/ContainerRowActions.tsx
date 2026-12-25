@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { OgButton, OgMenuItem, OgMenuSeparator } from "@og-ui/react";
 import { Database, Play, RotateCcw, Square, Terminal } from "lucide-react";
 import { MoreMenu } from "@/components/MoreMenu";
@@ -30,26 +30,32 @@ export function ContainerRowActions({
   children?: ReactNode;
 }) {
   const confirmDialog = useConfirm();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"" | "logs" | "op">("");
+  const logsCtrl = useRef<AbortController | null>(null);
+  useEffect(() => () => logsCtrl.current?.abort(), []);
   const url = (op: string) => `/api/containers/${encodeURIComponent(name)}/${op}?server=${encodeURIComponent(serverId)}`;
 
-  const run = async (fn: () => Promise<void>) => {
-    setBusy(true);
+  const run = async (kind: "logs" | "op", fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(kind);
     try {
       await fn();
     } catch (ex) {
-      onToast(errorText(ex), true);
+      if (!(ex instanceof DOMException && ex.name === "AbortError")) onToast(errorText(ex), true);
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   };
-  const logs = () =>
-    run(async () => {
-      const r = await api<{ logs: string }>("GET", url("logs"));
-      onShowLogs(`Logs · ${name}${serverName ? ` (${serverName})` : ""}`, r.logs);
+  const logs = () => {
+    const ctrl = new AbortController();
+    logsCtrl.current = ctrl;
+    void run("logs", async () => {
+      const r = await api<{ logs: string }>("GET", url("logs"), undefined, ctrl.signal);
+      if (!ctrl.signal.aborted) onShowLogs(`Logs · ${name}${serverName ? ` (${serverName})` : ""}`, r.logs);
     });
+  };
   const act = (op: "start" | "stop" | "restart") =>
-    run(async () => {
+    run("op", async () => {
       await api("POST", url(op));
       onToast(`${name}: ${op} complete`);
       onChanged();
@@ -66,18 +72,18 @@ export function ContainerRowActions({
 
   return (
     <div className="flex items-center justify-end gap-2">
-      <OgButton size="sm" loading={busy} aria-label={`Logs of ${name}`} onClick={logs}>
+      <OgButton size="sm" loading={busy === "logs"} disabled={busy === "op"} aria-label={`Logs of ${name}`} onClick={logs}>
         <Terminal className="w-3 h-3" aria-hidden="true" />
         Logs
       </OgButton>
       <MoreMenu label={`More actions for ${name}`} size="sm">
         {running ? (
-          <OgMenuItem disabled={busy} onClick={() => act("restart")}>
+          <OgMenuItem disabled={busy !== ""} onClick={() => act("restart")}>
             <RotateCcw className="w-4 h-4" aria-hidden="true" />
             Restart
           </OgMenuItem>
         ) : (
-          <OgMenuItem disabled={busy} onClick={() => act("start")}>
+          <OgMenuItem disabled={busy !== ""} onClick={() => act("start")}>
             <Play className="w-4 h-4" aria-hidden="true" />
             Start
           </OgMenuItem>
@@ -92,7 +98,7 @@ export function ContainerRowActions({
         {running && (
           <>
             <OgMenuSeparator />
-            <OgMenuItem danger disabled={busy} onClick={stop}>
+            <OgMenuItem danger disabled={busy !== ""} onClick={stop}>
               <Square className="w-4 h-4" aria-hidden="true" />
               Stop…
             </OgMenuItem>

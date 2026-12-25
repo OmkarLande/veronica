@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { History, KeyRound, Play, RefreshCw } from "lucide-react";
-import { OgAlert, OgBadge, OgButton, OgEmptyState, OgInput, OgSwitch, OgTable } from "@og-ui/react";
+import { OgBadge, OgButton, OgEmptyState, OgInput, OgSwitch, OgTable } from "@og-ui/react";
 import { StatusDot } from "@/components/EntityChips";
 import { ListSkeleton } from "@/components/ListSkeleton";
+import { LoadError } from "@/components/LoadError";
+import { isDangerous } from "@/components/queryText";
 import { ResultGrid } from "@/components/ResultGrid";
 import { SidePanel } from "@/components/SidePanel";
 import { can } from "@/lib/access";
@@ -47,8 +49,6 @@ interface HistEntry {
   ok: boolean;
   ms: number;
 }
-
-const DANGER_RE = /^\s*(DROP|TRUNCATE)\b|^\s*(DELETE|UPDATE)\b(?![\s\S]*\bWHERE\b)/i;
 
 function loadEditorLib(): Promise<void> {
   if (window.VeroEditor) return Promise.resolve();
@@ -97,23 +97,30 @@ export function SqlWorkbench({
   const allowWriteRef = useRef(false);
   allowWriteRef.current = allowWrite;
   const runningRef = useRef(false);
+  const schemaCtrlRef = useRef<AbortController | null>(null);
 
   const loadSchema = useCallback(async () => {
+    schemaCtrlRef.current?.abort();
+    const ctrl = new AbortController();
+    schemaCtrlRef.current = ctrl;
     setSchemaLoading(true);
     setSchemaErr("");
     try {
       const r = await api<{ ok: boolean; tables?: SchemaTable[]; error?: { message: string } }>(
         "GET",
-        `/api/databases/${db.id}/schema`
+        `/api/databases/${db.id}/schema`,
+        undefined,
+        ctrl.signal
       );
+      if (ctrl.signal.aborted) return;
       if (!r.ok) throw new Error(r.error?.message || "Failed to load schema");
       const tables = r.tables || [];
       setSchema(tables);
       editorRef.current?.setSchema(tables);
     } catch (err) {
-      setSchemaErr(errorText(err));
+      if (!ctrl.signal.aborted) setSchemaErr(errorText(err));
     } finally {
-      setSchemaLoading(false);
+      if (schemaCtrlRef.current === ctrl) setSchemaLoading(false);
     }
   }, [db.id]);
 
@@ -124,7 +131,7 @@ export function SqlWorkbench({
       if (write && window.VeroEditor) {
         const risky = window.VeroEditor.split(target.text, db.kind)
           .map((p) => target.text.slice(p.from, p.to))
-          .filter((s) => DANGER_RE.test(s));
+          .filter((s) => isDangerous(s, db.kind));
         if (risky.length) {
           const { confirmed } = await confirmDialog({
             title: "Run destructive SQL?",
@@ -216,6 +223,7 @@ export function SqlWorkbench({
 
     return () => {
       cancelled = true;
+      schemaCtrlRef.current?.abort();
       editorRef.current?.destroy?.();
       editorRef.current = null;
     };
@@ -251,7 +259,7 @@ export function SqlWorkbench({
   };
 
   const quickSelectTable = (t: SchemaTable) => {
-    if (!editorRef.current) return;
+    if (!editorRef.current || runningRef.current) return;
     const q = `SELECT * FROM ${tableRef(t)} LIMIT 100;`;
     const cur = editorRef.current.getValue();
     const next = cur.trim() ? `${cur.replace(/\s+$/, "")}\n\n${q}` : q;
@@ -513,12 +521,11 @@ export function SqlWorkbench({
           <span className="h-px flex-1 bg-border" />
         </div>
         {backupsErr && (
-          <OgAlert variant="danger" role="alert" title="Could not load the backups">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="min-w-0 break-words">{backupsErr}</span>
-              <OgButton size="sm" onClick={() => setBackupsRetry((n) => n + 1)}>Retry</OgButton>
-            </div>
-          </OgAlert>
+          <LoadError
+            title="Could not load the backups"
+            error={backupsErr}
+            onRetry={() => setBackupsRetry((n) => n + 1)}
+          />
         )}
         {!backups ? (
           !backupsErr && <ListSkeleton rows={3} />

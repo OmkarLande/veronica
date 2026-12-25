@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgBadge, OgButton, OgCard, OgChip, OgCopyField, OgEmptyState, OgInput, OgKbd, OgMenuItem, OgMenuSeparator, OgSelect, OgSkeleton } from "@og-ui/react";
+import { OgBadge, OgButton, OgCard, OgChip, OgCopyField, OgEmptyState, OgInput, OgKbd, OgMenuItem, OgMenuSeparator, OgSelect, OgSkeleton } from "@og-ui/react";
 import { Box, Key, PlugZap, Plus, Search, Server, Trash2 } from "lucide-react";
 import { DatabaseChip, ProjectChip, SecretCopyBox, ServiceChip } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
 import { ListSkeleton } from "@/components/ListSkeleton";
+import { LoadError } from "@/components/LoadError";
 import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { api, fetchServerContainers, loadTopology } from "@/lib/api";
@@ -32,6 +33,7 @@ export function ServersPage({
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
 
   const [q, setQ] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | "local" | "remote">("all");
@@ -74,6 +76,7 @@ export function ServersPage({
   };
 
   const removeServer = async (sv: ServerItem) => {
+    if (removingId) return;
     const { confirmed } = await confirmDialog({
       title: `Remove server · ${sv.name}`,
       description: "Its containers keep running; Veronica just stops managing it.",
@@ -81,12 +84,15 @@ export function ServersPage({
       variant: "danger",
     });
     if (!confirmed) return;
+    setRemovingId(sv.id);
     try {
       await api("DELETE", `/api/servers/${sv.id}`);
       onToast("Server removed");
       onRefresh();
     } catch (ex) {
       onToast(errorText(ex), true);
+    } finally {
+      setRemovingId(null);
     }
   };
 
@@ -176,14 +182,7 @@ export function ServersPage({
           onReset={clearFilters}
         />
 
-        {err && (
-          <OgAlert variant="danger" role="alert" title="Could not load the servers">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="min-w-0 break-words">{err}</span>
-              <OgButton size="sm" onClick={onRefresh}>Retry</OgButton>
-            </div>
-          </OgAlert>
-        )}
+        {err && <LoadError title="Could not load the servers" error={err} onRetry={onRefresh} />}
 
         {loading ? (
           <ListSkeleton cards={3} />
@@ -228,7 +227,7 @@ export function ServersPage({
                             {testingId === sv.id ? "Testing…" : "Test connection"}
                           </OgMenuItem>
                           <OgMenuSeparator />
-                          <OgMenuItem danger onClick={() => removeServer(sv)}>
+                          <OgMenuItem danger disabled={removingId === sv.id} onClick={() => removeServer(sv)}>
                             <Trash2 className="w-4 h-4" aria-hidden="true" />
                             Remove…
                           </OgMenuItem>

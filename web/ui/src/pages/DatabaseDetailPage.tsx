@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { OgAlert, OgBadge, OgButton, OgMenuItem, OgMenuSeparator } from "@og-ui/react";
+import { OgBadge, OgButton, OgMenuItem, OgMenuSeparator } from "@og-ui/react";
 import { HardDrive, PlugZap, Settings, Trash2 } from "lucide-react";
 import { ServerChip } from "@/components/EntityChips";
+import { LoadError } from "@/components/LoadError";
 import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
@@ -63,12 +64,11 @@ export function DatabaseDetailPage({
   }, [load, refreshKey, retry]);
 
   const loadError = err && (
-    <OgAlert variant="danger" role="alert" title={db ? "Could not refresh, showing the last known state" : "Could not open this database"}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="min-w-0 break-words">{err}</span>
-        <OgButton size="sm" onClick={() => setRetry((n) => n + 1)}>Retry</OgButton>
-      </div>
-    </OgAlert>
+    <LoadError
+      title={db ? "Could not refresh, showing the last known state" : "Could not open this database"}
+      error={err}
+      onRetry={() => setRetry((n) => n + 1)}
+    />
   );
   if (!db) return loadError || <PageSkeleton cards={2} />;
 

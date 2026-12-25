@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { OgAlert, OgCheckbox, OgInput, OgSelect, OgTextarea } from "@og-ui/react";
-import { FormPanel, FormSection, MoreOptions } from "@/components/FormPanel";
+import { FormPanel, FormSection, MoreOptions, ServerOptions } from "@/components/FormPanel";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
 import { can } from "@/lib/access";
 import { api } from "@/lib/api";
@@ -172,11 +172,7 @@ export function ProjectFormModal({
         {place && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <OgSelect label="Server" value={serverId} onChange={(e) => setServerId(e.target.value)}>
-              {servers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.local ? "local (this server)" : `${s.name} · ${s.user}@${s.host}`}
-                </option>
-              ))}
+              <ServerOptions servers={servers} value={serverId} />
             </OgSelect>
             <OgSelect label="How to deploy" value={mode} onChange={(e) => setMode(e.target.value as "image" | "compose")}>
               <option value="image">Veronica builds &amp; runs it (Dockerfile)</option>
@@ -224,8 +220,19 @@ export function ProjectFormModal({
       </FormSection>
 
       <MoreOptions
+        key={`${open}-${project?.id ?? "new"}`}
         title="Build, tests and health check"
-        open={!!(project?.testCommand || project?.healthUrl || project?.deployBranches?.length)}
+        open={!!(
+          project?.testCommand ||
+          project?.testImage ||
+          project?.healthUrl ||
+          project?.deployBranches?.length ||
+          project?.composeFile ||
+          project?.services ||
+          project?.hostSteps ||
+          (project?.dockerfile && project.dockerfile !== "Dockerfile") ||
+          (project?.context && project.context !== ".")
+        )}
       >
         {place && mode === "compose" && (
           <>

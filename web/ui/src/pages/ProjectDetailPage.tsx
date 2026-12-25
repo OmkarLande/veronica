@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { OgAlert, OgBadge, OgButton, OgCard, OgDialog, OgEmptyState, OgInput, OgMenuItem, OgMenuSeparator, OgSelect, OgTable } from "@og-ui/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { OgAlert, OgBadge, OgButton, OgCard, OgEmptyState, OgInput, OgMenuItem, OgMenuSeparator, OgSelect, OgTable } from "@og-ui/react";
 import {
   Box,
   Database,
@@ -18,12 +18,14 @@ import {
 import { ContainerRowActions } from "@/components/ContainerRowActions";
 import { DatabaseChip, ServerChip, StatusDot } from "@/components/EntityChips";
 import { EnvVarsSection } from "@/components/EnvVarsSection";
+import { LoadError } from "@/components/LoadError";
 import { MoreMenu } from "@/components/MoreMenu";
 import { ProjectAccessCard } from "@/components/ProjectAccessCard";
 import { ProjectNotifySection } from "@/components/ProjectNotifySection";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { ListSkeleton } from "@/components/ListSkeleton";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import { SafeDialog } from "@/components/SafeDialog";
 import { StageMatrix } from "@/components/StageView";
 import { BrandIcon } from "@/components/TechIcon";
 import { can, isAdmin } from "@/lib/access";
@@ -67,6 +69,8 @@ export function ProjectDetailPage({
   const [busy, setBusy] = useState<"" | "build" | "rollback" | "domain">("");
   const [err, setErr] = useState("");
   const [retry, setRetry] = useState(0);
+  const stageLogCtrl = useRef<AbortController | null>(null);
+  useEffect(() => () => stageLogCtrl.current?.abort(), [id]);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const [d, t, h] = await Promise.all([
@@ -149,12 +153,11 @@ export function ProjectDetailPage({
   }, [detail, load]);
 
   const loadError = err && (
-    <OgAlert variant="danger" role="alert" title={detail ? "Could not refresh, showing the last known state" : "Could not load this project"}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="min-w-0 break-words">{err}</span>
-        <OgButton size="sm" onClick={() => setRetry((n) => n + 1)}>Retry</OgButton>
-      </div>
-    </OgAlert>
+    <LoadError
+      title={detail ? "Could not refresh, showing the last known state" : "Could not load this project"}
+      error={err}
+      onRetry={() => setRetry((n) => n + 1)}
+    />
   );
   if (!detail) return loadError || <PageSkeleton cards={3} />;
 
@@ -425,11 +428,11 @@ export function ProjectDetailPage({
       {can("project.env", p.id) && <EnvVarsSection
         projectId={p.id}
         keys={p.envKeys || []}
-        onChanged={() => load().catch(() => {})}
+        onChanged={() => setRetry((n) => n + 1)}
         onToast={onToast}
       />}
 
-      {mayEdit && <ProjectNotifySection project={p} onSaved={() => load().catch(() => {})} onToast={onToast} />}
+      {mayEdit && <ProjectNotifySection project={p} onSaved={() => setRetry((n) => n + 1)} onToast={onToast} />}
 
       {can("team.manage") && <ProjectAccessCard projectId={p.id} onToast={onToast} />}
 
@@ -439,13 +442,13 @@ export function ProjectDetailPage({
       </SectionTitle>
       {ctrErr ? (
         <OgAlert variant="warning" title={`Could not reach ${serverNameOf(p.serverId, graph.servers)}`}>
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <span>{ctrErr}</span>
-            <OgButton size="sm" onClick={() => load().catch(() => {})}>
+          <span className="flex items-center justify-between gap-3 flex-wrap">
+            <span className="min-w-0 break-words">{ctrErr}</span>
+            <OgButton size="sm" onClick={() => setRetry((n) => n + 1)}>
               <RefreshCw className="w-3 h-3" aria-hidden="true" />
               Retry
             </OgButton>
-          </div>
+          </span>
         </OgAlert>
       ) : containers === null ? (
         <ListSkeleton rows={3} />
@@ -516,7 +519,7 @@ export function ProjectDetailPage({
                           : undefined
                       }
                       onShowLogs={onShowLogs}
-                      onChanged={() => load().catch(() => {})}
+                      onChanged={() => setRetry((n) => n + 1)}
                       onToast={onToast}
                     >
                       {link.composeService && (
@@ -549,14 +552,23 @@ export function ProjectDetailPage({
         <StageMatrix
           deployments={deployments}
           onSelectStage={(depId, idx) => {
+            stageLogCtrl.current?.abort();
+            const ctrl = new AbortController();
+            stageLogCtrl.current = ctrl;
             api<{ stage: { name: string; status: string; error?: string }; text: string }>(
               "GET",
-              `/api/deployments/${depId}/log?stage=${idx}`
+              `/api/deployments/${depId}/log?stage=${idx}`,
+              undefined,
+              ctrl.signal
             )
-              .then((r) =>
-                onShowLogs(`${r.stage.name} · ${r.stage.status}${r.stage.error ? " · " + r.stage.error : ""}`, r.text || "(no output)")
-              )
-              .catch((ex) => onToast(ex instanceof Error ? ex.message : String(ex), true));
+              .then((r) => {
+                if (!ctrl.signal.aborted) {
+                  onShowLogs(`${r.stage.name} · ${r.stage.status}${r.stage.error ? " · " + r.stage.error : ""}`, r.text || "(no output)");
+                }
+              })
+              .catch((ex) => {
+                if (!ctrl.signal.aborted) onToast(ex instanceof Error ? ex.message : String(ex), true);
+              });
           }}
         />
         <p className="text-xs text-muted">
@@ -564,16 +576,14 @@ export function ProjectDetailPage({
         </p>
       </section>
 
-      <OgDialog
+      <SafeDialog
+        busy={busy === "domain"}
         open={!!domEdit}
-        onOpenChange={(open) => !open && busy !== "domain" && setDomEdit(null)}
-        onCancel={(e) => {
-          if (busy === "domain") e.preventDefault();
-        }}
+        onOpenChange={(open) => !open && setDomEdit(null)}
         title={`Domain for ${domEdit?.svc ?? ""}`}
         footer={
           <>
-            <OgButton data-og-close>Cancel</OgButton>
+            <OgButton data-og-close disabled={busy === "domain"}>Cancel</OgButton>
             <OgButton type="submit" form="svc-domain" variant="primary" loading={busy === "domain"}>Save domain</OgButton>
           </>
         }
@@ -597,7 +607,7 @@ export function ProjectDetailPage({
             onChange={(e) => domEdit && setDomEdit({ svc: domEdit.svc, value: e.target.value })}
           />
         </form>
-      </OgDialog>
+      </SafeDialog>
     </div>
   );
 }

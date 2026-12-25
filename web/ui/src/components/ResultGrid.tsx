@@ -1,17 +1,12 @@
-import { memo, useCallback, useDeferredValue, useMemo, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { OgBadge, OgButton, OgInput, OgMenuItem } from "@og-ui/react";
 import { MoreMenu } from "@/components/MoreMenu";
+import { compareCells, csvCell, isNumericType, tsvCell, uniqueNames } from "@/components/queryText";
 import { cn } from "@/lib/utils";
 import type { QueryResultSet } from "@/types";
 
-const NUMERIC_RE = /int|numeric|decimal|real|double|float|serial|money|long|short|tiny|year|bigint|smallint/i;
 const PAGE = 1000;
-
-function csvCell(v: string | null): string {
-  if (v === null) return "";
-  return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
-}
 
 function downloadBlob(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -90,7 +85,7 @@ export function ResultGrid({
   const [selected, setSelected] = useState<{ r: number; c: number } | null>(null);
 
   const needle = useDeferredValue(filter).trim().toLowerCase();
-  const numeric = useMemo(() => result.columns.map((c) => NUMERIC_RE.test(c.type)), [result]);
+  const numeric = useMemo(() => result.columns.map((c) => isNumericType(c.type)), [result]);
   const rows = useMemo(() => {
     let list = result.rows.map((row, i) => ({ row, i }));
     if (needle) list = list.filter(({ row }) => row.some((v) => v !== null && v.toLowerCase().includes(needle)));
@@ -102,13 +97,16 @@ export function ResultGrid({
         if (x === null && y === null) return 0;
         if (x === null) return 1;
         if (y === null) return -1;
-        const c = numeric[col] ? Number(x) - Number(y) : x.localeCompare(y, undefined, { numeric: true });
-        return dir * (c || 0);
+        return dir * compareCells(x, y, numeric[col]);
       });
     }
     return list;
   }, [result, needle, sort, numeric]);
   const shown = rows.slice(0, rowLimit);
+
+  useEffect(() => {
+    setSelected((s) => (s && rows.some(({ i }) => i === s.r) ? s : null));
+  }, [rows]);
 
   const select = useCallback((r: number, c: number) => setSelected({ r, c }), []);
 
@@ -134,7 +132,10 @@ export function ResultGrid({
   };
 
   const fileName = () => `${dbName}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}`;
-  const cell = selected && { col: result.columns[selected.c], val: result.rows[selected.r][selected.c] };
+  const cell =
+    selected && rows.some(({ i }) => i === selected.r)
+      ? { col: result.columns[selected.c], val: result.rows[selected.r][selected.c] }
+      : null;
 
   return (
     <>
@@ -163,8 +164,8 @@ export function ResultGrid({
           onClick={() =>
             copy(
               [
-                result.columns.map((c) => c.name).join("\t"),
-                ...rows.map(({ row }) => row.map((v) => (v === null ? "" : v.replace(/[\t\n]/g, " "))).join("\t")),
+                result.columns.map((c) => tsvCell(c.name)).join("\t"),
+                ...rows.map(({ row }) => row.map(tsvCell).join("\t")),
               ].join("\n"),
               `Copied ${rows.length} rows`
             )
@@ -181,24 +182,25 @@ export function ResultGrid({
                   result.columns.map((c) => csvCell(c.name)).join(","),
                   ...rows.map(({ row }) => row.map(csvCell).join(",")),
                 ].join("\r\n"),
-                "text/csv"
+                "text/csv;charset=utf-8"
               )
             }
           >
             Download as CSV
           </OgMenuItem>
           <OgMenuItem
-            onClick={() =>
+            onClick={() => {
+              const keys = uniqueNames(result.columns.map((c) => c.name));
               downloadBlob(
                 fileName() + ".json",
                 JSON.stringify(
-                  rows.map(({ row }) => Object.fromEntries(result.columns.map((c, i) => [c.name, row[i]]))),
+                  rows.map(({ row }) => Object.fromEntries(keys.map((k, i) => [k, row[i]]))),
                   null,
                   2
                 ),
                 "application/json"
-              )
-            }
+              );
+            }}
           >
             Download as JSON
           </OgMenuItem>

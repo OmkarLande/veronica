@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Users } from "lucide-react";
-import { OgAlert, OgButton, OgCard, OgEmptyState, OgSkeleton } from "@og-ui/react";
+import { OgCard, OgEmptyState, OgSkeleton } from "@og-ui/react";
 import { AccessLevels, withLevel } from "@/components/AccessLevels";
+import { LoadError } from "@/components/LoadError";
 import { SectionTitle } from "@/components/PageHeader";
 import { api } from "@/lib/api";
 import { useStreamer } from "@/lib/streamer";
@@ -41,12 +42,7 @@ export function ProjectAccessCard({ projectId, onToast }: { projectId: string; o
       <OgCard>
         <div className="flex flex-col gap-3">
           {err ? (
-            <OgAlert variant="danger" role="alert" title="Could not load who has access">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="min-w-0 break-words">{err}</span>
-                <OgButton size="sm" onClick={() => void load()}>Retry</OgButton>
-              </div>
-            </OgAlert>
+            <LoadError title="Could not load who has access" error={err} onRetry={() => void load()} />
           ) : !team ? (
             <OgSkeleton shape="text" className="w-40" />
           ) : members.length === 0 ? (

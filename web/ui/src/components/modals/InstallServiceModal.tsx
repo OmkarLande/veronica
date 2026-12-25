@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgButton, OgDialog, OgInput, OgSelect } from "@og-ui/react";
-import { FormPanel } from "@/components/FormPanel";
+import { OgAlert, OgButton, OgInput, OgSelect } from "@og-ui/react";
+import { FormPanel, ServerOptions } from "@/components/FormPanel";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
+import { SafeDialog } from "@/components/SafeDialog";
 import { api } from "@/lib/api";
+import { useStreamer } from "@/lib/streamer";
 import { errorText } from "@/lib/utils";
 import type { ServerItem, Service, Template } from "@/types";
 
@@ -19,6 +21,7 @@ export function InstallServiceModal({
   servers: ServerItem[];
   onInstalled: () => void;
 }) {
+  const st = useStreamer();
   const [name, setName] = useState("");
   const [serverId, setServerId] = useState("local");
   const [domain, setDomain] = useState("");
@@ -68,8 +71,12 @@ export function InstallServiceModal({
 
   if (result) {
     const secrets = Object.entries(result.values).map(([k, v]) => `${k}=${v}`).join("\n");
+    const displaySecrets = st.enabled
+      ? Object.entries(result.values).map(([k, v]) => `${k}=${st.secret(v)}`).join("\n")
+      : secrets;
     return (
-      <OgDialog
+      <SafeDialog
+        sticky
         open={open}
         onOpenChange={onOpenChange}
         title={`${template.name} is up`}
@@ -83,7 +90,7 @@ export function InstallServiceModal({
                     await navigator.clipboard.writeText(secrets);
                     setCopied("Copied");
                   } catch {
-                    setCopied("Could not copy, select the text instead");
+                    setCopied(st.enabled ? "Could not copy (turn off Streamer mode to read them)" : "Could not copy, select the text instead");
                   }
                 }}
               >
@@ -105,7 +112,7 @@ export function InstallServiceModal({
                 {" "}
                 and at{" "}
                 <a href={`https://${result.service.domain}`} target="_blank" rel="noopener" className="text-arc underline">
-                  {result.service.domain}
+                  {st.domain(result.service.domain)}
                 </a>
               </>
             )}
@@ -118,13 +125,13 @@ export function InstallServiceModal({
                 <span className="font-mono">.env</span> file, but this is the only time Veronica shows them.
               </p>
               <div className="og-surface og-surface--inset rounded-xl border border-dashed border-gold/55 p-3 font-mono text-xs break-all whitespace-pre-wrap">
-                {secrets}
+                {displaySecrets}
               </div>
             </>
           )}
           {result.routeWarning && <OgAlert variant="warning">{result.routeWarning}</OgAlert>}
         </div>
-      </OgDialog>
+      </SafeDialog>
     );
   }
 
@@ -143,11 +150,7 @@ export function InstallServiceModal({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <OgInput label="Name" value={name} onChange={(e) => setName(e.target.value)} required />
           <OgSelect label="Server" value={serverId} onChange={(e) => setServerId(e.target.value)}>
-            {servers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.local ? "local (this server)" : `${s.name} · ${s.user}@${s.host}`}
-              </option>
-            ))}
+            <ServerOptions servers={servers} value={serverId} />
           </OgSelect>
         </div>
         <p className="text-xs text-muted">

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgButton, OgCard, OgEmptyState, OgInput, OgKbd, OgMenuItem, OgSelect, OgSkeleton, OgSurface } from "@og-ui/react";
+import { OgButton, OgCard, OgEmptyState, OgInput, OgKbd, OgMenuItem, OgSelect, OgSkeleton, OgSurface } from "@og-ui/react";
 import { ExternalLink, FolderOpen, GitBranch, Plus, RefreshCw, Search, Zap } from "lucide-react";
 import { ContainerChip, DatabaseChip, ServerChip, StatusDot } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
 import { ListSkeleton } from "@/components/ListSkeleton";
+import { LoadError } from "@/components/LoadError";
 import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader } from "@/components/PageHeader";
 import { BrandIcon } from "@/components/TechIcon";
@@ -22,7 +23,7 @@ export function ProjectsPage({
 }: {
   refreshKey: number;
   onNewProject: () => void;
-  onBuildProject: (p: Project) => void;
+  onBuildProject: (p: Project) => void | Promise<void>;
   onBuildOptions: (p: Project) => void;
 }) {
   const st = useStreamer();
@@ -32,6 +33,17 @@ export function ProjectsPage({
   const [ctrEpoch, setCtrEpoch] = useState(0);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
+  const [buildingId, setBuildingId] = useState("");
+
+  const build = async (p: Project) => {
+    if (buildingId) return;
+    setBuildingId(p.id);
+    try {
+      await onBuildProject(p);
+    } finally {
+      setBuildingId("");
+    }
+  };
 
   const [q, setQ] = useState("");
   const [srvFilter, setSrvFilter] = useState("all");
@@ -211,12 +223,11 @@ export function ProjectsPage({
         />
 
         {err && (
-          <OgAlert variant="danger" role="alert" title="Could not load the projects">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="min-w-0 break-words">{err}</span>
-              <OgButton size="sm" onClick={() => setCtrEpoch((n) => n + 1)}>Retry</OgButton>
-            </div>
-          </OgAlert>
+          <LoadError
+            title="Could not load the projects"
+            error={err}
+            onRetry={() => setCtrEpoch((n) => n + 1)}
+          />
         )}
 
         {loading ? (
@@ -256,7 +267,13 @@ export function ProjectsPage({
                       <div className="flex items-center gap-2">
                         {can("project.deploy", p.id) ? (
                           <>
-                            <OgButton size="sm" onClick={() => onBuildProject(p)} aria-label={`Build ${p.name}`}>
+                            <OgButton
+                              size="sm"
+                              loading={buildingId === p.id}
+                              disabled={!!buildingId && buildingId !== p.id}
+                              onClick={() => void build(p)}
+                              aria-label={`Build ${p.name}`}
+                            >
                               <Zap className="w-3 h-3" aria-hidden="true" />
                               Build
                             </OgButton>

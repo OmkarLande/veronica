@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Lock } from "lucide-react";
-import { OgAlert, OgBadge, OgButton, OgInput, OgSelect } from "@og-ui/react";
+import { OgBadge, OgButton, OgInput, OgSelect } from "@og-ui/react";
 import { FormPanel, FormSection } from "@/components/FormPanel";
 import { ListSkeleton } from "@/components/ListSkeleton";
+import { LoadError } from "@/components/LoadError";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
 import { api, loadTopology } from "@/lib/api";
 import { errorText } from "@/lib/utils";
@@ -129,12 +130,11 @@ export function MigrateVercelModal({
     >
       {!plan ? (
         err ? (
-          <OgAlert variant="danger" role="alert" title="Could not read the Vercel project">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="min-w-0 break-words">{err}</span>
-              <OgButton size="sm" onClick={() => setRetry((n) => n + 1)}>Retry</OgButton>
-            </div>
-          </OgAlert>
+          <LoadError
+            title="Could not read the Vercel project"
+            error={err}
+            onRetry={() => setRetry((n) => n + 1)}
+          />
         ) : (
           <ListSkeleton rows={6} />
         )
@@ -169,11 +169,15 @@ export function MigrateVercelModal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <OgInput label="Veronica project name" value={name} onChange={(e) => setName(e.target.value)} placeholder="my-site" />
             <OgSelect label="Server" value={serverId} onChange={(e) => setServerId(e.target.value)}>
-              {servers.map((s) => (
+              {servers.length ? servers.map((s) => (
                 <option key={s.id} value={s.local ? "local" : s.id}>
                   {s.local ? "local (Veronica's server, Caddy + HTTPS)" : `${s.name} · ${s.user}@${s.host}`}
                 </option>
-              ))}
+              )) : (
+                <option value={serverId || "local"}>
+                  {!serverId || serverId === "local" ? "local (Veronica's server, Caddy + HTTPS)" : serverId}
+                </option>
+              )}
             </OgSelect>
             <OgSelect
               label="How to build"

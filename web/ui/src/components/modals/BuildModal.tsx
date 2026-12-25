@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgButton, OgDialog, OgInput, OgSelect } from "@og-ui/react";
+import { OgAlert, OgButton, OgInput, OgSelect } from "@og-ui/react";
+import { SafeDialog } from "@/components/SafeDialog";
 import { can } from "@/lib/access";
 import { api } from "@/lib/api";
 import { errorText } from "@/lib/utils";
@@ -54,12 +55,10 @@ export function BuildModal({
   };
 
   return (
-    <OgDialog
+    <SafeDialog
+      busy={busy}
       open={open}
-      onOpenChange={(o) => !busy && onOpenChange(o)}
-      onCancel={(e) => {
-        if (busy) e.preventDefault();
-      }}
+      onOpenChange={onOpenChange}
       title={`Build · ${project.name}`}
     >
       <form onSubmit={submit} className="flex flex-col gap-4">
@@ -88,6 +87,6 @@ export function BuildModal({
           </OgButton>
         </div>
       </form>
-    </OgDialog>
+    </SafeDialog>
   );
 }

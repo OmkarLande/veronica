@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgButton, OgDialog, OgInput } from "@og-ui/react";
+import { OgAlert, OgButton, OgInput } from "@og-ui/react";
+import { SafeDialog } from "@/components/SafeDialog";
 import { api, serverNameOf } from "@/lib/api";
 import { errorText } from "@/lib/utils";
 import type { DBConn, ServerItem } from "@/types";
@@ -64,12 +65,10 @@ export function ConnectDbContainerModal({
   };
 
   return (
-    <OgDialog
+    <SafeDialog
+      busy={busy}
       open={open}
-      onOpenChange={(o) => !busy && onOpenChange(o)}
-      onCancel={(e) => {
-        if (busy) e.preventDefault();
-      }}
+      onOpenChange={onOpenChange}
       title={`Connect ${target.container} as a database`}
       footer={
         <>
@@ -107,6 +106,6 @@ export function ConnectDbContainerModal({
         </div>
         {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
       </form>
-    </OgDialog>
+    </SafeDialog>
   );
 }

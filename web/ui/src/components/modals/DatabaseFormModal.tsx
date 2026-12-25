@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { OgCheckbox, OgInput, OgSelect } from "@og-ui/react";
-import { FormPanel, FormSection, MoreOptions } from "@/components/FormPanel";
+import { FormPanel, FormSection, MoreOptions, ServerOptions } from "@/components/FormPanel";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
 import { useAccounts } from "@/components/AccountPicker";
 import { api } from "@/lib/api";
@@ -65,9 +65,15 @@ export function DatabaseFormModal({
 
   useEffect(() => {
     if (!open) return;
-    api<string[]>("GET", `/api/servers/${encodeURIComponent(serverId || "local")}/networks`)
-      .then((nets) => setNetworks(nets || []))
-      .catch(() => setNetworks([]));
+    const ctrl = new AbortController();
+    api<string[]>("GET", `/api/servers/${encodeURIComponent(serverId || "local")}/networks`, undefined, ctrl.signal)
+      .then((nets) => {
+        if (!ctrl.signal.aborted) setNetworks(nets || []);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setNetworks([]);
+      });
+    return () => ctrl.abort();
   }, [open, serverId]);
 
   const submit = async () => {
@@ -131,11 +137,7 @@ export function DatabaseFormModal({
           />
           <OgInput label="Database" value={database} onChange={(e) => setDatabase(e.target.value)} required />
           <OgSelect label="Server (where queries & backups run)" value={serverId} onChange={(e) => setServerId(e.target.value)}>
-            {servers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.local ? "local (this server)" : `${s.name} · ${s.user}@${s.host}`}
-              </option>
-            ))}
+            <ServerOptions servers={servers} value={serverId} />
           </OgSelect>
         </div>
         <OgCheckbox
@@ -169,7 +171,7 @@ export function DatabaseFormModal({
         )}
       </FormSection>
 
-      <MoreOptions title="Network and SSL" open={!!(db?.network || db?.sslMode)}>
+      <MoreOptions key={`${open}-${db?.id ?? "new"}`} title="Network and SSL" open={!!(db?.network || db?.sslMode)}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <OgInput

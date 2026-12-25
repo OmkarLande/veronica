@@ -12,6 +12,7 @@ import {
 } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
 import { ListSkeleton } from "@/components/ListSkeleton";
+import { LoadError } from "@/components/LoadError";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { BrandIcon } from "@/components/TechIcon";
 import { api, fetchServerContainers, loadTopology, serverNameOf } from "@/lib/api";
@@ -372,7 +373,7 @@ export function ContainersPage({
           </OgAlert>
         )}
 
-        {!firstLoad && !err && (
+        {!firstLoad && (!err || entries.length > 0) && (
           <FilterSummary
             shown={filtered.length}
             total={entries.length}
@@ -382,25 +383,28 @@ export function ContainersPage({
           />
         )}
 
-        {err ? (
-          <OgAlert variant="danger" role="alert" title="Could not fetch containers">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="min-w-0 break-words">{err}</span>
-              <OgButton size="sm" onClick={onRefresh}>Retry</OgButton>
-            </div>
-          </OgAlert>
-        ) : firstLoad ? (
-          <ListSkeleton rows={6} />
-        ) : filtered.length === 0 ? (
-          <OgEmptyState
-            title={hasActiveFilters ? "No containers match" : "No containers here"}
-            description={hasActiveFilters ? "Try another server or clear your filters." : "Containers show up here once something runs on this server."}
-            actions={
-              hasActiveFilters ? (
-                <OgButton size="sm" onClick={clearFilters}>Clear filters</OgButton>
-              ) : undefined
-            }
+        {err && (
+          <LoadError
+            title={entries.length ? "Could not refresh, showing the last known containers" : "Could not fetch containers"}
+            error={err}
+            onRetry={onRefresh}
           />
+        )}
+
+        {firstLoad ? (
+          !err && <ListSkeleton rows={6} />
+        ) : filtered.length === 0 ? (
+          (!err || entries.length > 0) && (
+            <OgEmptyState
+              title={hasActiveFilters ? "No containers match" : "No containers here"}
+              description={hasActiveFilters ? "Try another server or clear your filters." : "Containers show up here once something runs on this server."}
+              actions={
+                hasActiveFilters ? (
+                  <OgButton size="sm" onClick={clearFilters}>Clear filters</OgButton>
+                ) : undefined
+              }
+            />
+          )
         ) : !groupByProject ? (
           renderTable(filtered)
         ) : (

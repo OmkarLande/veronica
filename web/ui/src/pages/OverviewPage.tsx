@@ -6,6 +6,7 @@ import { FleetTopology } from "@/components/charts/FleetTopology";
 import { OutputMatrix } from "@/components/charts/OutputMatrix";
 import { ReactorCore } from "@/components/charts/ReactorCore";
 import { ProjectChip, ServerChip, StatusDot } from "@/components/EntityChips";
+import { LoadError } from "@/components/LoadError";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
@@ -62,12 +63,11 @@ export function OverviewPage({
   }, [refreshKey, ctrEpoch]);
 
   const loadError = err && (
-    <OgAlert variant="danger" role="alert" title={ov ? "Could not refresh, showing the last known state" : "Could not load the overview"}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="min-w-0 break-words">{err}</span>
-        <OgButton size="sm" onClick={() => setCtrEpoch((n) => n + 1)}>Retry</OgButton>
-      </div>
-    </OgAlert>
+    <LoadError
+      title={ov ? "Could not refresh, showing the last known state" : "Could not load the overview"}
+      error={err}
+      onRetry={() => setCtrEpoch((n) => n + 1)}
+    />
   );
   if (!ov) return loadError || <PageSkeleton cards={4} />;
 

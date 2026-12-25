@@ -31,9 +31,11 @@ export function AddServerModal({
   const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
-  const addressRef = useRef(0); // goes up when the address changes, so a scan of the old one is dropped
+  const scanIdRef = useRef(0); // goes up when the address changes or a new scan starts, so stale scans are dropped
 
   useEffect(() => {
+    scanIdRef.current++;
+    setScanning(false);
     if (!open) return;
     setName("");
     setUser("");
@@ -46,7 +48,7 @@ export function AddServerModal({
   }, [open]);
 
   const scan = async () => {
-    const address = addressRef.current;
+    const id = ++scanIdRef.current;
     setErr("");
     setScanning(true);
     try {
@@ -54,19 +56,21 @@ export function AddServerModal({
         host: host.trim(),
         port: Number(port) || 22,
       });
-      if (addressRef.current !== address) return;
+      if (scanIdRef.current !== id) return;
       setKeys(r.keys || []);
       setSelected(new Set());
     } catch (ex) {
-      setErr(errorText(ex));
+      if (scanIdRef.current === id) setErr(errorText(ex));
     } finally {
-      setScanning(false);
+      if (scanIdRef.current === id) setScanning(false);
     }
   };
 
   // Fingerprints belong to the address they were read from
   const forgetKeys = () => {
-    addressRef.current++;
+    scanIdRef.current++;
+    setScanning(false);
+    setErr("");
     setKeys([]);
     setSelected(new Set());
   };
@@ -83,8 +87,9 @@ export function AddServerModal({
   const submit = async () => {
     setErr("");
     setSaving(true);
+    let sv: ServerItem;
     try {
-      const sv = await api<ServerItem>("POST", "/api/servers", {
+      sv = await api<ServerItem>("POST", "/api/servers", {
         name: name.trim(),
         user: user.trim(),
         host: host.trim(),
@@ -92,21 +97,21 @@ export function AddServerModal({
         network: network.trim(),
         fingerprints: Array.from(selected),
       });
-      setSaving(false);
-      onOpenChange(false);
-      onToast(`Added ${sv.name}. Testing…`);
-      try {
-        const res = await api<{ msg: string }>("POST", `/api/servers/${sv.id}/test`);
-        onToast(res.msg);
-      } catch (tErr) {
-        onToast(errorText(tErr), true);
-      }
-      onAdded();
     } catch (ex) {
       setErr(errorText(ex));
+      return;
     } finally {
       setSaving(false);
     }
+    onOpenChange(false);
+    onToast(`Added ${sv.name}. Testing…`);
+    try {
+      const res = await api<{ msg: string }>("POST", `/api/servers/${sv.id}/test`);
+      onToast(res.msg);
+    } catch (tErr) {
+      onToast(errorText(tErr), true);
+    }
+    onAdded();
   };
 
   return (

@@ -38,8 +38,19 @@
 
 /* The stock cyan and green are under 4.5:1 as text on the light backgrounds and their own tints */
 [data-og-mode="light"] {
-  --og-palette-6: #0e6b85;
   --og-color-success: #126b33;
+}
+[data-og-mode="light"]:not([data-og-theme="brutal"]) {
+  --og-palette-6: #0e6b85;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-og-mode="dark"]) {
+    --og-color-success: #126b33;
+  }
+  :root:not([data-og-mode="dark"]):not([data-og-theme="brutal"]) {
+    --og-palette-6: #0e6b85;
+  }
 }
 
 [data-og-mode="dark"] {
@@ -236,6 +247,11 @@
       overflow: visible;
     }
   }
+  .og-menu__item:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
   @media (pointer: coarse) {
     .og-menu__item {
       min-height: 2.75rem;
@@ -249,8 +265,7 @@
       display: block;
     }
     .vero-table-stack thead {
-      position: absolute;
-      clip-path: inset(50%);
+      display: none;
     }
     .vero-table-stack tbody tr {
       display: flex;

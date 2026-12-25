@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { OgAlert, OgBadge, OgButton, OgCard, OgChip, OgEmptyState, OgInput, OgMenuItem, OgMenuSeparator, OgSegmented, OgSelect, OgSkeleton } from "@og-ui/react";
+import { OgBadge, OgButton, OgCard, OgChip, OgEmptyState, OgInput, OgMenuItem, OgMenuSeparator, OgSegmented, OgSelect, OgSkeleton } from "@og-ui/react";
 import { ArrowUpCircle, Copy, Database, ExternalLink, LayoutGrid, Play, Plus, RefreshCw, RotateCcw, Search, Sparkles, Square, Terminal, Trash2 } from "lucide-react";
 import { ContainerChip, DatabaseChip, ServerChip, StatusDot } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
 import { ListSkeleton } from "@/components/ListSkeleton";
+import { LoadError } from "@/components/LoadError";
 import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { BrandIcon } from "@/components/TechIcon";
@@ -35,7 +36,9 @@ export function ServicesPage({
   const [ctrEpoch, setCtrEpoch] = useState(0);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
-  const [busy, setBusy] = useState("");
+  const [busy, setBusy] = useState<{ id: string; kind: "logs" | "op" } | null>(null);
+  const logsCtrl = useRef<AbortController | null>(null);
+  useEffect(() => () => logsCtrl.current?.abort(), []);
   const catalogSearch = useRef<HTMLDivElement>(null);
 
   const [instQ, setInstQ] = useState("");
@@ -82,7 +85,8 @@ export function ServicesPage({
   }, [load, refreshKey, ctrEpoch]);
 
   const svcOp = async (s: Service, op: "start" | "stop" | "restart" | "update") => {
-    setBusy(s.id);
+    if (busy) return;
+    setBusy({ id: s.id, kind: "op" });
     try {
       await api("POST", `/api/services/${s.id}/${op}`);
       onToast(`Service ${s.name}: ${op} done`);
@@ -90,11 +94,12 @@ export function ServicesPage({
     } catch (ex) {
       onToast(errorText(ex), true);
     } finally {
-      setBusy("");
+      setBusy(null);
     }
   };
 
   const svcStop = async (s: Service) => {
+    if (busy) return;
     const { confirmed } = await confirmDialog({
       title: `Stop ${s.name}?`,
       description: "Apps that use it lose their connection until you start it again.",
@@ -105,18 +110,22 @@ export function ServicesPage({
   };
 
   const svcLogs = async (s: Service) => {
-    setBusy(s.id);
+    if (busy) return;
+    const ctrl = new AbortController();
+    logsCtrl.current = ctrl;
+    setBusy({ id: s.id, kind: "logs" });
     try {
-      const r = await api<{ logs: string }>("GET", `/api/services/${s.id}/logs`);
-      onShowLogs(`Logs · ${s.name}`, r.logs);
+      const r = await api<{ logs: string }>("GET", `/api/services/${s.id}/logs`, undefined, ctrl.signal);
+      if (!ctrl.signal.aborted) onShowLogs(`Logs · ${s.name}`, r.logs);
     } catch (ex) {
-      onToast(errorText(ex), true);
+      if (!ctrl.signal.aborted) onToast(errorText(ex), true);
     } finally {
-      setBusy("");
+      setBusy(null);
     }
   };
 
   const svcDelete = async (s: Service) => {
+    if (busy) return;
     const { confirmed, checked: vols } = await confirmDialog({
       title: `Delete service · ${s.name}`,
       description: "This stops and removes the service container.",
@@ -128,22 +137,29 @@ export function ServicesPage({
       },
     });
     if (!confirmed) return;
+    setBusy({ id: s.id, kind: "op" });
     try {
       await api("DELETE", `/api/services/${s.id}?volumes=${vols}`);
       onToast("Service deleted");
       onRefresh();
     } catch (ex) {
       onToast(errorText(ex), true);
+    } finally {
+      setBusy(null);
     }
   };
 
   const addDbFromSvc = async (s: Service) => {
+    if (busy) return;
+    setBusy({ id: s.id, kind: "op" });
     try {
       const c = await api<DBConn>("POST", `/api/services/${s.id}/add-database`);
       onToast(`Added ${c.name} with daily backups at 03:00`);
       location.hash = `#/databases/${c.id}`;
     } catch (ex) {
       onToast(errorText(ex), true);
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -213,17 +229,16 @@ export function ServicesPage({
       />
 
       {err && (
-        <OgAlert variant="danger" role="alert" title="Could not load the services">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="min-w-0 break-words">{err}</span>
-            <OgButton size="sm" onClick={() => load()}>Retry</OgButton>
-          </div>
-        </OgAlert>
+        <LoadError
+          title="Could not load the services"
+          error={err}
+          onRetry={() => setCtrEpoch((n) => n + 1)}
+        />
       )}
 
       <section className="flex flex-col gap-3">
         <SectionTitle icon={<LayoutGrid className="w-3.5 h-3.5 text-gold" />}>
-          Installed{templates.length > 0 && ` (${graph.services.length})`}
+          Installed{!firstLoad && ` (${graph.services.length})`}
         </SectionTitle>
 
         {graph.services.length > 0 && (
@@ -303,7 +318,13 @@ export function ServicesPage({
                   className={balancedCardSpan(idx, filteredInstalled.length)}
                   footer={
                     <div className="og-card__footer--divided flex items-center gap-2">
-                      <OgButton size="sm" loading={busy === s.id} aria-label={`Logs of ${s.name}`} onClick={() => svcLogs(s)}>
+                      <OgButton
+                        size="sm"
+                        loading={busy?.id === s.id && busy.kind === "logs"}
+                        disabled={!!busy && !(busy.id === s.id && busy.kind === "logs")}
+                        aria-label={`Logs of ${s.name}`}
+                        onClick={() => svcLogs(s)}
+                      >
                         <Terminal className="w-3 h-3" aria-hidden="true" />
                         Logs
                       </OgButton>

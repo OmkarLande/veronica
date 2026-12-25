@@ -42,8 +42,42 @@ export function withAccount(path: string): string {
 }
 
 // Longer than the server's own limits, so its specific error wins: 30s for most reads, about a minute for these.
-const SLOW_READS = /^\/api\/(vercel|render|storage\/size|databases\/\w+\/schema)\b/;
-const readTimeout = (path: string) => (SLOW_READS.test(path) ? 90_000 : 35_000);
+// Schema reads can build the DB agent image on first use (up to 10 minutes), so let the server's own timeout govern them.
+const SLOW_READS = /^\/api\/(vercel|render|storage\/size)\b/;
+const UNBOUNDED_READS = /^\/api\/databases\/[^/]+\/schema\b/;
+const readTimeout = (path: string) => (UNBOUNDED_READS.test(path) ? 0 : SLOW_READS.test(path) ? 90_000 : 35_000);
+
+function makeTimeoutError(): Error {
+  return typeof DOMException !== "undefined"
+    ? new DOMException("The operation timed out.", "TimeoutError")
+    : Object.assign(new Error("The operation timed out."), { name: "TimeoutError" });
+}
+
+function combineSignal(signal: AbortSignal | undefined, timeoutMs: number): { stop?: AbortSignal; cleanup: () => void } {
+  if (!timeoutMs) return { stop: signal, cleanup: () => {} };
+  if (!signal && typeof AbortSignal.timeout === "function") {
+    return { stop: AbortSignal.timeout(timeoutMs), cleanup: () => {} };
+  }
+  if (signal && typeof AbortSignal.any === "function" && typeof AbortSignal.timeout === "function") {
+    return { stop: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]), cleanup: () => {} };
+  }
+  // Fallback for browsers without AbortSignal.any (Safari <17.4, Firefox <124) or AbortSignal.timeout.
+  const ctrl = new AbortController();
+  if (signal?.aborted) {
+    ctrl.abort(signal.reason);
+    return { stop: ctrl.signal, cleanup: () => {} };
+  }
+  const onAbort = () => ctrl.abort(signal?.reason);
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(() => ctrl.abort(makeTimeoutError()), timeoutMs);
+  return {
+    stop: ctrl.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    },
+  };
+}
 
 /** Reads time out. Writes don't unless asked: some run for minutes, and giving up here wouldn't undo them. */
 export async function api<T>(
@@ -54,9 +88,7 @@ export async function api<T>(
   timeoutMs = method === "GET" ? readTimeout(path) : 0
 ): Promise<T> {
   const headers: Record<string, string> = { "X-Veronica": "1" };
-  const limit = timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined;
-  // Safari before 17.4 has no AbortSignal.any: there the caller's cancel matters more than the limit.
-  const stop = signal && limit ? AbortSignal.any?.([signal, limit]) ?? signal : signal ?? limit;
+  const { stop, cleanup } = combineSignal(signal, timeoutMs);
   const opts: RequestInit = { method, headers, credentials: "same-origin", signal: stop };
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -71,12 +103,17 @@ export async function api<T>(
       return null; // empty response
     });
   } catch (ex) {
-    if (ex instanceof DOMException && ex.name === "TimeoutError") throw new Error("The server took too long to answer. Try again.");
+    const timedOut =
+      ((ex instanceof DOMException || ex instanceof Error) && ex.name === "TimeoutError") ||
+      (stop?.aborted && (stop.reason as { name?: string } | undefined)?.name === "TimeoutError");
+    if (timedOut) throw new Error("The server took too long to answer. Try again.");
     throw ex;
   } finally {
+    cleanup();
     if (method !== "GET") topology = null; // it may have been read before this change
   }
   if (res.status === 401 && path !== "/api/login") {
+    topology = null;
     if (onUnauthorized) onUnauthorized();
     throw new Error("Session expired");
   }
@@ -91,6 +128,25 @@ export async function api<T>(
 
 type Topology = { graph: TopologyGraph; serversMeta: ServersResp | null };
 let topology: Promise<Topology> | null = null;
+
+/** Drops any in-flight shared topology request (e.g. on sign-out). */
+export function clearTopology() {
+  topology = null;
+}
+
+/** Tracks request generations so stale responses are ignored and cancel() drops in-flight ones. */
+export function latestGate() {
+  let seq = 0;
+  return {
+    next: () => {
+      const id = ++seq;
+      return () => id === seq;
+    },
+    cancel: () => {
+      seq++;
+    },
+  };
+}
 
 /** Callers that ask while a load is running share it, so a cancel only means that caller ignores the result. */
 export function loadTopology(_signal?: AbortSignal): Promise<Topology> {

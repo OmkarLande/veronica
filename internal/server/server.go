@@ -272,7 +272,8 @@ func (s *Server) record(r *http.Request, action, target, detail string) {
 
 // overview leaves out what the person can't see: the server's numbers are for admins.
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"projects": len(s.projectsFor(r)), "deployments": s.deploymentsFor(r, "", 8)}
+	ds := s.deploymentsFor(r, "")
+	out := map[string]any{"projects": len(s.projectsFor(r)), "deployments": ds[:min(len(ds), 8)]}
 	if !actorOf(r).User.Can(team.InfraManage, "") {
 		writeJSON(w, out)
 		return
@@ -1173,7 +1174,26 @@ func (s *Server) patchProjectEnv(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listDeployments(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, s.deploymentsFor(r, r.URL.Query().Get("project"), 50))
+	q := r.URL.Query()
+	limit, err := pageLimit(q, 50, 200)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ds := s.deploymentsFor(r, q.Get("project"))
+	if before := q.Get("before"); before != "" {
+		i := slices.IndexFunc(ds, func(d store.Deployment) bool { return d.ID == before })
+		if i < 0 { // old deployments are dropped, so a cursor can outlive its deployment
+			writeErr(w, http.StatusBadRequest, "that page is gone; start again from the newest deployments")
+			return
+		}
+		ds = ds[i+1:]
+	}
+	if len(ds) > limit {
+		ds = ds[:limit]
+		w.Header().Set(nextCursor, ds[limit-1].ID)
+	}
+	writeJSON(w, ds)
 }
 
 func (s *Server) deploymentLog(w http.ResponseWriter, r *http.Request) {
@@ -1302,7 +1322,41 @@ func (s *Server) githubHook(w http.ResponseWriter, r *http.Request) {
 
 // ---------- misc ----------
 
-func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.audit.Recent(200)) }
+// nextCursor is the header with the ?before= value of the next older page; the last page has none.
+const nextCursor = "X-Next-Cursor"
+
+// pageLimit reads ?limit=, which is def when absent and never more than most.
+func pageLimit(q url.Values, def, most int) (int, error) {
+	if !q.Has("limit") {
+		return def, nil
+	}
+	n, err := strconv.Atoi(q.Get("limit"))
+	if err != nil || n < 1 {
+		return 0, errors.New("limit must be a number above 0")
+	}
+	return min(n, most), nil
+}
+
+func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, err := pageLimit(q, 200, 500)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var before int64
+	if q.Has("before") {
+		if before, err = strconv.ParseInt(q.Get("before"), 10, 64); err != nil || before < 1 {
+			writeErr(w, http.StatusBadRequest, "before must be a cursor from "+nextCursor)
+			return
+		}
+	}
+	page, next := s.audit.Page(limit, before)
+	if next > 0 {
+		w.Header().Set(nextCursor, strconv.FormatInt(next, 10))
+	}
+	writeJSON(w, page)
+}
 
 func (s *Server) reapplyRoutes(w http.ResponseWriter, r *http.Request) {
 	if err := s.ApplyRoutes(r.Context()); err != nil {

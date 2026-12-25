@@ -138,7 +138,7 @@ func (s *Server) ResumeBuilds() error { return s.pipeline.Resume() }
 // a few seconds for their notifications. It returns how many builds are left.
 func (s *Server) DrainBuilds(ctx context.Context) int {
 	n := s.pipeline.Drain(ctx)
-	for end := time.Now().Add(10 * time.Second); s.sending.Load() > 0 && time.Now().Before(end); {
+	for end := time.Now().Add(10 * time.Second); ctx.Err() == nil && s.sending.Load() > 0 && time.Now().Before(end); {
 		time.Sleep(100 * time.Millisecond)
 	}
 	return n

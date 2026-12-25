@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"path"
@@ -130,23 +131,26 @@ func (e *Engine) saveQueue() {
 	}
 }
 
-// Resume queues the jobs that waited when Veronica stopped.
+// Resume queues the jobs that waited when Veronica stopped. An unreadable one fails
+// without holding up the rest.
 func (e *Engine) Resume() error {
-	saved, err := e.store.TakeQueue()
-	if err != nil {
-		return err
-	}
+	saved, errs := e.store.TakeQueue()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, q := range saved {
+		if d, _ := e.store.Deployment(q.DeployID); d.Status != "queued" {
+			continue // cancelled just before Veronica was killed
+		}
 		var j job
 		if err := json.Unmarshal([]byte(q.Data), &j); err != nil {
-			return err
+			errs = errors.Join(errs, err)
+			e.failUnfinished(q.DeployID)
+			continue
 		}
 		e.queue = append(e.queue, j)
 	}
 	e.dispatch()
-	return nil
+	return errs
 }
 
 // failUnfinished ends a deployment whose run panicked before it saved a final status.

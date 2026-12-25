@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -118,22 +119,28 @@ func serve() {
 		log.Printf("warning: could not push routes to Caddy: %v", err)
 	}
 	cancel()
+
+	// Builds start last, so a taken port or an early stop signal can't cut them off.
+	ln, err := net.Listen("tcp", cfg.Addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	if err := srv.ResumeBuilds(); err != nil {
-		log.Printf("warning: could not resume the waiting builds: %v", err)
+		log.Printf("warning: could not resume all waiting builds: %v", err)
 	}
 
 	httpSrv := &http.Server{
-		Addr: cfg.Addr, Handler: srv.Handler(),
+		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second,
 	}
 	go func() {
 		log.Printf("Veronica %s online at %s", version, cfg.Addr)
-		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Fatal(err)
 		}
 	}()
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
 	// The dashboard stays up meanwhile. A second signal ends the wait.
 	dctx, dcancel := context.WithTimeout(context.Background(), drainTimeout)

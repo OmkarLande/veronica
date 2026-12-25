@@ -686,23 +686,23 @@ func (s *Store) SaveQueue(jobs []QueuedJob) error {
 	return s.save()
 }
 
-// TakeQueue returns the saved build queue and clears it.
+// TakeQueue returns the saved build queue and clears it. The jobs count even with an
+// error: one that can't be decrypted has no Data.
 func (s *Store) TakeQueue() ([]QueuedJob, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.queue) == 0 {
 		return nil, nil
 	}
+	var errs error
 	jobs := make([]QueuedJob, len(s.queue))
 	for i, j := range s.queue {
 		data, err := s.keys.Decrypt(j.Data)
-		if err != nil {
-			return nil, err
-		}
+		errs = errors.Join(errs, err)
 		jobs[i] = QueuedJob{j.DeployID, data}
 	}
 	s.queue = nil
-	return jobs, s.save()
+	return jobs, errors.Join(errs, s.save())
 }
 
 func (s *Store) Deployment(id string) (Deployment, error) {

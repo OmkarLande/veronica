@@ -222,6 +222,30 @@ func TestDrainAndResume(t *testing.T) {
 	next.stopAll(b, late.ID)
 }
 
+// Neither an unreadable job nor one cancelled right before a crash may hold up the rest.
+func TestResumeSkipsBadJobs(t *testing.T) {
+	qt := newQueueTest(t, 1)
+	ids := map[string]string{"bad": "queued", "gone": "cancelled", "good": "queued"}
+	for id, status := range ids {
+		must(t, qt.e.store.AddDeployment(&store.Deployment{ID: id, ProjectID: "a", Status: status}))
+	}
+	must(t, qt.e.store.SaveQueue([]store.QueuedJob{
+		{DeployID: "bad", Data: "{"},
+		{DeployID: "gone", Data: `{"DeployID":"gone","ProjectID":"a"}`},
+		{DeployID: "good", Data: `{"DeployID":"good","ProjectID":"a"}`},
+	}))
+	if err := qt.e.Resume(); err == nil {
+		t.Error("the unreadable job was not reported")
+	}
+	qt.running("good")
+	for id, want := range map[string]string{"bad": "failed", "gone": "cancelled"} {
+		if d, err := qt.e.store.Deployment(id); err != nil || d.Status != want {
+			t.Errorf("%s is %q, want %q (%v)", id, d.Status, want, err)
+		}
+	}
+	qt.stopAll("good")
+}
+
 func TestQueueFull(t *testing.T) {
 	qt := newQueueTest(t, 1)
 	a := qt.enqueue("a")

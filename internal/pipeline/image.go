@@ -34,7 +34,7 @@ type imageState struct {
 	image      string
 	dockerfile string
 	buildCtx   string
-	newCont    string
+	newCont    string // removed when the run ends, so empty once traffic may reach it
 	testImage  string
 	testCmd    string
 	buildArgs  []string // NAME=value, only for preset Dockerfiles
@@ -45,6 +45,11 @@ func (rc *runCtx) runImage(ctx context.Context) error {
 	st := &imageState{image: rc.j.rollback, dockerfile: firstNonEmpty(p.Dockerfile, "Dockerfile"),
 		buildCtx: firstNonEmpty(p.Context, "."), testImage: p.TestImage, testCmd: p.TestCommand}
 	defer func() {
+		if st.newCont != "" {
+			cctx, cancel := context.WithTimeout(e.hostCtx(context.Background(), p), 30*time.Second)
+			defer cancel()
+			_ = dockerx.Remove(cctx, st.newCont)
+		}
 		if rc.dir != "" {
 			_ = os.RemoveAll(rc.dir)
 		}
@@ -75,7 +80,7 @@ func (rc *runCtx) runImage(ctx context.Context) error {
 			}
 			st.newCont, err = e.startContainer(e.hostCtx(ctx, p), rc, st.image)
 		case KHealth:
-			err = e.healthAndSwitch(e.hostCtx(ctx, p), rc, st.image, st.newCont)
+			err = e.healthAndSwitch(e.hostCtx(ctx, p), rc, st)
 		}
 		if rc.end(i, err) != nil {
 			return err
@@ -349,30 +354,40 @@ func (e *Engine) startContainer(ctx context.Context, rc *runCtx, image string) (
 	return name, nil
 }
 
+var settleStep = 3 * time.Second // shorter in tests
+
 // healthAndSwitch waits for the new container to stay up, then moves traffic
 // to it and removes the old one. On failure the old version stays live.
-func (e *Engine) healthAndSwitch(ctx context.Context, rc *runCtx, image, name string) error {
-	p := rc.p
+func (e *Engine) healthAndSwitch(ctx context.Context, rc *runCtx, st *imageState) error {
+	p, name := rc.p, st.newCont
 	bg := dockerx.WithHost(context.Background(), dockerx.HostOf(ctx))
 	fmt.Fprintln(rc.log, "waiting for the container to settle…")
 	for i := 0; i < 3; i++ {
 		select {
 		case <-ctx.Done():
-			_ = dockerx.Remove(bg, name)
 			return ctx.Err()
-		case <-time.After(3 * time.Second):
+		case <-time.After(settleStep):
 		}
 		if !dockerx.IsRunning(ctx, name) {
 			logs, _ := dockerx.Logs(ctx, name, 40)
 			fmt.Fprintf(rc.log, "container exited. Last logs:\n%s\n", logs)
-			_ = dockerx.Remove(bg, name)
 			return errors.New("container crashed on start; previous version is still live")
 		}
 	}
 	fmt.Fprintln(rc.log, "healthy")
 	cur, _ := e.store.Project(p.ID)
 	old := cur.Current
-	if err := e.store.UpdateProject(p.ID, func(x *store.Project) { x.Current = name; x.CurrentImg = image }); err != nil {
+	st.newCont = "" // it may be live from here on, so runImage must not remove it
+	if err := e.store.UpdateProject(p.ID, func(x *store.Project) { x.Current = name; x.CurrentImg = st.image }); err != nil {
+		// The store keeps a change it couldn't save, and another project's routing update
+		// may have used it. Remove the new container only once everything is back on the old one.
+		rerr := e.store.UpdateProject(p.ID, func(x *store.Project) { x.Current = old; x.CurrentImg = cur.CurrentImg })
+		routeErr := e.onRouting(bg)
+		if (rerr == nil || errors.Is(rerr, store.ErrNotFound)) && routeErr == nil {
+			st.newCont = name
+		} else {
+			fmt.Fprintf(rc.log, "keeping %s, as traffic may still reach it\n", name)
+		}
 		return err
 	}
 	if p.Domain != "" {

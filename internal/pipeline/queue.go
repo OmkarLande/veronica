@@ -8,6 +8,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/OmkarLande/veronica/internal/store"
 )
@@ -76,6 +77,7 @@ func (e *Engine) dispatch() {
 				// such as a notification.
 				if recover() != nil {
 					log.Printf("build %s: internal error\n%s", j.deployID, debug.Stack())
+					e.failUnfinished(j.deployID)
 				}
 				cancel()
 				e.mu.Lock()
@@ -87,6 +89,23 @@ func (e *Engine) dispatch() {
 		}()
 	}
 	e.queue = waiting
+}
+
+// failUnfinished ends a deployment whose run panicked before it saved a final status.
+func (e *Engine) failUnfinished(deployID string) {
+	_ = e.store.UpdateDeployment(deployID, func(d *store.Deployment) {
+		if d.Status != "queued" && d.Status != "running" {
+			return
+		}
+		d.Status, d.Error, d.FinishedAt = "failed", "internal error, see Veronica's own log", time.Now().UTC()
+		d.Stages = slices.Clone(d.Stages) // copies handed out by the store share the old slice
+		for i := range d.Stages {
+			if s := &d.Stages[i]; s.Status == "running" {
+				s.Status, s.Error, s.Finished = "failed", d.Error, d.FinishedAt
+			}
+		}
+		skipPending(d.Stages)
+	})
 }
 
 // Cancel stops a running job or drops a waiting one. It reports whether it found the job.

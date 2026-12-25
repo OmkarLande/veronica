@@ -123,9 +123,9 @@ func (rc *runCtx) runCompose(ctx context.Context) error {
 		rc.failRunning(err)
 		skipPending(rc.stages)
 		if rerr := rc.composeRestore(ctx, cs); rerr != nil {
-			return fmt.Errorf("%v; restoring %s also failed: %v", err, short(cs.prev), rerr)
+			return fmt.Errorf("%w; restoring %s also failed: %v", err, short(cs.prev), rerr)
 		}
-		return fmt.Errorf("%v; restored previous commit %s", err, short(cs.prev))
+		return fmt.Errorf("%w; restored previous commit %s", err, short(cs.prev))
 	}
 	return err
 }
@@ -204,9 +204,6 @@ func (rc *runCtx) composeCheckout(ctx context.Context, cs *composeState) error {
 	var capture bytes.Buffer
 	err := rc.remote(ctx, script, io.MultiWriter(rc.log, &capture))
 	cs.prev, rc.commit = rc.recordMarkers(capture.String())
-	if err == nil {
-		rc.started()
-	}
 	if cs.prev != "" && rc.commit != "" && cs.prev != rc.commit {
 		cs.serverChanged = true
 	}
@@ -214,6 +211,7 @@ func (rc *runCtx) composeCheckout(ctx context.Context, cs *composeState) error {
 		cs.serverChanged = cs.prev != "" // reset may have half-run; restore is safe
 		return errors.New("git update failed on the server")
 	}
+	rc.started() // a notification, so only now: if it panics, the checkout is still restored
 	if cs.target != "" {
 		return nil // rollbacks run the built-in stages only
 	}
@@ -337,6 +335,8 @@ func (rc *runCtx) composeHealth(ctx context.Context, cs *composeState) error {
 	return nil
 }
 
+const restoreTimeout = 15 * time.Minute
+
 // composeRestore resets the checkout to the previous commit and, if
 // containers were already recreated, rebuilds and restarts them.
 func (rc *runCtx) composeRestore(ctx context.Context, cs *composeState) error {
@@ -346,7 +346,10 @@ func (rc *runCtx) composeRestore(ctx context.Context, cs *composeState) error {
 	if cs.containersChanged {
 		cmd += "\n" + cs.compose() + " build" + cs.svc + "\n" + cs.compose() + " up -d --remove-orphans" + cs.svc
 	}
-	err := rc.remote(context.WithoutCancel(ctx), "set -e\ncd "+q(rc.p.RemoteDir)+"\n"+cmd, rc.log)
+	// Finishes even when the run was stopped, but a hung server must not hold the slot forever.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreTimeout)
+	defer cancel()
+	err := rc.remote(rctx, "set -e\ncd "+q(rc.p.RemoteDir)+"\n"+cmd, rc.log)
 	if err == nil {
 		if cs.containersChanged {
 			fmt.Fprintf(rc.log, "restored %s; the previous version is running again\n", short(cs.prev))

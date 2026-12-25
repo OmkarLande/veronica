@@ -208,6 +208,8 @@ func (e *Engine) run(ctx context.Context, j job, p store.Project) {
 		e.finish(j.deployID, err)
 		return
 	}
+	closeLog := sync.OnceFunc(func() { f.Close() })
+	defer closeLog() // for a panic below
 	p.GitToken = gitTokenFor(p, e.store.Settings().GitToken)
 	cw := &countWriter{w: f}
 	log := &maskWriter{w: cw}
@@ -224,7 +226,7 @@ func (e *Engine) run(ctx context.Context, j job, p store.Project) {
 
 	err = rc.runStages(ctx)
 	if err != nil {
-		if err == errPanicked {
+		if errors.Is(err, errPanicked) {
 			// a bug, so it counts as failed even when the job was cancelled too
 		} else if errors.Is(ctx.Err(), context.Canceled) {
 			err = errCancelled
@@ -243,7 +245,7 @@ func (e *Engine) run(ctx context.Context, j job, p store.Project) {
 		fmt.Fprintf(log, "\n✖ Build #%d failed: %v\n", d.Number, err)
 	}
 	rc.save()
-	f.Close() // before the status says the job ended, so nobody finds the log still open
+	closeLog() // before the status says the job ended, so nobody finds the log still open
 	e.finish(j.deployID, err)
 }
 

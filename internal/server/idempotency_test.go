@@ -100,8 +100,8 @@ func TestRepeatedDeployRequests(t *testing.T) {
 		}
 	}
 
-	deploy := func(u team.User, key, body string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("POST", "/api/projects/mine/deploy", strings.NewReader(body))
+	post := func(u team.User, action, key, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/api/projects/mine/"+action, strings.NewReader(body))
 		r.Header.Set("X-Veronica", "1")
 		r.Header.Set("Idempotency-Key", key)
 		r.Header.Set("Cookie", sessionCookie+"="+s.as(u))
@@ -109,6 +109,7 @@ func TestRepeatedDeployRequests(t *testing.T) {
 		s.h.ServeHTTP(w, r)
 		return w
 	}
+	deploy := func(u team.User, key, body string) *httptest.ResponseRecorder { return post(u, "deploy", key, body) }
 	id := field(deploy(users["deployer"], "k1", ""), "id")
 	s.want(deploy(users["deployer"], "k1", ""), 200, `"id":"`+id+`"`)
 	for _, w := range []*httptest.ResponseRecorder{deploy(users["manager"], "k1", ""), deploy(users["deployer"], "k2", ""), deploy(users["deployer"], "", "")} {
@@ -125,4 +126,13 @@ func TestRepeatedDeployRequests(t *testing.T) {
 	s.want(deploy(users["deployer"], "k1", ""), 200, `"status":"failed"`)
 	s.once.runs[onceKey{users["deployer"].ID, "mine", "deploy", "old"}] = onceRun{store.Deployment{ID: "trimmed"}, time.Now()}
 	s.want(deploy(users["deployer"], "old", ""), 200, `"id":"trimmed"`)
+
+	if err := s.store.AddDeployment(&store.Deployment{ID: "ok", ProjectID: "mine", Status: "success", Commit: "abcdef1"}); err != nil {
+		t.Fatal(err)
+	}
+	back := field(post(users["deployer"], "rollback", "k1", `{"commit":"abcdef1"}`), "id")
+	if back == id {
+		t.Error("a rollback got the deploy made with the same key")
+	}
+	s.want(post(users["deployer"], "rollback", "k1", `{"commit":"abcdef1"}`), 200, `"id":"`+back+`"`)
 }

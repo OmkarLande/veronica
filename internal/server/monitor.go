@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -235,6 +236,11 @@ func (s *Server) notifyProject(projectID string, ev notify.Event) {
 	}
 	for _, c := range s.notes.Route(projectID, template, ev.Kind) {
 		go func() {
+			defer func() {
+				if recover() != nil { // the panic value could hold a secret
+					log.Printf("notify %s: internal error\n%s", c.Name, debug.Stack())
+				}
+			}()
 			err := sendWithRetry(notifyRetries, func() error {
 				ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 				defer cancel()

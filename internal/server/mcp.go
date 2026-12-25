@@ -27,7 +27,7 @@ var mcpProtocols = []string{"2025-11-25", "2025-06-18", "2025-03-26"}
 const mcpInstructions = `Veronica is a self-hosted control panel for deploying apps, services and databases onto your own servers.
 - Refer to projects, services, databases and servers by name. Tools that touch Docker take an optional server (default: local); see list_servers.
 - Compose-mode projects deploy apps already on a server: git fetch/reset + docker compose up. Roll them back by commit.
-- deploy_project and rollback_project are asynchronous: they return a deployment id; poll get_deployment until status is success or failed.
+- deploy_project and rollback_project are asynchronous: they return a deployment id; poll get_deployment until status is success, failed or cancelled.
 - query_database is read-only unless you pass write: true (needs the "make changes" grant). Prefer SELECTs with LIMIT.
 - Services installed by Veronica are reachable from apps at vero-svc-<name>:<port>.
 - Changes are audited under the name of the person who connected you, with your client name. Deleting projects/services is only possible in the dashboard.`

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -28,6 +29,7 @@ type Config struct {
 	PublicURL         string // used to show webhook URLs, e.g. https://vero.example.com
 	SecureCookie      bool
 	AllowHTTPRepos    bool // dev/LAN only: allow http:// git URLs
+	MaxBuilds         int  // how many builds may run at once
 }
 
 func Load() (*Config, error) {
@@ -45,6 +47,7 @@ func Load() (*Config, error) {
 		PublicURL:         strings.TrimRight(os.Getenv("VERONICA_PUBLIC_URL"), "/"),
 		SecureCookie:      env("VERONICA_SECURE_COOKIE", "true") != "false",
 		AllowHTTPRepos:    os.Getenv("VERONICA_ALLOW_HTTP_REPOS") == "true",
+		MaxBuilds:         maxBuilds(os.Getenv("VERONICA_MAX_BUILDS")),
 	}
 	if c.AdminPasswordHash == "" {
 		return nil, errors.New("VERONICA_ADMIN_PASSWORD_HASH is required (generate one with: veronica hash-password)")
@@ -62,6 +65,13 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("VERONICA_DATA must be an absolute path, got %q", c.DataDir)
 	}
 	return c, nil
+}
+
+func maxBuilds(v string) int {
+	if n, err := strconv.Atoi(v); err == nil && n > 0 {
+		return n
+	}
+	return 2
 }
 
 func decodeKey(raw string) ([]byte, error) {

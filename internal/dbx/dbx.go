@@ -154,14 +154,13 @@ func (r *Runner) agent(ctx context.Context, c store.DBConn, req agentReq) (json.
 		"--network", r.network(c), "--memory", "512m", "--cpus", "1", "--pids-limit", "128",
 		"--read-only", "--tmpfs", "/tmp:size=16m", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--label", "veronica.role=db-client", img)
-	cmd.WaitDelay = 5 * time.Second
 	cmd.Stdin = bytes.NewReader(body) // credentials travel on stdin only
 	var stdout limitBuf
 	var stderr bytes.Buffer
 	stdout.max = maxAgentOut
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	runErr := cmd.Run()
-	_ = dockerx.Command(dockerx.WithHost(context.Background(), host), "rm", "-f", name).Run() // in case the CLI was killed
+	_ = dockerx.Remove(dockerx.WithHost(context.Background(), host), name) // in case the CLI was killed
 	out := bytes.TrimSpace(stdout.Bytes())
 	if len(out) > 0 && out[0] == '{' && json.Valid(out) {
 		return json.RawMessage(append([]byte(nil), out...)), nil
@@ -289,11 +288,10 @@ func (r *Runner) Dump(ctx context.Context, c store.DBConn, w io.Writer) error {
 
 	gz := gzip.NewWriter(w)
 	cmd := dockerx.Command(ctx, args...)
-	cmd.WaitDelay = 5 * time.Second
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = gz, &stderr
 	err := cmd.Run()
-	_ = dockerx.Command(dockerx.WithHost(context.Background(), host), "rm", "-f", name).Run()
+	_ = dockerx.Remove(dockerx.WithHost(context.Background(), host), name)
 	if err != nil {
 		return fmt.Errorf("dump failed: %s", cleanErr(stderr.String(), err))
 	}

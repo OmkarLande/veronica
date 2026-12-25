@@ -161,3 +161,13 @@ func TestListDoesNotWaitForStatsPastItsDeadline(t *testing.T) {
 	}
 	<-call.done // Windows can't delete the fake docker while it runs
 }
+
+func TestRunStopsWithoutACallerDeadline(t *testing.T) {
+	fakeDocker(t, time.Minute)
+	defer func(d time.Duration) { runTimeout = d }(runTimeout)
+	runTimeout = 200 * time.Millisecond
+	start := time.Now()
+	if _, err := Run(context.Background(), "stats"); err == nil || time.Since(start) > 30*time.Second {
+		t.Errorf("a silent docker returned %v after %s", err, time.Since(start))
+	}
+}

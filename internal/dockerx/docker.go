@@ -50,11 +50,21 @@ func Command(ctx context.Context, args ...string) *exec.Cmd {
 	if h := HostOf(ctx); h != "" {
 		cmd.Env = append(os.Environ(), "DOCKER_HOST="+h)
 	}
+	cmd.WaitDelay = 5 * time.Second // a leftover ssh child can hold the output open after docker is killed
 	return cmd
 }
 
+// runTimeout stops a Run whose caller set no deadline, so a server that accepts the connection
+// and then goes silent can't hold it forever. A variable for the test.
+var runTimeout = 2 * time.Minute
+
 // Run executes docker with args and returns combined output.
 func Run(ctx context.Context, args ...string) (string, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, runTimeout)
+		defer cancel()
+	}
 	cmd := Command(ctx, args...)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
@@ -73,11 +83,12 @@ func Stream(ctx context.Context, w io.Writer, dir string, args ...string) error 
 	cmd.Dir = dir
 	cmd.Stdout = w
 	cmd.Stderr = w
-	cmd.WaitDelay = 5 * time.Second
 	return cmd.Run()
 }
 
 func Ping(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	_, err := Run(ctx, "version", "--format", "{{.Server.Version}}")
 	return err
 }

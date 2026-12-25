@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -81,7 +82,74 @@ func Ping(ctx context.Context) error {
 	return err
 }
 
+// List returns every container with its CPU and memory use.
 func List(ctx context.Context) ([]Container, error) {
+	call := sharedStats(ctx)
+	res, err := PS(ctx)
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case <-call.done:
+	case <-ctx.Done(): // a list without figures beats none
+		return res, nil
+	}
+	for i, c := range res {
+		if s, ok := call.res[c.Name]; ok && c.State == "running" {
+			res[i].CPU, res[i].Mem = s[0], s[1]
+		}
+	}
+	return res, nil
+}
+
+// statsTTL is how long List reuses CPU and memory figures. `docker stats` samples for over a
+// second, so page views close together share one run; the containers are always read fresh.
+const statsTTL = 5 * time.Second
+
+type statsCall struct {
+	done chan struct{} // closed once res is set
+	res  map[string][2]string
+}
+
+var (
+	statsMu    sync.Mutex
+	statsCalls = map[string]*statsCall{} // by host: running, or finished less than statsTTL ago
+)
+
+// sharedStats returns the host's current stats run and starts one if there is none. The run
+// outlives ctx because other callers may be waiting for it; Stats has its own timeout.
+func sharedStats(ctx context.Context) *statsCall {
+	host := HostOf(ctx)
+	statsMu.Lock()
+	defer statsMu.Unlock()
+	if c := statsCalls[host]; c != nil {
+		return c
+	}
+	c := &statsCall{done: make(chan struct{})}
+	statsCalls[host] = c
+	go func() {
+		var err error
+		c.res, err = Stats(context.WithoutCancel(ctx))
+		close(c.done)
+		if err == nil {
+			time.Sleep(statsTTL)
+		}
+		forgetStats(host, c)
+	}()
+	return c
+}
+
+// forgetStats makes the next List on host measure again; c limits it to that run, nil means any.
+func forgetStats(host string, c *statsCall) {
+	statsMu.Lock()
+	defer statsMu.Unlock()
+	if c == nil || statsCalls[host] == c {
+		delete(statsCalls, host)
+	}
+}
+
+// PS returns every container without CPU and memory, which are slow to measure.
+func PS(ctx context.Context) ([]Container, error) {
 	out, err := Run(ctx, "ps", "-a", "--no-trunc", "--format", "{{json .}}")
 	if err != nil {
 		return nil, err
@@ -110,12 +178,6 @@ func List(ctx context.Context) ([]Container, error) {
 			ID: id, Name: raw["Names"], Image: raw["Image"], State: raw["State"],
 			Status: raw["Status"], Ports: raw["Ports"], Created: raw["CreatedAt"], Labels: raw["Labels"],
 		})
-	}
-	stats, _ := Stats(ctx)
-	for i := range res {
-		if s, ok := stats[res[i].Name]; ok {
-			res[i].CPU, res[i].Mem = s[0], s[1]
-		}
 	}
 	return res, nil
 }
@@ -148,6 +210,7 @@ func Action(ctx context.Context, action, name string) error {
 		return fmt.Errorf("unknown action %q", action)
 	}
 	_, err := Run(ctx, action, name)
+	forgetStats(HostOf(ctx), nil)
 	return err
 }
 

@@ -280,7 +280,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	out["services"], out["dockerOk"] = len(s.store.Services()), true
-	cs, err := dockerx.List(ctx)
+	cs, err := dockerx.PS(ctx)
 	if err != nil {
 		out["dockerOk"] = false
 		out["dockerError"] = err.Error()
@@ -769,10 +769,11 @@ func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
 	if images == nil {
 		images = []string{} // compose projects have none; the UI reads images.length
 	}
+	ds := s.store.Deployments(p.ID, 50)
 	writeJSON(w, map[string]any{
-		"project": s.view(p), "deployments": s.store.Deployments(p.ID, 25),
+		"project": s.view(p), "deployments": ds[:min(len(ds), 25)],
 		"images":  images,
-		"commits": deployedCommits(s.store.Deployments(p.ID, 50)),
+		"commits": deployedCommits(ds),
 	})
 }
 

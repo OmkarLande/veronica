@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
-import { OgAlert, OgBadge, OgButton, OgCard, OgChip, OgEmptyState, OgInput, OgSegmented, OgSkeleton } from "@og-ui/react";
-import { Copy, Database, ExternalLink, LayoutGrid, Play, Plus, RefreshCw, RotateCcw, Search, Sparkles, Square, Terminal, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { OgBadge, OgButton, OgCard, OgChip, OgEmptyState, OgInput, OgMenuItem, OgMenuSeparator, OgSegmented, OgSelect, OgSkeleton } from "@og-ui/react";
+import { ArrowUpCircle, Copy, Database, ExternalLink, LayoutGrid, Play, Plus, RefreshCw, RotateCcw, Search, Sparkles, Square, Terminal, Trash2 } from "lucide-react";
 import { ContainerChip, DatabaseChip, ServerChip, StatusDot } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
+import { ListSkeleton } from "@/components/ListSkeleton";
+import { LoadError } from "@/components/LoadError";
+import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
-import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
 import { api, fetchServerContainers, loadTopology } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { normServer, parseLabels, serviceDatabase } from "@/lib/graph";
 import { useStreamer } from "@/lib/streamer";
-import { balancedCardSpan, balancedGridClass } from "@/lib/utils";
+import { balancedCardSpan, balancedGridClass, errorText } from "@/lib/utils";
 import type { Container, DBConn, Service, Template, TopologyGraph } from "@/types";
 
 export function ServicesPage({
@@ -34,6 +36,10 @@ export function ServicesPage({
   const [ctrEpoch, setCtrEpoch] = useState(0);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState<{ id: string; kind: "logs" | "op" } | null>(null);
+  const logsCtrl = useRef<AbortController | null>(null);
+  useEffect(() => () => logsCtrl.current?.abort(), []);
+  const catalogSearch = useRef<HTMLDivElement>(null);
 
   const [instQ, setInstQ] = useState("");
   const [instSrv, setInstSrv] = useState("all");
@@ -47,17 +53,18 @@ export function ServicesPage({
     setLoading(true);
     setErr("");
     try {
-      const [t, tpls] = await Promise.all([
+      const [t, services, tpls] = await Promise.all([
         loadTopology(signal),
+        api<Service[]>("GET", "/api/services", undefined, signal), // loadTopology turns a failed list into an empty one
         api<Template[]>("GET", "/api/templates", undefined, signal),
       ]);
       if (signal?.aborted) return;
-      setGraph(t.graph);
+      setGraph({ ...t.graph, services: services || [] });
       setTemplates(tpls || []);
       setLoading(false);
 
-      if (t.graph.services.length) {
-        const neededIds = new Set(t.graph.services.map((s) => normServer(s.serverId)));
+      if (services?.length) {
+        const neededIds = new Set(services.map((s) => normServer(s.serverId)));
         const targets = t.graph.servers.filter((sv) => neededIds.has(normServer(sv.id)));
         fetchServerContainers(targets, signal).then((m) => {
           if (!signal?.aborted) setCtrMap(m);
@@ -65,7 +72,7 @@ export function ServicesPage({
       }
     } catch (ex) {
       if (!signal?.aborted) {
-        setErr(ex instanceof Error ? ex.message : String(ex));
+        setErr(errorText(ex));
         setLoading(false);
       }
     }
@@ -78,25 +85,47 @@ export function ServicesPage({
   }, [load, refreshKey, ctrEpoch]);
 
   const svcOp = async (s: Service, op: "start" | "stop" | "restart" | "update") => {
+    if (busy) return;
+    setBusy({ id: s.id, kind: "op" });
     try {
       await api("POST", `/api/services/${s.id}/${op}`);
       onToast(`Service ${s.name}: ${op} done`);
       onRefresh();
     } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
+      onToast(errorText(ex), true);
+    } finally {
+      setBusy(null);
     }
   };
 
+  const svcStop = async (s: Service) => {
+    if (busy) return;
+    const { confirmed } = await confirmDialog({
+      title: `Stop ${s.name}?`,
+      description: "Apps that use it lose their connection until you start it again.",
+      confirmLabel: "Stop service",
+      variant: "danger",
+    });
+    if (confirmed) await svcOp(s, "stop");
+  };
+
   const svcLogs = async (s: Service) => {
+    if (busy) return;
+    const ctrl = new AbortController();
+    logsCtrl.current = ctrl;
+    setBusy({ id: s.id, kind: "logs" });
     try {
-      const r = await api<{ logs: string }>("GET", `/api/services/${s.id}/logs`);
-      onShowLogs(`Logs · ${s.name}`, r.logs);
+      const r = await api<{ logs: string }>("GET", `/api/services/${s.id}/logs`, undefined, ctrl.signal);
+      if (!ctrl.signal.aborted) onShowLogs(`Logs · ${s.name}`, r.logs);
     } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
+      if (!ctrl.signal.aborted) onToast(errorText(ex), true);
+    } finally {
+      setBusy(null);
     }
   };
 
   const svcDelete = async (s: Service) => {
+    if (busy) return;
     const { confirmed, checked: vols } = await confirmDialog({
       title: `Delete service · ${s.name}`,
       description: "This stops and removes the service container.",
@@ -108,22 +137,29 @@ export function ServicesPage({
       },
     });
     if (!confirmed) return;
+    setBusy({ id: s.id, kind: "op" });
     try {
       await api("DELETE", `/api/services/${s.id}?volumes=${vols}`);
       onToast("Service deleted");
       onRefresh();
     } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
+      onToast(errorText(ex), true);
+    } finally {
+      setBusy(null);
     }
   };
 
   const addDbFromSvc = async (s: Service) => {
+    if (busy) return;
+    setBusy({ id: s.id, kind: "op" });
     try {
       const c = await api<DBConn>("POST", `/api/services/${s.id}/add-database`);
       onToast(`Added ${c.name} with daily backups at 03:00`);
       location.hash = `#/databases/${c.id}`;
     } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
+      onToast(errorText(ex), true);
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -143,6 +179,7 @@ export function ServicesPage({
   const filteredInstalled = graph.services.filter((s) => {
     if (instSrv !== "all" && normServer(s.serverId) !== instSrv) return false;
     const liveCtr = liveContainerOf(s);
+    if (instState !== "all" && !ctrMap.get(normServer(s.serverId))) return false;
     if (instState === "running" && liveCtr?.state !== "running") return false;
     if (instState === "stopped" && liveCtr?.state === "running") return false;
     if (instNeedle && !`${s.name} ${s.template} ${s.domain} ${s.container}`.toLowerCase().includes(instNeedle)) {
@@ -161,16 +198,21 @@ export function ServicesPage({
     return true;
   });
 
-  if (err) {
-    return (
-      <OgAlert variant="danger" role="alert" title="Failed to load services">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="min-w-0 break-words">{err}</span>
-          <OgButton size="sm" onClick={() => load()}>Retry</OgButton>
-        </div>
-      </OgAlert>
-    );
-  }
+  const firstLoad = loading && !templates.length;
+  const clearInstalled = () => {
+    setInstQ("");
+    setInstSrv("all");
+    setInstState("all");
+  };
+  const clearCatalog = () => {
+    setQ("");
+    setCatFilter("all");
+    setExposureFilter("all");
+  };
+  const goToCatalog = () => {
+    catalogSearch.current?.scrollIntoView({ block: "center" });
+    catalogSearch.current?.querySelector("input")?.focus({ preventScroll: true });
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -178,11 +220,25 @@ export function ServicesPage({
         title="Services"
         micro="ONE-CLICK STACKS"
         sub="Managed databases, monitoring, and automation containers linked to your servers."
+        actions={
+          <OgButton variant="primary" onClick={goToCatalog}>
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            Install a service
+          </OgButton>
+        }
       />
+
+      {err && (
+        <LoadError
+          title="Could not load the services"
+          error={err}
+          onRetry={() => setCtrEpoch((n) => n + 1)}
+        />
+      )}
 
       <section className="flex flex-col gap-3">
         <SectionTitle icon={<LayoutGrid className="w-3.5 h-3.5 text-gold" />}>
-          Installed ({graph.services.length})
+          Installed{!firstLoad && ` (${graph.services.length})`}
         </SectionTitle>
 
         {graph.services.length > 0 && (
@@ -199,19 +255,19 @@ export function ServicesPage({
                 />
               </div>
               <div className="flex items-center gap-2 flex-wrap">
-                <OgSegmented
-                  label="Filter installed by server"
-                  size="sm"
-                  value={instSrv}
-                  onValueChange={setInstSrv}
-                  options={[
-                    { value: "all", label: "All servers" },
-                    ...graph.servers.map((sv) => ({
-                      value: normServer(sv.id),
-                      label: sv.local ? "local" : sv.name,
-                    })),
-                  ]}
-                />
+                {graph.servers.length > 1 && (
+                  <OgSelect
+                    value={instSrv}
+                    onChange={(e) => setInstSrv(e.target.value)}
+                    className="w-auto text-xs"
+                    aria-label="Filter installed services by server"
+                  >
+                    <option value="all">Server: all</option>
+                    {graph.servers.map((sv) => (
+                      <option key={sv.id} value={normServer(sv.id)}>Server: {sv.local ? "local" : sv.name}</option>
+                    ))}
+                  </OgSelect>
+                )}
                 <OgSegmented
                   label="Filter installed by state"
                   size="sm"
@@ -230,21 +286,22 @@ export function ServicesPage({
               total={graph.services.length}
               label="installed services"
               hasActiveFilters={instQ !== "" || instSrv !== "all" || instState !== "all"}
-              onReset={() => {
-                setInstQ("");
-                setInstSrv("all");
-                setInstState("all");
-              }}
+              onReset={clearInstalled}
             />
           </>
         )}
 
-        {loading ? (
-          <PageSkeleton cards={2} />
+        {firstLoad ? (
+          <ListSkeleton cards={3} />
         ) : graph.services.length === 0 ? (
-          <OgEmptyState compact title="Nothing installed yet" description="Pick any one-click stack from the catalog below." />
+          !err && <OgEmptyState compact title="Nothing installed yet" description="Pick a database, monitor or automation tool from the catalog below." />
         ) : filteredInstalled.length === 0 ? (
-          <OgEmptyState compact title="No matching installed services" description="Adjust your search or state filters above." />
+          <OgEmptyState
+            compact
+            title="No installed services match"
+            description="Nothing fits the filters you picked."
+            actions={<OgButton size="sm" onClick={clearInstalled}>Clear filters</OgButton>}
+          />
         ) : (
           <div className={balancedGridClass(filteredInstalled.length)}>
             {filteredInstalled.map((s, idx) => {
@@ -260,31 +317,45 @@ export function ServicesPage({
                   key={s.id}
                   className={balancedCardSpan(idx, filteredInstalled.length)}
                   footer={
-                    <div className="og-card__footer--divided flex items-center gap-2 flex-wrap">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <OgButton size="sm" onClick={() => svcLogs(s)}>
-                          <Terminal className="w-3 h-3" aria-hidden="true" />
-                          Logs
-                        </OgButton>
-                        <OgButton size="sm" onClick={() => svcOp(s, "update")}>Update</OgButton>
-                        {liveCtr?.state === "running" ? (
-                          <>
-                            <OgButton size="sm" icon onClick={() => svcOp(s, "restart")} title="Restart" aria-label={`Restart ${s.name}`}>
-                              <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                            </OgButton>
-                            <OgButton size="sm" icon variant="danger" onClick={() => svcOp(s, "stop")} title="Stop" aria-label={`Stop ${s.name}`}>
-                              <Square className="w-3 h-3" aria-hidden="true" />
-                            </OgButton>
-                          </>
-                        ) : ctrs !== undefined && ctrs !== null ? (
-                          <OgButton size="sm" icon onClick={() => svcOp(s, "start")} title="Start" aria-label={`Start ${s.name}`}>
-                            <Play className="w-3 h-3" aria-hidden="true" />
-                          </OgButton>
-                        ) : null}
-                      </div>
-                      <OgButton size="sm" icon variant="danger" onClick={() => svcDelete(s)} title="Delete service" aria-label={`Delete ${s.name}`}>
-                        <Trash2 className="w-3 h-3" aria-hidden="true" />
+                    <div className="og-card__footer--divided flex items-center gap-2">
+                      <OgButton
+                        size="sm"
+                        loading={busy?.id === s.id && busy.kind === "logs"}
+                        disabled={!!busy && !(busy.id === s.id && busy.kind === "logs")}
+                        aria-label={`Logs of ${s.name}`}
+                        onClick={() => svcLogs(s)}
+                      >
+                        <Terminal className="w-3 h-3" aria-hidden="true" />
+                        Logs
                       </OgButton>
+                      <MoreMenu label={`More actions for ${s.name}`} size="sm">
+                        {liveCtr?.state === "running" ? (
+                          <OgMenuItem disabled={!!busy} onClick={() => svcOp(s, "restart")}>
+                            <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                            Restart
+                          </OgMenuItem>
+                        ) : ctrs ? (
+                          <OgMenuItem disabled={!!busy} onClick={() => svcOp(s, "start")}>
+                            <Play className="w-4 h-4" aria-hidden="true" />
+                            Start
+                          </OgMenuItem>
+                        ) : null}
+                        <OgMenuItem disabled={!!busy} onClick={() => svcOp(s, "update")}>
+                          <ArrowUpCircle className="w-4 h-4" aria-hidden="true" />
+                          Update
+                        </OgMenuItem>
+                        <OgMenuSeparator />
+                        {liveCtr?.state === "running" && (
+                          <OgMenuItem danger disabled={!!busy} onClick={() => svcStop(s)}>
+                            <Square className="w-4 h-4" aria-hidden="true" />
+                            Stop…
+                          </OgMenuItem>
+                        )}
+                        <OgMenuItem danger disabled={!!busy} onClick={() => svcDelete(s)}>
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                          Delete…
+                        </OgMenuItem>
+                      </MoreMenu>
                     </div>
                   }
                 >
@@ -296,7 +367,7 @@ export function ServicesPage({
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <strong className="text-[15.5px] truncate">{s.name}</strong>
+                            <strong className="text-base truncate">{s.name}</strong>
                             <OgBadge>{s.template}</OgBadge>
                           </div>
                           <div className="font-mono text-xs text-muted truncate">{addr}</div>
@@ -307,7 +378,7 @@ export function ServicesPage({
 
                     <div className="og-surface og-surface--inset grid grid-cols-2 gap-3 !rounded-[var(--og-radius-md)] px-3 py-3 text-xs">
                       <div className="min-w-0 flex flex-col gap-1">
-                        <span className="text-xs text-muted block">Live Container</span>
+                        <span className="text-xs text-muted block">Container</span>
                         {liveCtr ? (
                           <div className="flex items-center gap-2">
                             <StatusDot state={liveCtr.state} />
@@ -333,7 +404,7 @@ export function ServicesPage({
                         )}
                       </div>
                       <div className="min-w-0 flex flex-col gap-1">
-                        <span className="text-xs text-muted block">Public Domain</span>
+                        <span className="text-xs text-muted block">Public address</span>
                         <span className="truncate block">
                           {s.domain ? (
                             <a href={`https://${s.domain}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-arc hover:underline">
@@ -351,22 +422,25 @@ export function ServicesPage({
                       <OgChip
                         icon={<Copy className="w-3 h-3" />}
                         onClick={async () => {
-                          await navigator.clipboard.writeText(addr);
-                          onToast("Internal address copied");
+                          try {
+                            await navigator.clipboard.writeText(addr);
+                            onToast("Internal address copied");
+                          } catch {
+                            onToast("Could not copy. Your browser blocked access to the clipboard.", true);
+                          }
                         }}
                       >
-                        Copy addr
+                        Copy address
                       </OgChip>
                       <ContainerChip name={s.container} serverId={sid} state={liveCtr?.state} />
                       {linkedDb ? (
                         <DatabaseChip db={linkedDb} />
                       ) : isDbTpl ? (
                         <OgChip
-                          variant="success"
                           icon={<Database className="w-3 h-3" />}
                           onClick={() => addDbFromSvc(s)}
                         >
-                          + Add to Databases
+                          Add to databases
                         </OgChip>
                       ) : null}
                     </div>
@@ -380,33 +454,32 @@ export function ServicesPage({
 
       <section className="flex flex-col gap-3">
         <SectionTitle icon={<Sparkles className="w-3.5 h-3.5 text-arc" />}>
-          Service Catalog ({templates.length})
+          Catalog{templates.length > 0 && ` (${templates.length})`}
         </SectionTitle>
 
-        <div className="space-y-3">
+        <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="relative flex-1 min-w-[240px] max-w-[380px]">
+            <div ref={catalogSearch} className="relative flex-1 min-w-[240px] max-w-[380px]">
               <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
               <OgInput
                 data-page-search="true"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Search catalog templates… (Press F)"
-                aria-label="Search catalog templates"
+                placeholder="Search the catalog… (press F)"
+                aria-label="Search the catalog"
                 className="vero-input-icon"
               />
             </div>
-            <OgSegmented
-              label="Filter catalog exposure"
-              size="sm"
+            <OgSelect
               value={exposureFilter}
-              onValueChange={setExposureFilter}
-              options={[
-                { value: "all", label: "All types" },
-                { value: "public", label: "Domain-ready" },
-                { value: "internal", label: "Internal" },
-              ]}
-            />
+              onChange={(e) => setExposureFilter(e.target.value as typeof exposureFilter)}
+              className="w-auto text-xs"
+              aria-label="Filter the catalog by who can reach it"
+            >
+              <option value="all">Reachable from: anywhere</option>
+              <option value="public">Reachable from: the internet</option>
+              <option value="internal">Reachable from: your apps only</option>
+            </OgSelect>
           </div>
           <OgSegmented
             label="Filter catalog category"
@@ -426,21 +499,26 @@ export function ServicesPage({
           total={templates.length}
           label="templates"
           hasActiveFilters={q !== "" || catFilter !== "all" || exposureFilter !== "all"}
-          onReset={() => {
-            setQ("");
-            setCatFilter("all");
-            setExposureFilter("all");
-          }}
+          onReset={clearCatalog}
         />
 
+        {firstLoad && <ListSkeleton cards={6} />}
+        {templates.length > 0 && filteredCatalog.length === 0 && (
+          <OgEmptyState
+            compact
+            title="Nothing in the catalog matches"
+            description="Try another word or category."
+            actions={<OgButton size="sm" onClick={clearCatalog}>Clear filters</OgButton>}
+          />
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {filteredCatalog.map((t) => (
             <OgCard
               key={t.id}
               footer={
                 <div className="og-card__footer--divided flex items-center gap-2">
-                  <span className="text-xs text-muted">{t.public ? "Domain-ready" : "Internal network"}</span>
-                  <OgButton size="sm" variant="primary" onClick={() => onInstallTemplate(t)}>
+                  <span className="text-xs text-muted">{t.public ? "Can have a domain" : "Your apps only"}</span>
+                  <OgButton size="sm" aria-label={`Install ${t.name}`} onClick={() => onInstallTemplate(t)}>
                     <Plus className="w-3 h-3" aria-hidden="true" />
                     Install
                   </OgButton>
@@ -454,7 +532,7 @@ export function ServicesPage({
                       <BrandIcon name={t.id} className="w-5 h-5" />
                     </div>
                     <div className="min-w-0 flex flex-col gap-1">
-                      <div className="font-bold text-[15px] truncate">{t.name}</div>
+                      <div className="font-bold text-base truncate">{t.name}</div>
                       <OgBadge className="self-start">{t.category}</OgBadge>
                     </div>
                   </div>

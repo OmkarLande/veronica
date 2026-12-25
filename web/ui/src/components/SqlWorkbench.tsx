@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { KeyRound, Play, RefreshCw } from "lucide-react";
-import { OgBadge, OgButton, OgDialog, OgEmptyState, OgInput, OgSwitch, OgTable } from "@og-ui/react";
+import { History, KeyRound, Play, RefreshCw } from "lucide-react";
+import { OgBadge, OgButton, OgEmptyState, OgInput, OgSwitch, OgTable } from "@og-ui/react";
 import { StatusDot } from "@/components/EntityChips";
+import { ListSkeleton } from "@/components/ListSkeleton";
+import { LoadError } from "@/components/LoadError";
+import { isDangerous } from "@/components/queryText";
+import { ResultGrid } from "@/components/ResultGrid";
+import { SidePanel } from "@/components/SidePanel";
 import { can } from "@/lib/access";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
-import { ago, cn, fmtBytes, storage } from "@/lib/utils";
+import { ago, cn, errorText, fmtBytes, storage } from "@/lib/utils";
 import type { Backup, DBConn, QueryError, QueryResponse, QueryResultSet, SchemaTable } from "@/types";
 
 interface VeroEditorHandle {
@@ -45,9 +50,6 @@ interface HistEntry {
   ms: number;
 }
 
-const NUMERIC_RE = /int|numeric|decimal|real|double|float|serial|money|long|short|tiny|year|bigint|smallint/i;
-const DANGER_RE = /^\s*(DROP|TRUNCATE)\b|^\s*(DELETE|UPDATE)\b(?![\s\S]*\bWHERE\b)/i;
-
 function loadEditorLib(): Promise<void> {
   if (window.VeroEditor) return Promise.resolve();
   return new Promise((resolve, reject) => {
@@ -57,22 +59,6 @@ function loadEditorLib(): Promise<void> {
     s.onerror = () => reject(new Error("Could not load SQL editor"));
     document.head.appendChild(s);
   });
-}
-
-function csvCell(v: string | null): string {
-  if (v === null) return "";
-  return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
-}
-
-function downloadBlob(name: string, text: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function SqlWorkbench({
@@ -102,44 +88,50 @@ export function SqlWorkbench({
   const [totalMs, setTotalMs] = useState(0);
   const [activeTab, setActiveTab] = useState(0);
 
-  const [gridFilter, setGridFilter] = useState("");
-  const [sort, setSort] = useState<{ result: number; col: number; dir: 1 | -1 } | null>(null);
-  const [rowLimit, setRowLimit] = useState(1000);
-  const [selectedCell, setSelectedCell] = useState<{ r: number; c: number; colName: string; colType: string; val: string | null } | null>(null);
-
   const [histOpen, setHistOpen] = useState(false);
-  const [histTick, setHistTick] = useState(0);
-  const [backups, setBackups] = useState<Backup[]>([]);
+  const [runId, setRunId] = useState(0);
+  const [backups, setBackups] = useState<Backup[] | null>(null);
+  const [backupsErr, setBackupsErr] = useState("");
+  const [backupsRetry, setBackupsRetry] = useState(0);
 
   const allowWriteRef = useRef(false);
   allowWriteRef.current = allowWrite;
+  const runningRef = useRef(false);
+  const schemaCtrlRef = useRef<AbortController | null>(null);
 
   const loadSchema = useCallback(async () => {
+    schemaCtrlRef.current?.abort();
+    const ctrl = new AbortController();
+    schemaCtrlRef.current = ctrl;
     setSchemaLoading(true);
     setSchemaErr("");
     try {
       const r = await api<{ ok: boolean; tables?: SchemaTable[]; error?: { message: string } }>(
         "GET",
-        `/api/databases/${db.id}/schema`
+        `/api/databases/${db.id}/schema`,
+        undefined,
+        ctrl.signal
       );
+      if (ctrl.signal.aborted) return;
       if (!r.ok) throw new Error(r.error?.message || "Failed to load schema");
       const tables = r.tables || [];
       setSchema(tables);
       editorRef.current?.setSchema(tables);
     } catch (err) {
-      setSchemaErr(err instanceof Error ? err.message : String(err));
+      if (!ctrl.signal.aborted) setSchemaErr(errorText(err));
     } finally {
-      setSchemaLoading(false);
+      if (schemaCtrlRef.current === ctrl) setSchemaLoading(false);
     }
   }, [db.id]);
 
   const runSQL = useCallback(
     async (target: { text: string; from: number; to: number }) => {
+      if (runningRef.current) return; // the editor's run shortcut works while the button is busy
       const write = allowWriteRef.current && !db.readOnly;
       if (write && window.VeroEditor) {
         const risky = window.VeroEditor.split(target.text, db.kind)
           .map((p) => target.text.slice(p.from, p.to))
-          .filter((s) => DANGER_RE.test(s));
+          .filter((s) => isDangerous(s, db.kind));
         if (risky.length) {
           const { confirmed } = await confirmDialog({
             title: "Run destructive SQL?",
@@ -156,17 +148,17 @@ export function SqlWorkbench({
         }
       }
 
+      runningRef.current = true;
       setRunning(true);
       setRunningSql(target.text);
-      setSelectedCell(null);
-      setRowLimit(1000);
       const t0 = performance.now();
       let res: QueryResponse;
       try {
         res = await api<QueryResponse>("POST", `/api/databases/${db.id}/query`, { sql: target.text, write });
       } catch (err) {
-        res = { ok: false, results: [], error: { message: err instanceof Error ? err.message : String(err) } };
+        res = { ok: false, results: [], error: { message: errorText(err) } };
       } finally {
+        runningRef.current = false;
         setRunning(false);
       }
 
@@ -176,8 +168,6 @@ export function SqlWorkbench({
       setNotices(res.notices || []);
       setQueryErr(res.ok ? null : res.error || { message: "Query failed" });
       setTotalMs(elapsed);
-      setSort(null);
-      setGridFilter("");
 
       let nextTab = res.ok ? Math.max(0, list.length - 1) : list.length;
       if (res.ok) {
@@ -200,7 +190,7 @@ export function SqlWorkbench({
         `vero.hist.${db.id}`,
         hist.filter((h, i) => i === 0 || h.sql !== hist[0].sql).slice(0, 50)
       );
-      setHistTick((n) => n + 1);
+      setRunId((n) => n + 1);
 
       if (/^\s*(CREATE|ALTER|DROP|RENAME)\b/im.test(target.text) && res.ok) {
         loadSchema();
@@ -233,6 +223,7 @@ export function SqlWorkbench({
 
     return () => {
       cancelled = true;
+      schemaCtrlRef.current?.abort();
       editorRef.current?.destroy?.();
       editorRef.current = null;
     };
@@ -246,11 +237,12 @@ export function SqlWorkbench({
         const list = await api<Backup[]>("GET", `/api/databases/${db.id}/backups`);
         if (cancelled) return;
         setBackups(list);
+        setBackupsErr("");
         if (list.some((b) => b.status === "running")) {
           timer = window.setTimeout(poll, 3000);
         }
-      } catch {
-        /* ignore */
+      } catch (err) {
+        if (!cancelled) setBackupsErr(errorText(err));
       }
     };
     poll();
@@ -258,7 +250,7 @@ export function SqlWorkbench({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [db.id, backupsTrigger]);
+  }, [db.id, backupsTrigger, backupsRetry]);
 
   const tableRef = (t: SchemaTable) => {
     if (db.kind === "mysql") return "`" + t.name.replace(/`/g, "``") + "`";
@@ -267,7 +259,7 @@ export function SqlWorkbench({
   };
 
   const quickSelectTable = (t: SchemaTable) => {
-    if (!editorRef.current) return;
+    if (!editorRef.current || runningRef.current) return;
     const q = `SELECT * FROM ${tableRef(t)} LIMIT 100;`;
     const cur = editorRef.current.getValue();
     const next = cur.trim() ? `${cur.replace(/\s+$/, "")}\n\n${q}` : q;
@@ -284,35 +276,15 @@ export function SqlWorkbench({
 
   const activeResult = activeTab >= 0 && activeTab < results.length ? results[activeTab] : null;
 
-  const visibleRows = (r: QueryResultSet) => {
-    let rows = r.rows.map((row, i) => ({ row, i }));
-    const f = gridFilter.trim().toLowerCase();
-    if (f) rows = rows.filter(({ row }) => row.some((v) => v !== null && v.toLowerCase().includes(f)));
-    if (sort && sort.result === activeTab) {
-      const { col, dir } = sort;
-      const num = NUMERIC_RE.test(r.columns[col].type);
-      rows = [...rows].sort((a, b) => {
-        const x = a.row[col];
-        const y = b.row[col];
-        if (x === null && y === null) return 0;
-        if (x === null) return 1;
-        if (y === null) return -1;
-        const c = num ? Number(x) - Number(y) : x.localeCompare(y, undefined, { numeric: true });
-        return dir * (c || 0);
-      });
-    }
-    return rows;
-  };
-
   const hist = storage.get<HistEntry[]>(`vero.hist.${db.id}`, []);
-  void histTick;
 
   return (
     <>
       <div className="grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)] gap-4 items-stretch">
-        <aside className="og-surface overflow-hidden flex flex-col min-h-0 max-h-[280px] lg:max-h-[78vh]">
+        <aside className="og-surface overflow-hidden flex flex-col min-h-0 h-[280px] lg:h-0 lg:min-h-full">
           <div className="flex items-center gap-2 px-4 py-3 border-b border-border bg-card-2/40">
             <OgInput
+              type="search"
               value={schemaFilter}
               onChange={(e) => setSchemaFilter(e.target.value)}
               placeholder="Filter tables & columns"
@@ -334,13 +306,19 @@ export function SqlWorkbench({
 
           <div className="overflow-y-auto flex-1 text-xs py-2">
             {schemaLoading && !schema.length ? (
-              <div className="p-3 text-muted">Loading schema… (first run builds the DB agent, ~1 min)</div>
+              <div className="p-3 text-muted">Loading schema… The first time can take about a minute.</div>
             ) : schemaErr ? (
-              <div className="p-3 text-bad">{schemaErr}</div>
+              <div role="alert" className="flex flex-col items-start gap-3 p-3 text-bad">
+                <span className="break-words max-w-full">Could not load the tables: {schemaErr}</span>
+                <OgButton size="sm" onClick={loadSchema}>Retry</OgButton>
+              </div>
             ) : !schema.length ? (
-              <div className="p-3 text-muted">No tables yet.</div>
+              <div className="p-3 text-muted">No tables yet. Create one with a query and it shows up here.</div>
             ) : !filteredTables.length ? (
-              <div className="p-3 text-muted">No match.</div>
+              <div className="flex flex-col items-start gap-3 p-3 text-muted">
+                No table or column matches.
+                <OgButton size="sm" onClick={() => setSchemaFilter("")}>Clear filter</OgButton>
+              </div>
             ) : (
               filteredTables.map((t) => {
                 const f = schemaFilter.trim().toLowerCase();
@@ -396,13 +374,13 @@ export function SqlWorkbench({
           </div>
         </aside>
 
-        <section className="og-surface overflow-hidden flex flex-col min-w-0">
+        <section className="og-surface overflow-hidden flex flex-col min-w-0 lg:min-h-[560px]">
           <div className="flex items-center gap-3 border-b border-border bg-card-2/40 px-4 py-3 flex-wrap">
-            <OgButton size="sm" variant="primary" onClick={() => editorRef.current?.runCurrent()}>
-              ▶ Run
+            <OgButton size="sm" variant="primary" loading={running} onClick={() => editorRef.current?.runCurrent()}>
+              Run
             </OgButton>
-            <OgButton size="sm" onClick={() => editorRef.current?.runAll()}>
-              ▶▶ Run all
+            <OgButton size="sm" disabled={running} onClick={() => editorRef.current?.runAll()}>
+              Run all
             </OgButton>
             {db.readOnly || !can("db.write", db.id) ? (
               <OgBadge>read-only</OgBadge>
@@ -415,6 +393,7 @@ export function SqlWorkbench({
             )}
             <span className="flex-1" />
             <OgButton size="sm" variant="ghost" onClick={() => setHistOpen(true)}>
+              <History className="w-3.5 h-3.5" aria-hidden="true" />
               History
             </OgButton>
             <span className="hidden xl:inline text-xs text-muted">
@@ -424,8 +403,8 @@ export function SqlWorkbench({
 
           <div ref={editorMountRef} className="wb-editor h-[260px] min-h-[140px] resize-y overflow-hidden border-b border-border bg-card-2/70" />
 
-          <div className="min-h-[160px] flex flex-col">
-            {running ? (
+          <div className={cn("min-h-[160px] flex flex-col", running && "opacity-60")} aria-busy={running}>
+            {running && !results.length && !queryErr && !notices.length ? (
               <div className="p-4 flex items-center gap-3">
                 <StatusDot state="running" pulse />
                 <span className="text-muted font-mono text-xs truncate">{runningSql.slice(0, 90)}</span>
@@ -444,14 +423,11 @@ export function SqlWorkbench({
                       <button
                         key={i}
                         type="button"
-                        onClick={() => {
-                          setActiveTab(i);
-                          setSort(null);
-                          setSelectedCell(null);
-                        }}
+                        aria-pressed={activeTab === i}
+                        onClick={() => setActiveTab(i)}
                         title={r.sql}
                         className={cn(
-                          "inline-flex items-center gap-2 px-3 py-2 text-xs border-b-2 whitespace-nowrap cursor-pointer",
+                          "inline-flex items-center gap-2 px-3 py-2 pointer-coarse:min-h-11 text-xs border-b-2 -outline-offset-2 whitespace-nowrap cursor-pointer",
                           activeTab === i
                             ? "border-arc text-foreground"
                             : "border-transparent text-muted hover:text-foreground"
@@ -468,9 +444,10 @@ export function SqlWorkbench({
                   {queryErr && (
                     <button
                       type="button"
+                      aria-pressed={activeTab === results.length}
                       onClick={() => setActiveTab(results.length)}
                       className={cn(
-                        "px-3 py-2 text-xs border-b-2 whitespace-nowrap cursor-pointer text-bad",
+                        "px-3 py-2 pointer-coarse:min-h-11 text-xs border-b-2 -outline-offset-2 whitespace-nowrap cursor-pointer text-bad",
                         activeTab === results.length ? "border-bad" : "border-transparent"
                       )}
                     >
@@ -480,9 +457,10 @@ export function SqlWorkbench({
                   {notices.length > 0 && (
                     <button
                       type="button"
+                      aria-pressed={activeTab === -1}
                       onClick={() => setActiveTab(-1)}
                       className={cn(
-                        "inline-flex items-center gap-2 px-3 py-2 text-xs border-b-2 whitespace-nowrap cursor-pointer",
+                        "inline-flex items-center gap-2 px-3 py-2 pointer-coarse:min-h-11 text-xs border-b-2 -outline-offset-2 whitespace-nowrap cursor-pointer",
                         activeTab === -1 ? "border-arc text-foreground" : "border-transparent text-muted"
                       )}
                     >
@@ -504,7 +482,7 @@ export function SqlWorkbench({
                       {queryErr.line ? ` · line ${queryErr.line}${queryErr.column ? `, col ${queryErr.column}` : ""}` : ""}
                       {queryErr.code ? ` · ${queryErr.code}` : ""}
                     </div>
-                    <div className="font-mono text-[13px] whitespace-pre-wrap">{queryErr.message}</div>
+                    <div className="font-mono text-sm whitespace-pre-wrap">{queryErr.message}</div>
                     {queryErr.detail && <div className="text-xs text-muted"><b>Detail:</b> {queryErr.detail}</div>}
                     {queryErr.hint && <div className="text-xs text-gold"><b>Hint:</b> {queryErr.hint}</div>}
                     {queryErr.sql && (
@@ -529,219 +507,7 @@ export function SqlWorkbench({
                     </pre>
                   </div>
                 ) : activeResult ? (
-                  (() => {
-                    const rows = visibleRows(activeResult);
-                    const shown = rows.slice(0, rowLimit);
-                    return (
-                      <>
-                        <div className="flex items-center gap-3 px-4 py-3 border-b border-border flex-wrap">
-                          <OgInput
-                            value={gridFilter}
-                            onChange={(e) => setGridFilter(e.target.value)}
-                            placeholder="Filter rows…"
-                            aria-label="Filter result rows"
-                            className="og-input--sm w-60"
-                          />
-                          <span className="text-xs text-muted">
-                            {gridFilter
-                              ? `${rows.length.toLocaleString()} of ${activeResult.rows.length.toLocaleString()} rows`
-                              : `${activeResult.rows.length.toLocaleString()} rows`}
-                          </span>
-                          {activeResult.truncated && (
-                            <OgBadge variant="warning">
-                              first {activeResult.rows.length.toLocaleString()} of {activeResult.rowCount.toLocaleString()} rows
-                            </OgBadge>
-                          )}
-                          <span className="flex-1" />
-                          <OgButton
-                            className="og-button--xs"
-                            onClick={async () => {
-                              const tsv = [
-                                activeResult.columns.map((c) => c.name).join("\t"),
-                                ...rows.map(({ row }) =>
-                                  row.map((v) => (v === null ? "" : v.replace(/[\t\n]/g, " "))).join("\t")
-                                ),
-                              ].join("\n");
-                              await navigator.clipboard.writeText(tsv);
-                              onToast(`Copied ${rows.length} rows`);
-                            }}
-                          >
-                            Copy
-                          </OgButton>
-                          <OgButton
-                            className="og-button--xs"
-                            onClick={() => {
-                              const base = `${db.name}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}`;
-                              downloadBlob(
-                                base + ".csv",
-                                [
-                                  activeResult.columns.map((c) => csvCell(c.name)).join(","),
-                                  ...rows.map(({ row }) => row.map(csvCell).join(",")),
-                                ].join("\r\n"),
-                                "text/csv"
-                              );
-                            }}
-                          >
-                            CSV
-                          </OgButton>
-                          <OgButton
-                            className="og-button--xs"
-                            onClick={() => {
-                              const base = `${db.name}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}`;
-                              downloadBlob(
-                                base + ".json",
-                                JSON.stringify(
-                                  rows.map(({ row }) =>
-                                    Object.fromEntries(activeResult.columns.map((c, i) => [c.name, row[i]]))
-                                  ),
-                                  null,
-                                  2
-                                ),
-                                "application/json"
-                              );
-                            }}
-                          >
-                            JSON
-                          </OgButton>
-                        </div>
-
-                        <div className="overflow-auto max-h-[55vh]">
-                          <table className="border-separate border-spacing-0 text-xs w-max min-w-full">
-                            <thead>
-                              <tr>
-                                <th className="sticky top-0 left-0 z-20 bg-card-2 px-4 py-2 text-right text-xs text-muted border-r border-b border-border">
-                                  #
-                                </th>
-                                {activeResult.columns.map((c, ci) => {
-                                  const mark =
-                                    sort && sort.result === activeTab && sort.col === ci
-                                      ? sort.dir > 0
-                                        ? " ▲"
-                                        : " ▼"
-                                      : "";
-                                  return (
-                                    <th
-                                      key={ci}
-                                      onClick={() => {
-                                        const same = sort && sort.result === activeTab && sort.col === ci;
-                                        setSort(
-                                          !same
-                                            ? { result: activeTab, col: ci, dir: 1 }
-                                            : sort.dir > 0
-                                            ? { result: activeTab, col: ci, dir: -1 }
-                                            : null
-                                        );
-                                      }}
-                                      className="sticky top-0 z-10 bg-card-2 px-4 py-2 text-left border-r border-b border-border cursor-pointer hover:bg-card select-none"
-                                    >
-                                      <div className="font-mono font-semibold text-foreground">{c.name}{mark}</div>
-                                      <div className="text-xs font-normal text-muted">{c.type}</div>
-                                    </th>
-                                  );
-                                })}
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {shown.map(({ row, i }) => (
-                                <tr key={i} className="hover:bg-card-2/70">
-                                  <td className="sticky left-0 z-10 bg-card-2 px-4 py-2 text-right font-mono text-xs text-muted border-r border-b border-border">
-                                    {i + 1}
-                                  </td>
-                                  {row.map((v, ci) => {
-                                    const isSel = selectedCell?.r === i && selectedCell?.c === ci;
-                                    const isNum = NUMERIC_RE.test(activeResult.columns[ci].type);
-                                    return (
-                                      <td
-                                        key={ci}
-                                        onClick={() =>
-                                          setSelectedCell({
-                                            r: i,
-                                            c: ci,
-                                            colName: activeResult.columns[ci].name,
-                                            colType: activeResult.columns[ci].type,
-                                            val: v,
-                                          })
-                                        }
-                                        className={cn(
-                                          "font-mono text-xs px-4 py-2 border-r border-b border-border max-w-[420px] truncate cursor-default",
-                                          v === null && "text-muted italic",
-                                          v !== null && isNum && "text-right text-arc",
-                                          isSel && "outline-2 outline-arc -outline-offset-2 bg-arc/12"
-                                        )}
-                                      >
-                                        {v === null ? "NULL" : v === "" ? "''" : v.length > 200 ? v.slice(0, 200) + "…" : v}
-                                      </td>
-                                    );
-                                  })}
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                          {rows.length > rowLimit && (
-                            <div className="p-3 text-center">
-                              <OgButton className="og-button--xs" onClick={() => setRowLimit(Infinity)}>
-                                Show all {rows.length.toLocaleString()} rows
-                              </OgButton>
-                            </div>
-                          )}
-                          {rows.length === 0 && (
-                            <div className="py-6 text-center text-xs text-muted">
-                              {activeResult.rows.length ? "No rows match the filter." : "Query returned no rows."}
-                            </div>
-                          )}
-                        </div>
-
-                        {selectedCell && (
-                          <div className="border-t border-border bg-card-2/35 px-4 py-3 flex flex-col gap-2">
-                            <div className="flex items-center gap-2 text-xs">
-                              <b>{selectedCell.colName}</b>
-                              <span className="text-muted">
-                                {selectedCell.colType} · row {selectedCell.r + 1}
-                                {selectedCell.val !== null ? ` · ${selectedCell.val.length.toLocaleString()} chars` : ""}
-                              </span>
-                              <span className="flex-1" />
-                              <OgButton
-                                className="og-button--xs"
-                                onClick={async () => {
-                                  await navigator.clipboard.writeText(selectedCell.val ?? "");
-                                  onToast("Copied");
-                                }}
-                              >
-                                Copy
-                              </OgButton>
-                              <OgButton
-                                className="og-button--xs"
-                                variant="ghost"
-                                aria-label="Close cell inspector"
-                                onClick={() => setSelectedCell(null)}
-                              >
-                                ✕
-                              </OgButton>
-                            </div>
-                            <pre
-                              className={cn(
-                                "og-surface og-surface--inset m-0 max-h-56 overflow-auto border border-border rounded-lg p-3 font-mono text-xs whitespace-pre-wrap break-words",
-                                selectedCell.val === null && "text-muted italic"
-                              )}
-                            >
-                              {selectedCell.val === null
-                                ? "NULL"
-                                : (() => {
-                                    if (/json/i.test(selectedCell.colType)) {
-                                      try {
-                                        return JSON.stringify(JSON.parse(selectedCell.val), null, 2);
-                                      } catch {
-                                        return selectedCell.val;
-                                      }
-                                    }
-                                    return selectedCell.val;
-                                  })()}
-                            </pre>
-                          </div>
-                        )}
-                      </>
-                    );
-                  })()
+                  <ResultGrid key={`${runId}-${activeTab}`} result={activeResult} dbName={db.name} onToast={onToast} />
                 ) : null}
               </>
             )}
@@ -754,8 +520,17 @@ export function SqlWorkbench({
           <span>Backups</span>
           <span className="h-px flex-1 bg-border" />
         </div>
-        {backups.length ? (
-          <OgTable>
+        {backupsErr && (
+          <LoadError
+            title="Could not load the backups"
+            error={backupsErr}
+            onRetry={() => setBackupsRetry((n) => n + 1)}
+          />
+        )}
+        {!backups ? (
+          !backupsErr && <ListSkeleton rows={3} />
+        ) : backups.length ? (
+          <OgTable className="vero-table-stack">
             <thead>
               <tr>
                 <th>Status</th>
@@ -763,7 +538,7 @@ export function SqlWorkbench({
                 <th>Trigger</th>
                 <th>Where</th>
                 <th>Size</th>
-                <th />
+                <th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -775,22 +550,23 @@ export function SqlWorkbench({
                       {b.error && <span className="text-xs text-bad">{b.error}</span>}
                     </div>
                   </td>
-                  <td className="whitespace-nowrap">{ago(b.createdAt)}</td>
-                  <td><OgBadge>{b.trigger}</OgBadge></td>
-                  <td className="font-mono text-xs">
+                  <td data-label="When" className="whitespace-nowrap">{ago(b.createdAt)}</td>
+                  <td data-label="Trigger"><OgBadge>{b.trigger}</OgBadge></td>
+                  <td data-label="Where" className="font-mono text-xs">
                     {b.location === "s3"
                       ? `s3://…/${b.key.split("/").slice(-1)[0]}`
                       : b.location === "local"
                       ? "this server"
                       : "—"}
                   </td>
-                  <td className="whitespace-nowrap font-mono text-xs">
+                  <td data-label="Size" className="whitespace-nowrap font-mono text-xs">
                     {b.size ? fmtBytes(b.size) : "—"}
                   </td>
                   <td className="text-right">
                     {b.location === "local" && b.status === "success" && can("db.write", db.id) && (
                       <a
                         href={`/api/backups/${b.id}/download`}
+                        aria-label={`Download the backup from ${ago(b.createdAt)}`}
                         className="og-button og-button--sm inline-flex items-center"
                       >
                         Download
@@ -805,53 +581,57 @@ export function SqlWorkbench({
           <OgEmptyState
             compact
             title="No backups yet"
-            description={can("db.write", db.id) ? 'Hit "Backup now" or turn on a schedule.' : undefined}
+            description={can("db.write", db.id) ? 'Choose "Back up now" above, or turn on a schedule in Settings.' : "Backups of this database show up here."}
           />
         )}
       </section>
 
-      <OgDialog open={histOpen} onOpenChange={setHistOpen} title="Query history" drawer>
+      <SidePanel
+        open={histOpen}
+        onOpenChange={setHistOpen}
+        title="Query history"
+        description="Kept in this browser only. Choose a query to put it in the editor."
+        footer={hist.length > 0 && (
+          <OgButton
+            variant="ghost"
+            onClick={() => {
+              storage.set(`vero.hist.${db.id}`, []);
+              setHistOpen(false);
+              onToast("History cleared");
+            }}
+          >
+            Clear history
+          </OgButton>
+        )}
+      >
         {hist.length ? (
-          <div className="flex flex-col gap-3">
-            <div className="max-h-[75vh] overflow-y-auto space-y-2">
-              {hist.map((h, i) => (
-                <div
-                  key={i}
+          <ul className="flex flex-col gap-2">
+            {hist.map((h, i) => (
+              <li key={i}>
+                <button
+                  type="button"
                   onClick={() => {
                     editorRef.current?.setValue(h.sql);
                     setHistOpen(false);
                     editorRef.current?.focus();
                   }}
-                  className="og-surface og-surface--inset rounded-xl border border-border p-3 cursor-pointer hover:border-arc flex flex-col gap-1"
+                  className="og-surface og-surface--inset w-full text-left rounded-xl border border-border p-3 cursor-pointer hover:border-arc flex flex-col gap-1"
                 >
-                  <div className="text-xs text-muted">
-                    <span className={h.ok ? "text-ok" : "text-bad"}>{h.ok ? "✔" : "✖"}</span>{" "}
-                    {ago(new Date(h.at).toISOString())} · {h.ms} ms
-                  </div>
-                  <pre className="m-0 font-mono text-xs whitespace-pre-wrap text-foreground">
+                  <span className="text-xs text-muted">
+                    <span className={h.ok ? "text-ok" : "text-bad"}>{h.ok ? "✔ Worked" : "✖ Failed"}</span>{" "}
+                    · {ago(new Date(h.at).toISOString())} · {h.ms} ms
+                  </span>
+                  <span className="font-mono text-xs whitespace-pre-wrap break-words max-w-full text-foreground">
                     {h.sql.length > 400 ? h.sql.slice(0, 400) + "…" : h.sql}
-                  </pre>
-                </div>
-              ))}
-            </div>
-            <OgButton
-              className="self-start"
-              size="sm"
-              variant="danger"
-              onClick={() => {
-                storage.set(`vero.hist.${db.id}`, []);
-                setHistTick((n) => n + 1);
-                setHistOpen(false);
-                onToast("History cleared");
-              }}
-            >
-              Clear history
-            </OgButton>
-          </div>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
         ) : (
-          <OgEmptyState compact title="No queries yet" description="Executed SQL queries will appear here." />
+          <OgEmptyState compact title="No queries yet" description="Queries you run will show up here." />
         )}
-      </OgDialog>
+      </SidePanel>
     </>
   );
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { OgAlert, OgBadge, OgButton, OgEmptyState, OgInput, OgSegmented, OgSelect, OgTable } from "@og-ui/react";
-import { Layers, Play, RefreshCw, RotateCcw, Search, Square, Terminal } from "lucide-react";
+import { OgAlert, OgBadge, OgButton, OgCheckbox, OgEmptyState, OgInput, OgSegmented, OgSelect, OgTable } from "@og-ui/react";
+import { RefreshCw, Search } from "lucide-react";
+import { ContainerRowActions } from "@/components/ContainerRowActions";
 import {
   ControlPlaneChip,
   DatabaseChip,
@@ -10,12 +11,13 @@ import {
   StatusDot,
 } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
+import { ListSkeleton } from "@/components/ListSkeleton";
+import { LoadError } from "@/components/LoadError";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
-import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
 import { api, fetchServerContainers, loadTopology, serverNameOf } from "@/lib/api";
 import { matchContainer, normServer } from "@/lib/graph";
-import { storage } from "@/lib/utils";
+import { errorText, storage } from "@/lib/utils";
 import type { Container, ContainerLink, TopologyGraph } from "@/types";
 
 interface CtrEntry {
@@ -112,11 +114,14 @@ export function ContainersPage({
       setLoading(false);
     } catch (ex) {
       if (!signal?.aborted) {
-        setErr(ex instanceof Error ? ex.message : String(ex));
+        setErr(errorText(ex));
         setLoading(false);
       }
     }
   }, [selectedServer]);
+
+  // Another server's rows must not stay on screen; a refresh of the same one keeps them.
+  useEffect(() => setEntries([]), [selectedServer]);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -127,26 +132,7 @@ export function ContainersPage({
   const switchServer = (sid: string) => {
     storage.set("vero.ctrServer", sid);
     location.hash = sid === "all" || sid === "local" ? "#/containers" : `#/containers/${sid}`;
-    if (!routeServerId && sid === "all") onRefresh();
-  };
-
-  const ctrLogs = async (cname: string, sid: string) => {
-    try {
-      const r = await api<{ logs: string }>("GET", `/api/containers/${encodeURIComponent(cname)}/logs?server=${encodeURIComponent(sid)}`);
-      onShowLogs(`Logs · ${cname} (${serverNameOf(sid, graph.servers)})`, r.logs);
-    } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
-    }
-  };
-
-  const ctrOp = async (cname: string, sid: string, op: "start" | "stop" | "restart") => {
-    try {
-      await api("POST", `/api/containers/${encodeURIComponent(cname)}/${op}?server=${encodeURIComponent(sid)}`);
-      onToast(`${cname}: ${op} complete`);
-      onRefresh();
-    } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
-    }
+    if (!routeServerId && (sid === "all" || sid === "local")) onRefresh(); // the address stays the same
   };
 
   const needle = q.trim().toLowerCase();
@@ -174,19 +160,25 @@ export function ContainersPage({
       return a.c.name.localeCompare(b.c.name);
     });
 
+  const firstLoad = loading && entries.length === 0;
+  const clearFilters = () => {
+    setQ("");
+    setStateFilter("all");
+    setOwnerFilter("all");
+  };
   const hasActiveFilters = q !== "" || stateFilter !== "all" || ownerFilter !== "all";
 
   const renderTable = (rows: CtrEntry[]) => (
-    <OgTable>
+    <OgTable className="vero-table-stack">
       <thead>
         <tr>
           <th>Container</th>
-          <th>Connected To</th>
+          <th>Used by</th>
           <th>Image</th>
           <th>State</th>
           <th className="og-table__num">CPU</th>
           <th className="og-table__num">Memory</th>
-          <th />
+          <th><span className="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -198,7 +190,7 @@ export function ContainersPage({
               <strong>{cname}</strong>
               <div className="text-xs text-muted">{c.status}</div>
             </td>
-            <td className="align-middle">
+            <td data-label="Used by" className="align-middle">
               <div className="flex flex-wrap gap-2">
                 {selectedServer === "all" && <ServerChip serverId={sid} servers={graph.servers} />}
                 {link.project && (
@@ -214,40 +206,25 @@ export function ContainersPage({
                   !link.isControlPlane && <span className="text-xs text-muted">Unlinked</span>}
               </div>
             </td>
-            <td className="font-mono text-xs align-middle">{c.image}</td>
-            <td className="align-middle"><StatusDot state={c.state} /></td>
-            <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.cpu || "—"}</td>
-            <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.mem || "—"}</td>
+            <td data-label="Image" className="font-mono text-xs align-middle">{c.image}</td>
+            <td data-label="State" className="align-middle"><StatusDot state={c.state} /></td>
+            <td data-label="CPU" className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.cpu || "—"}</td>
+            <td data-label="Memory" className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.mem || "—"}</td>
             <td className="align-middle">
-              <div className="flex items-center justify-end gap-2">
-                {link.databases.length === 0 && link.dbCandidate && (
-                  <OgButton
-                    size="sm"
-                    className="og-button--warning"
-                    onClick={() => onConnectDbContainer({ container: cname, serverId: sid, kind: link.dbCandidate! })}
-                  >
-                    + Connect DB
-                  </OgButton>
-                )}
-                <OgButton size="sm" onClick={() => ctrLogs(cname, sid)}>
-                  <Terminal className="w-3 h-3" aria-hidden="true" />
-                  Logs
-                </OgButton>
-                {c.state === "running" ? (
-                  <>
-                    <OgButton size="sm" icon onClick={() => ctrOp(cname, sid, "restart")} title="Restart" aria-label={`Restart ${cname}`}>
-                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                    </OgButton>
-                    <OgButton size="sm" icon variant="danger" onClick={() => ctrOp(cname, sid, "stop")} title="Stop" aria-label={`Stop ${cname}`}>
-                      <Square className="w-3 h-3" aria-hidden="true" />
-                    </OgButton>
-                  </>
-                ) : (
-                  <OgButton size="sm" icon onClick={() => ctrOp(cname, sid, "start")} title="Start" aria-label={`Start ${cname}`}>
-                    <Play className="w-3 h-3" aria-hidden="true" />
-                  </OgButton>
-                )}
-              </div>
+              <ContainerRowActions
+                name={cname}
+                serverId={sid}
+                serverName={serverNameOf(sid, graph.servers)}
+                running={c.state === "running"}
+                onConnectDb={
+                  link.databases.length === 0 && link.dbCandidate
+                    ? () => onConnectDbContainer({ container: cname, serverId: sid, kind: link.dbCandidate! })
+                    : undefined
+                }
+                onShowLogs={onShowLogs}
+                onChanged={onRefresh}
+                onToast={onToast}
+              />
             </td>
           </tr>
           );
@@ -276,8 +253,8 @@ export function ContainersPage({
             : m.service
             ? m.service.name
             : m.isControlPlane
-            ? "Veronica Control Plane"
-            : "Standalone Containers",
+            ? "Veronica itself"
+            : "Not linked to anything",
           href: m.project ? `#/projects/${m.project.id}` : m.service ? "#/services" : undefined,
           icon: m.project
             ? m.project.mode === "compose"
@@ -301,9 +278,9 @@ export function ContainersPage({
       <PageHeader
         title="Containers"
         micro="DOCKER FLEET"
-        sub="Every container across your servers, automatically linked to its Project, Service, or Databases."
+        sub="Every container across your servers, linked to the project, service or database that uses it."
         actions={
-          <OgButton onClick={onRefresh}>
+          <OgButton loading={loading} onClick={onRefresh}>
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             Refresh
           </OgButton>
@@ -340,14 +317,11 @@ export function ContainersPage({
                 <option value="mem">Sort: Memory ↓</option>
               </OgSelect>
 
-              <OgButton
-                size="sm"
-                variant={groupByProject ? "primary" : undefined}
-                onClick={() => setGroupByProject((v) => !v)}
-              >
-                <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-                Group by project
-              </OgButton>
+              <OgCheckbox
+                checked={groupByProject}
+                onChange={(e) => setGroupByProject(e.target.checked)}
+                label="Group by project"
+              />
             </div>
           </div>
 
@@ -376,72 +350,61 @@ export function ContainersPage({
                   { value: "stopped", label: "Stopped", count: entries.filter((e) => e.c.state !== "running").length },
                 ]}
               />
-              <OgSegmented
-                label="Filter by owner"
-                size="sm"
+              <OgSelect
                 value={ownerFilter}
-                onValueChange={setOwnerFilter}
-                options={[
-                  { value: "all", label: "All owners" },
-                  { value: "project", label: "Projects" },
-                  { value: "service", label: "Services" },
-                  { value: "database", label: "Databases" },
-                  { value: "control", label: "Control" },
-                  { value: "unlinked", label: "Unlinked" },
-                ]}
-              />
+                onChange={(e) => setOwnerFilter(e.target.value as typeof ownerFilter)}
+                className="w-auto text-xs"
+                aria-label="Filter by what uses it"
+              >
+                <option value="all">Used by: anything</option>
+                <option value="project">Used by: projects</option>
+                <option value="service">Used by: services</option>
+                <option value="database">Used by: databases</option>
+                <option value="control">Used by: Veronica</option>
+                <option value="unlinked">Not linked</option>
+              </OgSelect>
             </div>
           </div>
         </div>
 
         {unreachableServers.length > 0 && (
-          <OgAlert variant="warning" title="Some remote nodes did not respond">
+          <OgAlert variant="warning" title="Some servers did not respond">
             Could not fetch containers from: {unreachableServers.join(", ")}.
           </OgAlert>
         )}
 
-        {!loading && !err && (
+        {!firstLoad && (!err || entries.length > 0) && (
           <FilterSummary
             shown={filtered.length}
             total={entries.length}
             label="containers"
             hasActiveFilters={hasActiveFilters}
-            onReset={() => {
-              setQ("");
-              setStateFilter("all");
-              setOwnerFilter("all");
-            }}
+            onReset={clearFilters}
           />
         )}
 
-        {err ? (
-          <OgAlert variant="danger" role="alert" title="Could not fetch containers">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="min-w-0 break-words">{err}</span>
-              <OgButton size="sm" onClick={onRefresh}>Retry</OgButton>
-            </div>
-          </OgAlert>
-        ) : loading ? (
-          <PageSkeleton cards={3} />
-        ) : filtered.length === 0 ? (
-          <OgEmptyState
-            title="No containers match"
-            description="Try switching server or clearing your active filters."
-            actions={
-              hasActiveFilters ? (
-                <OgButton
-                  size="sm"
-                  onClick={() => {
-                    setQ("");
-                    setStateFilter("all");
-                    setOwnerFilter("all");
-                  }}
-                >
-                  Clear filters
-                </OgButton>
-              ) : undefined
-            }
+        {err && (
+          <LoadError
+            title={entries.length ? "Could not refresh, showing the last known containers" : "Could not fetch containers"}
+            error={err}
+            onRetry={onRefresh}
           />
+        )}
+
+        {firstLoad ? (
+          !err && <ListSkeleton rows={6} />
+        ) : filtered.length === 0 ? (
+          (!err || entries.length > 0) && (
+            <OgEmptyState
+              title={hasActiveFilters ? "No containers match" : "No containers here"}
+              description={hasActiveFilters ? "Try another server or clear your filters." : "Containers show up here once something runs on this server."}
+              actions={
+                hasActiveFilters ? (
+                  <OgButton size="sm" onClick={clearFilters}>Clear filters</OgButton>
+                ) : undefined
+              }
+            />
+          )
         ) : !groupByProject ? (
           renderTable(filtered)
         ) : (

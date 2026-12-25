@@ -36,6 +36,23 @@
   --og-accent-contrast: #ffffff;
 }
 
+/* The stock cyan and green are under 4.5:1 as text on the light backgrounds and their own tints */
+[data-og-mode="light"] {
+  --og-color-success: #126b33;
+}
+[data-og-mode="light"]:not([data-og-theme="brutal"]) {
+  --og-palette-6: #0e6b85;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-og-mode="dark"]) {
+    --og-color-success: #126b33;
+  }
+  :root:not([data-og-mode="dark"]):not([data-og-theme="brutal"]) {
+    --og-palette-6: #0e6b85;
+  }
+}
+
 [data-og-mode="dark"] {
   --og-accent: #e11d38;
   --og-accent-contrast: #ffffff;
@@ -241,6 +258,11 @@
       overflow: visible;
     }
   }
+  .og-menu__item:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
   @media (pointer: coarse) {
     .og-menu__item {
       min-height: 2.75rem;
@@ -249,6 +271,41 @@
     .og-check:has(> input:only-child) {
       min-width: 2.75rem;
       justify-content: center;
+    }
+  }
+
+  /* Wide tables become a list of labelled rows on phones; each cell names itself with data-label */
+  @media (max-width: 40rem) {
+    .vero-table-stack,
+    .vero-table-stack tbody {
+      display: block;
+    }
+    .vero-table-stack thead {
+      display: none;
+    }
+    .vero-table-stack tbody tr {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      padding: 1rem;
+    }
+    .vero-table-stack tbody td {
+      padding: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .vero-table-stack tbody td[data-label] {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      text-align: right;
+    }
+    .vero-table-stack tbody td[data-label]::before {
+      content: attr(data-label);
+      flex: none;
+      color: var(--og-color-text-muted);
+      font: 0.75rem var(--og-font);
     }
   }
 

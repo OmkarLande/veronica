@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
-import { OgButton, OgCard, OgEmptyState, OgInput, OgKbd, OgSegmented, OgSelect, OgSkeleton, OgSurface } from "@og-ui/react";
-import { ExternalLink, Plus, RefreshCw, Search, Zap } from "lucide-react";
+import { OgButton, OgCard, OgEmptyState, OgInput, OgKbd, OgMenuItem, OgSelect, OgSkeleton, OgSurface } from "@og-ui/react";
+import { ExternalLink, FolderOpen, GitBranch, Plus, RefreshCw, Search, Zap } from "lucide-react";
 import { ContainerChip, DatabaseChip, ServerChip, StatusDot } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
+import { ListSkeleton } from "@/components/ListSkeleton";
+import { LoadError } from "@/components/LoadError";
+import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader } from "@/components/PageHeader";
-import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
 import { can, isAdmin } from "@/lib/access";
 import { api, fetchServerContainers, loadTopology } from "@/lib/api";
 import { normServer, projectContainers, projectDatabases } from "@/lib/graph";
 import { useStreamer } from "@/lib/streamer";
-import { ago, balancedCardSpan, balancedGridClass, cn } from "@/lib/utils";
+import { ago, balancedCardSpan, balancedGridClass, cn, errorText } from "@/lib/utils";
 import type { Container, Deployment, Project, TopologyGraph } from "@/types";
 
 export function ProjectsPage({
@@ -21,7 +23,7 @@ export function ProjectsPage({
 }: {
   refreshKey: number;
   onNewProject: () => void;
-  onBuildProject: (p: Project) => void;
+  onBuildProject: (p: Project) => void | Promise<void>;
   onBuildOptions: (p: Project) => void;
 }) {
   const st = useStreamer();
@@ -30,6 +32,18 @@ export function ProjectsPage({
   const [ctrMap, setCtrMap] = useState<Map<string, Container[] | null> | null>(null);
   const [ctrEpoch, setCtrEpoch] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState("");
+  const [buildingId, setBuildingId] = useState("");
+
+  const build = async (p: Project) => {
+    if (buildingId) return;
+    setBuildingId(p.id);
+    try {
+      await onBuildProject(p);
+    } finally {
+      setBuildingId("");
+    }
+  };
 
   const [q, setQ] = useState("");
   const [srvFilter, setSrvFilter] = useState("all");
@@ -40,14 +54,15 @@ export function ProjectsPage({
 
   useEffect(() => {
     const ctrl = new AbortController();
-    setLoading(true);
     Promise.all([
       loadTopology(ctrl.signal),
+      api<Project[]>("GET", "/api/projects", undefined, ctrl.signal), // loadTopology turns a failed list into an empty one
       api<Deployment[]>("GET", "/api/deployments", undefined, ctrl.signal).catch(() => []),
     ])
-      .then(([t, d]) => {
+      .then(([t, projects, d]) => {
         if (ctrl.signal.aborted) return;
-        setGraph(t.graph);
+        setGraph({ ...t.graph, projects: projects || [] });
+        setErr("");
         const sorted = [...(d || [])].sort(
           (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
         );
@@ -61,8 +76,10 @@ export function ProjectsPage({
           setCtrMap(new Map());
         }
       })
-      .catch(() => {
-        if (!ctrl.signal.aborted) setLoading(false);
+      .catch((ex) => {
+        if (ctrl.signal.aborted) return;
+        setErr(errorText(ex));
+        setLoading(false);
       });
     return () => ctrl.abort();
   }, [refreshKey, ctrEpoch]);
@@ -118,13 +135,13 @@ export function ProjectsPage({
           <OgButton variant="primary" shine onClick={onNewProject}>
             <Plus className="w-4 h-4" aria-hidden="true" />
             New project
-            <OgKbd>N</OgKbd>
+            <OgKbd className="max-sm:!hidden !bg-transparent !text-inherit">N</OgKbd>
           </OgButton>
         )}
       />
 
       <section className="flex flex-col gap-3">
-        <div className="space-y-3">
+        <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="relative flex-1 min-w-[240px] max-w-[380px]">
               <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
@@ -132,7 +149,7 @@ export function ProjectsPage({
                 data-page-search="true"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Filter name, repo, branch, domain, or path… (Press F)"
+                placeholder="Filter projects… (press F)"
                 aria-label="Filter projects"
                 className="vero-input-icon"
               />
@@ -150,57 +167,50 @@ export function ProjectsPage({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            {admin && <OgSegmented
-              label="Filter by server"
-              size="sm"
-              value={srvFilter}
-              onValueChange={setSrvFilter}
-              options={[
-                { value: "all", label: "All servers", count: graph.projects.length },
-                ...graph.servers.map((sv) => {
-                  const sid = normServer(sv.id);
-                  return {
-                    value: sid,
-                    label: sv.local ? "local" : sv.name,
-                    count: graph.projects.filter((p) => normServer(p.serverId) === sid).length,
-                  };
-                }),
-              ]}
-            />}
-            <OgSegmented
-              label="Filter by mode"
-              size="sm"
+            {admin && graph.servers.length > 1 && (
+              <OgSelect
+                value={srvFilter}
+                onChange={(e) => setSrvFilter(e.target.value)}
+                className="w-auto text-xs"
+                aria-label="Filter by server"
+              >
+                <option value="all">Server: all</option>
+                {graph.servers.map((sv) => (
+                  <option key={sv.id} value={normServer(sv.id)}>Server: {sv.local ? "local" : sv.name}</option>
+                ))}
+              </OgSelect>
+            )}
+            <OgSelect
               value={modeFilter}
-              onValueChange={setModeFilter}
-              options={[
-                { value: "all", label: "All modes" },
-                { value: "image", label: "Dockerfile" },
-                { value: "compose", label: "Compose" },
-              ]}
-            />
-            <OgSegmented
-              label="Filter by build status"
-              size="sm"
+              onChange={(e) => setModeFilter(e.target.value as typeof modeFilter)}
+              className="w-auto text-xs"
+              aria-label="Filter by mode"
+            >
+              <option value="all">Mode: any</option>
+              <option value="image">Mode: Dockerfile</option>
+              <option value="compose">Mode: Compose</option>
+            </OgSelect>
+            <OgSelect
               value={buildFilter}
-              onValueChange={setBuildFilter}
-              options={[
-                { value: "all", label: "Any build" },
-                { value: "success", label: "Healthy" },
-                { value: "failed", label: "Failed" },
-                { value: "never", label: "Not built" },
-              ]}
-            />
-            <OgSegmented
-              label="Filter by trigger"
-              size="sm"
+              onChange={(e) => setBuildFilter(e.target.value as typeof buildFilter)}
+              className="w-auto text-xs"
+              aria-label="Filter by last build"
+            >
+              <option value="all">Last build: any</option>
+              <option value="success">Last build: worked</option>
+              <option value="failed">Last build: failed</option>
+              <option value="never">Last build: none yet</option>
+            </OgSelect>
+            <OgSelect
               value={autoFilter}
-              onValueChange={setAutoFilter}
-              options={[
-                { value: "all", label: "Any trigger" },
-                { value: "auto", label: "Auto-deploy" },
-                { value: "manual", label: "Manual" },
-              ]}
-            />
+              onChange={(e) => setAutoFilter(e.target.value as typeof autoFilter)}
+              className="w-auto text-xs"
+              aria-label="Filter by trigger"
+            >
+              <option value="all">Trigger: any</option>
+              <option value="auto">Trigger: auto-deploy</option>
+              <option value="manual">Trigger: manual</option>
+            </OgSelect>
           </div>
         </div>
 
@@ -212,19 +222,27 @@ export function ProjectsPage({
           onReset={resetFilters}
         />
 
+        {err && (
+          <LoadError
+            title="Could not load the projects"
+            error={err}
+            onRetry={() => setCtrEpoch((n) => n + 1)}
+          />
+        )}
+
         {loading ? (
-          <PageSkeleton cards={4} />
+          <ListSkeleton cards={4} />
+        ) : graph.projects.length === 0 ? (
+          !err && <OgEmptyState
+            title="No projects yet"
+            description={admin ? "A project is a git repository Veronica builds and deploys for you." : "Ask an admin to give you access to one."}
+            actions={admin && <OgButton size="sm" onClick={onNewProject}>New project</OgButton>}
+          />
         ) : filtered.length === 0 ? (
           <OgEmptyState
-            title={graph.projects.length ? "No matching projects" : "No projects yet"}
-            description={admin ? "Create a project or clear your active filters." : hasActiveFilters ? "Clear your active filters." : "Ask an admin to give you access to one."}
-            actions={
-              hasActiveFilters ? (
-                <OgButton size="sm" onClick={resetFilters}>Clear filters</OgButton>
-              ) : admin && (
-                <OgButton size="sm" variant="primary" onClick={onNewProject}>New project</OgButton>
-              )
-            }
+            title="No projects match"
+            description="Nothing fits the filters you picked."
+            actions={<OgButton size="sm" onClick={resetFilters}>Clear filters</OgButton>}
           />
         ) : (
           <div className={balancedGridClass(filtered.length)}>
@@ -247,18 +265,34 @@ export function ProjectsPage({
                         {ld ? `Build #${ld.number} · ${ago(ld.createdAt)}` : "Never deployed"}
                       </span>
                       <div className="flex items-center gap-2">
-                        <a href={`#/projects/${p.id}`} className="og-button og-button--sm">
-                          Open
-                        </a>
-                        {can("project.deploy", p.id) && (<>
-                        <OgButton size="sm" onClick={() => onBuildOptions(p)} title="Build a specific branch or commit">
-                          Options
-                        </OgButton>
-                        <OgButton size="sm" variant="primary" onClick={() => onBuildProject(p)}>
-                          <Zap className="w-3 h-3" aria-hidden="true" />
-                          Build
-                        </OgButton>
-                        </>)}
+                        {can("project.deploy", p.id) ? (
+                          <>
+                            <OgButton
+                              size="sm"
+                              loading={buildingId === p.id}
+                              disabled={!!buildingId && buildingId !== p.id}
+                              onClick={() => void build(p)}
+                              aria-label={`Build ${p.name}`}
+                            >
+                              <Zap className="w-3 h-3" aria-hidden="true" />
+                              Build
+                            </OgButton>
+                            <MoreMenu label={`More actions for ${p.name}`} size="sm">
+                              <OgMenuItem onClick={() => (window.location.hash = `#/projects/${p.id}`)}>
+                                <FolderOpen className="w-4 h-4" aria-hidden="true" />
+                                Open project
+                              </OgMenuItem>
+                              <OgMenuItem onClick={() => onBuildOptions(p)}>
+                                <GitBranch className="w-4 h-4" aria-hidden="true" />
+                                Build a branch or commit…
+                              </OgMenuItem>
+                            </MoreMenu>
+                          </>
+                        ) : (
+                          <a href={`#/projects/${p.id}`} aria-label={`Open ${p.name}`} className="og-button og-button--sm">
+                            Open
+                          </a>
+                        )}
                       </div>
                     </div>
                   }
@@ -278,7 +312,7 @@ export function ProjectsPage({
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <a href={`#/projects/${p.id}`} className="font-bold text-[15.5px] text-foreground hover:text-primary min-w-0 break-words">
+                            <a href={`#/projects/${p.id}`} className="font-bold text-base text-foreground hover:text-primary min-w-0 break-words">
                               {p.name}
                             </a>
                             {ld && <StatusDot state={ld.status} pulse />}
@@ -293,13 +327,13 @@ export function ProjectsPage({
 
                     <OgSurface variant="inset" className="grid grid-cols-2 gap-3 !rounded-[var(--og-radius-md)] px-3 py-3 text-xs">
                       <div className="min-w-0">
-                        <span className="text-xs text-muted block">Mode &amp; Branch</span>
+                        <span className="text-xs text-muted block">Mode and branch</span>
                         <span className="font-medium text-muted-fg truncate block">
                           {compose ? "Compose" : "Image"} · {p.branch || "main"}
                         </span>
                       </div>
                       <div className="min-w-0">
-                        <span className="text-xs text-muted block">Domain / Auto</span>
+                        <span className="text-xs text-muted block">{p.domain ? "Domain" : "Trigger"}</span>
                         <span className="font-medium text-muted-fg truncate block">
                           {p.domain ? (
                             <a href={`https://${p.domain}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-arc hover:underline">
@@ -315,9 +349,9 @@ export function ProjectsPage({
                       </div>
                     </OgSurface>
 
-                    {admin && <div className="space-y-2">
-                      <span className="text-xs uppercase tracking-wider text-muted block">
-                        Connected Containers &amp; Data
+                    {admin && <div className="flex flex-col gap-2">
+                      <span className="text-xs text-muted block">
+                        Containers and databases
                       </span>
                       <div className="flex flex-wrap gap-2 items-center">
                         {ctrMap === null ? (
@@ -333,11 +367,10 @@ export function ProjectsPage({
                               setCtrMap(null);
                               setCtrEpoch((e) => e + 1);
                             }}
-                            className="inline-flex items-center gap-1 text-xs text-gold hover:underline cursor-pointer"
-                            title="Remote container poll timed out or failed; click to retry"
+                            className="inline-flex items-center gap-1 pointer-coarse:min-h-11 text-xs text-gold hover:underline cursor-pointer"
                           >
                             <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                            <span>Remote poll failed · Retry</span>
+                            <span>Could not reach the server · Retry</span>
                           </button>
                         ) : matchedCtrs && matchedCtrs.length ? (
                           matchedCtrs.map(({ container: c, link }) => {
@@ -353,7 +386,7 @@ export function ProjectsPage({
                             );
                           })
                         ) : (
-                          <span className="text-xs text-muted">No containers matched</span>
+                          <span className="text-xs text-muted">No containers yet</span>
                         )}
                         {linkedDbs.map((d) => <DatabaseChip key={d.id} db={d} />)}
                       </div>

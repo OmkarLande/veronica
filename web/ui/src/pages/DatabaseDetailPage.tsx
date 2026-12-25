@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { OgAlert, OgBadge, OgButton } from "@og-ui/react";
-import { HardDrive, Settings, Trash2 } from "lucide-react";
+import { OgBadge, OgButton, OgMenuItem, OgMenuSeparator } from "@og-ui/react";
+import { HardDrive, PlugZap, Settings, Trash2 } from "lucide-react";
 import { ServerChip } from "@/components/EntityChips";
+import { LoadError } from "@/components/LoadError";
+import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { SqlWorkbench } from "@/components/SqlWorkbench";
@@ -9,6 +11,7 @@ import { can, isAdmin } from "@/lib/access";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { useStreamer } from "@/lib/streamer";
+import { errorText } from "@/lib/utils";
 import type { DBConn, DBListResp, ServerItem } from "@/types";
 
 export function DatabaseDetailPage({
@@ -28,6 +31,7 @@ export function DatabaseDetailPage({
   const [servers, setServers] = useState<ServerItem[]>([]);
   const [backupsTrigger, setBackupsTrigger] = useState(0);
   const [err, setErr] = useState("");
+  const [retry, setRetry] = useState(0);
   const [testing, setTesting] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
 
@@ -44,16 +48,29 @@ export function DatabaseDetailPage({
   }, [id]);
 
   useEffect(() => {
-    const ctrl = new AbortController();
+    setDb(null);
     setErr("");
-    load(ctrl.signal).catch((ex) => {
-      if (!ctrl.signal.aborted) setErr(ex instanceof Error ? ex.message : String(ex));
-    });
-    return () => ctrl.abort();
-  }, [load, refreshKey]);
+  }, [id]);
 
-  if (err) return <OgAlert variant="danger" role="alert" title="Connection error">{err}</OgAlert>;
-  if (!db) return <PageSkeleton cards={2} />;
+  useEffect(() => {
+    const ctrl = new AbortController();
+    load(ctrl.signal).then(
+      () => setErr(""),
+      (ex) => {
+        if (!ctrl.signal.aborted) setErr(errorText(ex));
+      }
+    );
+    return () => ctrl.abort();
+  }, [load, refreshKey, retry]);
+
+  const loadError = err && (
+    <LoadError
+      title={db ? "Could not refresh, showing the last known state" : "Could not open this database"}
+      error={err}
+      onRetry={() => setRetry((n) => n + 1)}
+    />
+  );
+  if (!db) return loadError || <PageSkeleton cards={2} />;
 
   const testDb = async () => {
     setTesting(true);
@@ -61,7 +78,7 @@ export function DatabaseDetailPage({
       const r = await api<{ msg: string }>("POST", `/api/databases/${db.id}/test`);
       onToast(r.msg);
     } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
+      onToast(errorText(ex), true);
     } finally {
       setTesting(false);
     }
@@ -74,7 +91,7 @@ export function DatabaseDetailPage({
       onToast("Backup started");
       setBackupsTrigger((n) => n + 1);
     } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
+      onToast(errorText(ex), true);
     } finally {
       setBackingUp(false);
     }
@@ -89,12 +106,18 @@ export function DatabaseDetailPage({
       variant: "danger",
     });
     if (!confirmed) return;
-    await api("DELETE", `/api/databases/${db.id}`);
-    location.hash = "#/databases";
+    try {
+      await api("DELETE", `/api/databases/${db.id}`);
+      location.hash = "#/databases";
+    } catch (ex) {
+      onToast(errorText(ex), true);
+    }
   };
 
   return (
     <div className="flex flex-col gap-6">
+      {loadError}
+
       <PageHeader
         title={db.name}
         micro={db.kind.toUpperCase()}
@@ -106,24 +129,32 @@ export function DatabaseDetailPage({
           <>
             <ServerChip serverId={db.serverId} servers={servers} />
             <span className="font-mono text-xs">{st.user(db.user)}@{st.host(db.host)}/{db.database}</span>
-            {(db.readOnly || !can("db.write", db.id)) && <OgBadge variant="warning">read-only</OgBadge>}
+            {(db.readOnly || !can("db.write", db.id)) && <OgBadge>read-only</OgBadge>}
           </>
         }
         actions={
           <>
-            <OgButton onClick={testDb} loading={testing}>{testing ? "Testing…" : "Test"}</OgButton>
-            {can("db.write", db.id) && <OgButton className="og-button--warning" onClick={backupNow} loading={backingUp}>
-              {!backingUp && <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />}
-              {backingUp ? "Starting…" : "Backup now"}
+            {can("db.write", db.id) && <OgButton onClick={backupNow} loading={backingUp}>
+              <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />
+              Back up now
             </OgButton>}
             {can("db.admin") && <OgButton onClick={() => onEditDb(db)}>
               <Settings className="w-3.5 h-3.5" aria-hidden="true" />
               Settings
             </OgButton>}
-            {can("db.admin") && <OgButton variant="danger" onClick={removeDb}>
-              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              Remove
-            </OgButton>}
+            <MoreMenu label={`More actions for ${db.name}`}>
+              <OgMenuItem disabled={testing} onClick={testDb}>
+                <PlugZap className="w-4 h-4" aria-hidden="true" />
+                Test connection
+              </OgMenuItem>
+              {can("db.admin") && <>
+                <OgMenuSeparator />
+                <OgMenuItem danger onClick={removeDb}>
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                  Remove connection…
+                </OgMenuItem>
+              </>}
+            </MoreMenu>
           </>
         }
       />

@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
-import { OgBadge, OgButton, OgCard, OgChip, OgCopyField, OgEmptyState, OgInput, OgKbd, OgSegmented, OgSkeleton } from "@og-ui/react";
-import { Box, Key, Plus, Search, Server, Trash2 } from "lucide-react";
+import { OgBadge, OgButton, OgCard, OgChip, OgCopyField, OgEmptyState, OgInput, OgKbd, OgMenuItem, OgMenuSeparator, OgSelect, OgSkeleton } from "@og-ui/react";
+import { Box, Key, PlugZap, Plus, Search, Server, Trash2 } from "lucide-react";
 import { DatabaseChip, ProjectChip, SecretCopyBox, ServiceChip } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
+import { ListSkeleton } from "@/components/ListSkeleton";
+import { LoadError } from "@/components/LoadError";
+import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
-import { PageSkeleton } from "@/components/PageSkeleton";
 import { api, fetchServerContainers, loadTopology } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { normServer } from "@/lib/graph";
 import { useStreamer } from "@/lib/streamer";
-import { cn } from "@/lib/utils";
+import { cn, errorText } from "@/lib/utils";
 import type { Container, ServerItem, ServersResp, TopologyGraph } from "@/types";
 
 export function ServersPage({
@@ -29,7 +31,9 @@ export function ServersPage({
   const [meta, setMeta] = useState<ServersResp | null>(null);
   const [ctrMap, setCtrMap] = useState<Map<string, Container[] | null>>(new Map());
   const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState("");
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
 
   const [q, setQ] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | "local" | "remote">("all");
@@ -37,12 +41,13 @@ export function ServersPage({
 
   useEffect(() => {
     const ctrl = new AbortController();
-    setLoading(true);
     loadTopology(ctrl.signal)
       .then(({ graph: g, serversMeta }) => {
         if (ctrl.signal.aborted) return;
+        if (!serversMeta) throw new Error("The server list could not be loaded.");
         setGraph(g);
         setMeta(serversMeta);
+        setErr("");
         setLoading(false);
         if (g.servers.length) {
           fetchServerContainers(g.servers, ctrl.signal).then((m) => {
@@ -50,8 +55,10 @@ export function ServersPage({
           });
         }
       })
-      .catch(() => {
-        if (!ctrl.signal.aborted) setLoading(false);
+      .catch((ex) => {
+        if (ctrl.signal.aborted) return;
+        setErr(errorText(ex));
+        setLoading(false);
       });
     return () => ctrl.abort();
   }, [refreshKey]);
@@ -62,13 +69,14 @@ export function ServersPage({
       const r = await api<{ msg: string }>("POST", `/api/servers/${sv.id}/test`);
       onToast(r.msg);
     } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
+      onToast(errorText(ex), true);
     } finally {
       setTestingId(null);
     }
   };
 
   const removeServer = async (sv: ServerItem) => {
+    if (removingId) return;
     const { confirmed } = await confirmDialog({
       title: `Remove server · ${sv.name}`,
       description: "Its containers keep running; Veronica just stops managing it.",
@@ -76,12 +84,15 @@ export function ServersPage({
       variant: "danger",
     });
     if (!confirmed) return;
+    setRemovingId(sv.id);
     try {
       await api("DELETE", `/api/servers/${sv.id}`);
       onToast("Server removed");
       onRefresh();
     } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
+      onToast(errorText(ex), true);
+    } finally {
+      setRemovingId(null);
     }
   };
 
@@ -105,6 +116,12 @@ export function ServersPage({
 
   const hasActiveFilters = q !== "" || kindFilter !== "all" || healthFilter !== "all";
 
+  const clearFilters = () => {
+    setQ("");
+    setKindFilter("all");
+    setHealthFilter("all");
+  };
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -115,7 +132,7 @@ export function ServersPage({
           <OgButton variant="primary" shine onClick={onAddServer}>
             <Plus className="w-4 h-4" aria-hidden="true" />
             Add server
-            <OgKbd>N</OgKbd>
+            <OgKbd className="max-sm:!hidden !bg-transparent !text-inherit">N</OgKbd>
           </OgButton>
         }
       />
@@ -128,34 +145,32 @@ export function ServersPage({
               data-page-search="true"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Filter name, host, network, or connected app… (Press F)"
+              placeholder="Filter servers… (press F)"
               aria-label="Filter servers"
               className="vero-input-icon"
             />
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <OgSegmented
-              label="Filter by node kind"
-              size="sm"
+            <OgSelect
               value={kindFilter}
-              onValueChange={setKindFilter}
-              options={[
-                { value: "all", label: "All nodes", count: graph.servers.length },
-                { value: "local", label: "Local" },
-                { value: "remote", label: "Remote SSH" },
-              ]}
-            />
-            <OgSegmented
-              label="Filter by node health"
-              size="sm"
+              onChange={(e) => setKindFilter(e.target.value as typeof kindFilter)}
+              className="w-auto text-xs"
+              aria-label="Filter by kind of server"
+            >
+              <option value="all">Kind: any</option>
+              <option value="local">Kind: this server</option>
+              <option value="remote">Kind: over SSH</option>
+            </OgSelect>
+            <OgSelect
               value={healthFilter}
-              onValueChange={setHealthFilter}
-              options={[
-                { value: "all", label: "Any status" },
-                { value: "online", label: "Online" },
-                { value: "unreachable", label: "Unreachable" },
-              ]}
-            />
+              onChange={(e) => setHealthFilter(e.target.value as typeof healthFilter)}
+              className="w-auto text-xs"
+              aria-label="Filter by status"
+            >
+              <option value="all">Status: any</option>
+              <option value="online">Status: online</option>
+              <option value="unreachable">Status: unreachable</option>
+            </OgSelect>
           </div>
         </div>
 
@@ -164,20 +179,24 @@ export function ServersPage({
           total={graph.servers.length}
           label="servers"
           hasActiveFilters={hasActiveFilters}
-          onReset={() => {
-            setQ("");
-            setKindFilter("all");
-            setHealthFilter("all");
-          }}
+          onReset={clearFilters}
         />
 
+        {err && <LoadError title="Could not load the servers" error={err} onRetry={onRefresh} />}
+
         {loading ? (
-          <PageSkeleton cards={2} />
+          <ListSkeleton cards={3} />
+        ) : graph.servers.length === 0 ? (
+          !err && <OgEmptyState
+            title="No servers yet"
+            description="Add a server you can reach over SSH, and Veronica can run containers on it."
+            actions={<OgButton size="sm" onClick={onAddServer}>Add server</OgButton>}
+          />
         ) : filtered.length === 0 ? (
           <OgEmptyState
-            title="No matching servers"
-            description="Clear your filters or add a new SSH Docker host."
-            actions={<OgButton size="sm" variant="primary" onClick={onAddServer}>Add server</OgButton>}
+            title="No servers match"
+            description="Nothing fits the filters you picked."
+            actions={<OgButton size="sm" onClick={clearFilters}>Clear filters</OgButton>}
           />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -199,17 +218,20 @@ export function ServersPage({
                     <div className="og-card__footer--divided flex items-center gap-2">
                       <a href={`#/containers/${sid}`} className="og-button og-button--sm">
                         <Box className="w-3 h-3" aria-hidden="true" />
-                        Containers →
+                        Containers
                       </a>
                       {!sv.local && (
-                        <div className="flex items-center gap-2">
-                          <OgButton size="sm" onClick={() => testServer(sv)} disabled={testingId === sv.id}>
-                            {testingId === sv.id ? "Testing…" : "Test SSH"}
-                          </OgButton>
-                          <OgButton size="sm" icon variant="danger" onClick={() => removeServer(sv)} title="Remove server" aria-label={`Remove ${sv.name}`}>
-                            <Trash2 className="w-3 h-3" aria-hidden="true" />
-                          </OgButton>
-                        </div>
+                        <MoreMenu label={`More actions for ${sv.name}`} size="sm">
+                          <OgMenuItem onClick={() => testServer(sv)} disabled={testingId === sv.id}>
+                            <PlugZap className="w-4 h-4" aria-hidden="true" />
+                            {testingId === sv.id ? "Testing…" : "Test connection"}
+                          </OgMenuItem>
+                          <OgMenuSeparator />
+                          <OgMenuItem danger disabled={!!removingId}onClick={() => removeServer(sv)}>
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
+                            Remove…
+                          </OgMenuItem>
+                        </MoreMenu>
                       )}
                     </div>
                   }
@@ -229,7 +251,7 @@ export function ServersPage({
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <strong className="text-[15.5px]">{sv.local ? "local" : sv.name}</strong>
+                            <strong className="text-base">{sv.local ? "local" : sv.name}</strong>
                             {sv.local && <OgBadge variant={6}>control host</OgBadge>}
                           </div>
                           <div className="font-mono text-xs text-muted break-words">
@@ -254,11 +276,11 @@ export function ServersPage({
 
                     <div className="og-surface og-surface--inset grid grid-cols-1 sm:grid-cols-2 gap-3 !rounded-[var(--og-radius-md)] px-3 py-3 text-xs">
                       <div className="min-w-0 flex flex-col gap-1">
-                        <span className="text-xs text-muted block">Default Network</span>
+                        <span className="text-xs text-muted block">Default network</span>
                         <span className="font-mono text-muted-fg truncate block">{sv.network || "default"}</span>
                       </div>
                       <div className="min-w-0 flex flex-col gap-1">
-                        <span className="text-xs text-muted block">Host Key</span>
+                        <span className="text-xs text-muted block">Host key</span>
                         {sv.local ? (
                           <span className="font-mono text-muted-fg block">Local socket</span>
                         ) : fp ? (
@@ -276,9 +298,9 @@ export function ServersPage({
                       </div>
                     </div>
 
-                    <div className="space-y-2">
-                      <span className="text-xs uppercase tracking-wider text-muted block">
-                        Connected Resources ({totalConnected})
+                    <div className="flex flex-col gap-2">
+                      <span className="text-xs text-muted block">
+                        Runs here ({totalConnected})
                       </span>
                       <div className="flex flex-wrap gap-2">
                         {totalConnected ? (
@@ -288,7 +310,7 @@ export function ServersPage({
                             {sDbs.map((d) => <DatabaseChip key={d.id} db={d} />)}
                           </>
                         ) : (
-                          <span className="text-xs text-muted">No projects, services, or databases assigned</span>
+                          <span className="text-xs text-muted">No projects, services or databases yet</span>
                         )}
                       </div>
                     </div>

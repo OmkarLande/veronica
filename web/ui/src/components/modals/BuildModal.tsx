@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgButton, OgDialog, OgInput, OgSelect } from "@og-ui/react";
+import { OgAlert, OgButton, OgInput, OgSelect } from "@og-ui/react";
+import { SafeDialog } from "@/components/SafeDialog";
 import { can } from "@/lib/access";
 import { api } from "@/lib/api";
+import { errorText } from "@/lib/utils";
 import type { Deployment, Project } from "@/types";
 
 export function BuildModal({
@@ -46,19 +48,17 @@ export function BuildModal({
       onOpenChange(false);
       location.hash = `#/deployments/${d.id}`;
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : String(ex));
+      setErr(errorText(ex));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <OgDialog
+    <SafeDialog
+      busy={busy}
       open={open}
-      onOpenChange={(o) => !busy && onOpenChange(o)}
-      onCancel={(e) => {
-        if (busy) e.preventDefault();
-      }}
+      onOpenChange={onOpenChange}
       title={`Build · ${project.name}`}
     >
       <form onSubmit={submit} className="flex flex-col gap-4">
@@ -73,7 +73,7 @@ export function BuildModal({
             pattern="[0-9a-f]{7,40}"
           />
         </div>
-        <p className="text-xs text-muted m-0">Uses the project's saved env. Leave the commit empty to build the branch head.</p>
+        <p className="text-xs text-muted m-0">Uses the project's saved environment variables. Leave the commit empty to build the newest one on the branch.</p>
         </>) : (
           <OgSelect label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)} hint="Builds the newest commit of this branch.">
             {branches.map((b) => <option key={b} value={b}>{b}</option>)}
@@ -83,10 +83,10 @@ export function BuildModal({
         <div className="flex justify-end gap-2 pt-1">
           <OgButton variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</OgButton>
           <OgButton variant="primary" type="submit" loading={busy}>
-            {busy ? "Starting…" : "▸ Build"}
+            {busy ? "Starting…" : "Build"}
           </OgButton>
         </div>
       </form>
-    </OgDialog>
+    </SafeDialog>
   );
 }

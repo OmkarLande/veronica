@@ -1,17 +1,18 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgBadge, OgButton, OgCard, OgEmptyState, OgKbd, OgSegmented, OgStat, OgStatus, OgSurface, OgTable, OgTicker } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton, OgCard, OgEmptyState, OgKbd, OgSelect, OgStat, OgStatus, OgSurface, OgTable, OgTicker } from "@og-ui/react";
 import { Activity, Database, Layers, LayoutGrid, Network, Plus, RefreshCw, Server, Shield, Zap } from "lucide-react";
 import { BuildFlowChart } from "@/components/charts/BuildFlowChart";
 import { FleetTopology } from "@/components/charts/FleetTopology";
 import { OutputMatrix } from "@/components/charts/OutputMatrix";
 import { ReactorCore } from "@/components/charts/ReactorCore";
 import { ProjectChip, ServerChip, StatusDot } from "@/components/EntityChips";
+import { LoadError } from "@/components/LoadError";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
 import { isAdmin } from "@/lib/access";
 import { api, fetchServerContainers, loadTopology, serverNameOf } from "@/lib/api";
-import { ago, cn, duration, shortHash } from "@/lib/utils";
+import { ago, cn, duration, errorText, shortHash } from "@/lib/utils";
 import type { Container, Deployment, MeInfo, OverviewResp, TopologyGraph } from "@/types";
 
 export function OverviewPage({
@@ -34,7 +35,6 @@ export function OverviewPage({
 
   useEffect(() => {
     const ctrl = new AbortController();
-    setErr("");
     Promise.all([
       api<OverviewResp>("GET", "/api/overview", undefined, ctrl.signal),
       api<Deployment[]>("GET", "/api/deployments", undefined, ctrl.signal).catch(() => []),
@@ -43,6 +43,7 @@ export function OverviewPage({
       .then(([o, d, t]) => {
         if (ctrl.signal.aborted) return;
         setOv(o);
+        setErr("");
         const rawDeps = d && d.length ? d : o.deployments || [];
         const sorted = [...rawDeps].sort(
           (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
@@ -56,21 +57,19 @@ export function OverviewPage({
         }
       })
       .catch((ex) => {
-        if (!ctrl.signal.aborted) setErr(ex instanceof Error ? ex.message : String(ex));
+        if (!ctrl.signal.aborted) setErr(errorText(ex));
       });
     return () => ctrl.abort();
   }, [refreshKey, ctrEpoch]);
 
-  if (err) {
-    return (
-      <OgAlert variant="danger" role="alert" title="Failed to load mission control">
-        {err}
-      </OgAlert>
-    );
-  }
-  if (!ov) {
-    return <PageSkeleton cards={4} />;
-  }
+  const loadError = err && (
+    <LoadError
+      title={ov ? "Could not refresh, showing the last known state" : "Could not load the overview"}
+      error={err}
+      onRetry={() => setCtrEpoch((n) => n + 1)}
+    />
+  );
+  if (!ov) return loadError || <PageSkeleton cards={4} />;
 
   const admin = isAdmin();
   const projectMap = Object.fromEntries(graph.projects.map((p) => [p.id, p]));
@@ -94,11 +93,15 @@ export function OverviewPage({
   const heroRunning = totalAll > 0 ? runningAll : ov.running ?? 0;
   const heroTotal = totalAll > 0 ? totalAll : ov.containers ?? 0;
   const fleetLabel = hasFleetTotals
-    ? "Total Fleet Containers Online"
+    ? "Containers running"
     : totalAll > 0 && unreachableCount > 0
-    ? "Partial Fleet Containers Online"
-    : "Local Containers Online";
+    ? "Containers running on the servers we reached"
+    : "Containers running on this server";
 
+  const clearFilters = () => {
+    setDepStatus("all");
+    setDepTrigger("all");
+  };
   const recentBase = deps.slice(0, 12);
   const filteredRecent = recentBase.filter((d) => {
     if (depStatus !== "all") {
@@ -127,18 +130,20 @@ export function OverviewPage({
             <OgButton variant="primary" shine onClick={onNewProject}>
               <Plus className="w-4 h-4" aria-hidden="true" />
               New project
-              <OgKbd>N</OgKbd>
+              <OgKbd className="max-sm:!hidden !bg-transparent !text-inherit">N</OgKbd>
             </OgButton>
             <a href="#/services" className="og-button">
-              <LayoutGrid className="w-3.5 h-3.5" />
-              One-click services
+              <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+              Install a service
             </a>
           </>
         )}
       />
 
+      {loadError}
+
       {admin && !ov.dockerOk && (
-        <OgAlert variant="warning" title="Docker is not reachable on local host">
+        <OgAlert variant="warning" title="Docker is not reachable on this server">
           {ov.dockerError}
         </OgAlert>
       )}
@@ -224,7 +229,7 @@ export function OverviewPage({
                         )}
                       >
                         <div className="flex flex-col gap-1">
-                          <div className="text-[13px] font-semibold text-foreground truncate" title={p.name}>
+                          <div className="text-sm font-semibold text-foreground truncate" title={p.name}>
                             {p.name}
                           </div>
                           <div className="flex items-center gap-1 text-xs text-muted">
@@ -232,7 +237,7 @@ export function OverviewPage({
                             <span className="truncate">{admin ? serverNameOf(p.serverId, graph.servers) : p.branch}</span>
                           </div>
                         </div>
-                        <OgSurface variant="inset" className="!rounded-[var(--og-radius-sm)] py-2 px-2 text-center font-mono text-[13px] font-bold">
+                        <OgSurface variant="inset" className="!rounded-[var(--og-radius-sm)] py-2 px-2 text-center font-mono text-sm font-bold">
                           <span
                             className={cn(
                               isFail
@@ -244,7 +249,7 @@ export function OverviewPage({
                                 : "text-foreground"
                             )}
                           >
-                            {ld ? `#${ld.number} ${isFail ? "FAIL" : isOk ? "OK" : st.toUpperCase()}` : "READY"}
+                            {ld ? `#${ld.number} ${isFail ? "FAIL" : isOk ? "OK" : st.toUpperCase()}` : "NOT BUILT"}
                           </span>
                         </OgSurface>
                       </a>
@@ -252,7 +257,7 @@ export function OverviewPage({
                   })}
                 </div>
               ) : (
-                <OgEmptyState compact title="No projects yet" description={admin ? "Create a project to populate your fleet." : "Ask an admin to give you access to one."} />
+                <OgEmptyState compact title="No projects yet" description={admin ? "Create one with the button at the top." : "Ask an admin to give you access to one."} />
               )}
             </OgCard>
           </div>
@@ -289,11 +294,10 @@ export function OverviewPage({
                 <button
                   type="button"
                   onClick={() => setCtrEpoch((e) => e + 1)}
-                  className="inline-flex items-center gap-1 text-xs text-gold hover:underline cursor-pointer"
-                  title="Remote server container poll timed out or aborted; click to retry"
+                  className="inline-flex items-center gap-1 pointer-coarse:min-h-11 text-xs text-gold hover:underline cursor-pointer"
                 >
-                  <RefreshCw className="w-3 h-3" />
-                  <span>{unreachableCount} remote unreachable</span>
+                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                  <span>{unreachableCount} unreachable · Retry</span>
                 </button>
               )}
             </div>
@@ -339,36 +343,34 @@ export function OverviewPage({
       <section className="flex flex-col gap-3">
         <SectionTitle icon={<Zap className="w-3.5 h-3.5 text-primary" />}>Recent deployments</SectionTitle>
         {recentBase.length > 0 && (
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <OgSegmented
-              label="Filter deployment status"
-              size="sm"
+          <div className="flex items-center gap-2 flex-wrap">
+            <OgSelect
               value={depStatus}
-              onValueChange={setDepStatus}
-              options={[
-                { value: "all", label: "All", count: recentBase.length },
-                { value: "success", label: "Success", count: recentBase.filter((d) => d.status === "success").length },
-                { value: "failed", label: "Failed", count: recentBase.filter((d) => d.status === "failed").length },
-                { value: "running", label: "Running" },
-              ]}
-            />
-            <OgSegmented
-              label="Filter deployment trigger"
-              size="sm"
+              onChange={(e) => setDepStatus(e.target.value as typeof depStatus)}
+              className="w-auto text-xs"
+              aria-label="Filter deployments by status"
+            >
+              <option value="all">Status: any</option>
+              <option value="success">Status: worked</option>
+              <option value="failed">Status: failed</option>
+              <option value="running">Status: running</option>
+            </OgSelect>
+            <OgSelect
               value={depTrigger}
-              onValueChange={setDepTrigger}
-              options={[
-                { value: "all", label: "All triggers" },
-                { value: "manual", label: "manual" },
-                { value: "mcp", label: "mcp" },
-                { value: "webhook", label: "webhook" },
-              ]}
-            />
+              onChange={(e) => setDepTrigger(e.target.value as typeof depTrigger)}
+              className="w-auto text-xs"
+              aria-label="Filter deployments by trigger"
+            >
+              <option value="all">Trigger: any</option>
+              <option value="manual">Trigger: manual</option>
+              <option value="mcp">Trigger: AI assistant (MCP)</option>
+              <option value="webhook">Trigger: webhook</option>
+            </OgSelect>
           </div>
         )}
 
         {filteredRecent.length ? (
-          <OgTable>
+          <OgTable className="vero-table-stack">
             <thead>
               <tr>
                 <th>Build</th>
@@ -392,22 +394,26 @@ export function OverviewPage({
                     className="cursor-pointer transition-colors"
                   >
                     <td className="whitespace-nowrap align-middle">
-                      <div className="flex items-center gap-2">
+                      <a
+                        href={`#/deployments/${d.id}`}
+                        aria-label={`Open build ${d.number ? `#${d.number}` : ""} of ${p?.name || "project"}, ${d.status}`}
+                        className="flex items-center gap-2 pointer-coarse:min-h-11 hover:underline"
+                      >
                         {d.number ? <b className="font-mono">#{d.number}</b> : null}
                         <StatusDot state={d.status} pulse />
-                      </div>
+                      </a>
                     </td>
-                    <td className="align-middle">{p ? <ProjectChip project={p} /> : d.projectId}</td>
-                    {admin && <td className="align-middle"><ServerChip serverId={d.serverId || p?.serverId} servers={graph.servers} /></td>}
-                    <td className="align-middle">
+                    <td data-label="Project" className="align-middle">{p ? <ProjectChip project={p} /> : d.projectId}</td>
+                    {admin && <td data-label="Server" className="align-middle"><ServerChip serverId={d.serverId || p?.serverId} servers={graph.servers} /></td>}
+                    <td data-label="Commit" className="align-middle">
                       <div className="flex items-baseline gap-2">
                         <span className="font-mono text-xs">{shortHash(d.commit)}</span>
                         <span className="text-muted">{d.message}</span>
                       </div>
                     </td>
-                    <td className="align-middle"><OgBadge>{d.trigger}</OgBadge></td>
-                    <td className="whitespace-nowrap align-middle">{ago(d.createdAt)}</td>
-                    <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{duration(d) || "—"}</td>
+                    <td data-label="Trigger" className="align-middle"><OgBadge>{d.trigger}</OgBadge></td>
+                    <td data-label="When" className="whitespace-nowrap align-middle">{ago(d.createdAt)}</td>
+                    <td data-label="Duration" className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{duration(d) || "—"}</td>
                   </tr>
                 );
               })}
@@ -415,8 +421,15 @@ export function OverviewPage({
           </OgTable>
         ) : (
           <OgEmptyState
-            title={recentBase.length ? "No matching deployments" : "No deployments yet"}
-            description={recentBase.length ? "Adjust the status or trigger filter above." : admin ? "Create a project and hit Deploy." : "Builds of your projects show up here."}
+            title={recentBase.length ? "No deployments match" : "No deployments yet"}
+            description={recentBase.length ? "Nothing fits the filters you picked." : "Builds of your projects show up here."}
+            actions={
+              recentBase.length ? (
+                <OgButton size="sm" onClick={clearFilters}>Clear filters</OgButton>
+              ) : graph.projects.length ? (
+                <a href="#/projects" className="og-button og-button--sm">Go to projects</a>
+              ) : undefined
+            }
           />
         )}
       </section>

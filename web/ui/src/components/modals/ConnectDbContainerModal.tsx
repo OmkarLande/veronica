@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgButton, OgDialog, OgInput } from "@og-ui/react";
+import { OgAlert, OgButton, OgInput } from "@og-ui/react";
+import { SafeDialog } from "@/components/SafeDialog";
 import { api, serverNameOf } from "@/lib/api";
+import { errorText } from "@/lib/utils";
 import type { DBConn, ServerItem } from "@/types";
 
 export function ConnectDbContainerModal({
@@ -56,26 +58,30 @@ export function ConnectDbContainerModal({
       onOpenChange(false);
       onConnected(c);
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : String(ex));
+      setErr(errorText(ex));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <OgDialog
+    <SafeDialog
+      busy={busy}
       open={open}
-      onOpenChange={(o) => !busy && onOpenChange(o)}
-      onCancel={(e) => {
-        if (busy) e.preventDefault();
-      }}
-      title={`Connect DB container · ${target.container}`}
+      onOpenChange={onOpenChange}
+      title={`Connect ${target.container} as a database`}
+      footer={
+        <>
+          <OgButton data-og-close disabled={busy}>Cancel</OgButton>
+          <OgButton variant="primary" type="submit" form="connect-db" loading={busy}>Connect database</OgButton>
+        </>
+      }
     >
-      <form onSubmit={submit} className="flex flex-col gap-4">
+      <form id="connect-db" onSubmit={submit} className="flex flex-col gap-4">
         <p className="text-xs text-muted m-0">
           Veronica inspects <span className="font-mono text-foreground">{target.container}</span> on{" "}
-          <strong className="text-foreground">{serverNameOf(target.serverId, servers)}</strong> directly so
-          credentials never pass through the browser. Added read-only by default.
+          <strong className="text-foreground">{serverNameOf(target.serverId, servers)}</strong> directly, so
+          the password never passes through the browser. The connection starts read-only.
         </p>
         <OgInput
           label="Connection name"
@@ -84,28 +90,22 @@ export function ConnectDbContainerModal({
           required
           pattern="[a-z][a-z0-9-]{1,30}[a-z0-9]"
         />
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <OgInput
-            label="Database name (optional override)"
+            label="Database name (optional)"
             value={database}
             onChange={(e) => setDatabase(e.target.value)}
-            placeholder="auto-detected from env"
+            placeholder="found automatically"
           />
           <OgInput
-            label="Docker network (optional override)"
+            label="Docker network (optional)"
             value={network}
             onChange={(e) => setNetwork(e.target.value)}
-            placeholder="auto-detected"
+            placeholder="found automatically"
           />
         </div>
         {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
-        <div className="flex justify-end gap-2 pt-2">
-          <OgButton variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</OgButton>
-          <OgButton variant="primary" type="submit" loading={busy}>
-            {busy ? "Connecting…" : "Connect database"}
-          </OgButton>
-        </div>
       </form>
-    </OgDialog>
+    </SafeDialog>
   );
 }

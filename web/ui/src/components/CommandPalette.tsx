@@ -53,7 +53,7 @@ export function CommandPalette({
 
   const items: OgCommandItem[] = [
     { id: "p-ov", group: "Pages", label: "Overview", meta: "Mission control", icon: <BrandIcon name="services" />, shortcut: ["G", "O"], href: "#/" },
-    { id: "p-hm", group: "Pages", label: "Home Page", meta: "Public landing & architecture", icon: <Home className="w-4 h-4" />, shortcut: ["G", "H"], href: "#/home" },
+    { id: "p-hm", group: "Pages", label: "Home", meta: "Public landing & architecture", icon: <Home className="w-4 h-4" />, shortcut: ["G", "H"], href: "#/home" },
     { id: "p-pr", group: "Pages", label: "Projects", meta: "Git builds & pipelines", icon: <Layers className="w-4 h-4" />, shortcut: ["G", "P"], href: "#/projects" },
     { id: "p-sv", group: "Pages", label: "Services", meta: "One-click stacks", icon: <BrandIcon name="services" />, shortcut: ["G", "V"], href: "#/services" },
     { id: "p-db", group: "Pages", label: "Databases", meta: "SQL workbench & backups", icon: <Database className="w-4 h-4" />, shortcut: ["G", "D"], href: "#/databases" },
@@ -94,7 +94,7 @@ export function CommandPalette({
     {
       id: "a-sm",
       group: "Actions",
-      label: st.enabled ? "Disable Streamer Mode" : "Enable Streamer Mode",
+      label: st.enabled ? "Turn off streamer mode" : "Turn on streamer mode",
       meta: "Mask IPs, domains & secrets",
       keywords: "privacy redact mask screenshot portfolio",
       icon: <EyeOff className="w-4 h-4 text-gold" />,
@@ -104,8 +104,8 @@ export function CommandPalette({
     {
       id: "a-th",
       group: "Actions",
-      label: "Toggle Dark / Light mode",
-      meta: "Switch light / dark polarity",
+      label: "Switch between dark and light",
+      meta: "Appearance",
       keywords: "theme dark light appearance",
       icon: <SunMoon className="w-4 h-4 text-arc" />,
       onSelect: toggleMode,
@@ -172,7 +172,7 @@ export function CommandPalette({
       onOpenChange={onOpenChange}
       items={items}
       placeholder={admin ? "Jump to projects, services, databases, servers, or actions…" : "Jump to projects, databases, or actions…"}
-      emptyText="No matching resources."
+      emptyText="Nothing matches. Try a project, database or page name."
     />
   );
 }

@@ -7,6 +7,8 @@ export function MoreMenu({ label, size, children }: { label: string; size?: "sm"
   return (
     <OgMenu
       label={label}
+      // Close first: focus is then back on the trigger when an item opens a dialog, and the dialog returns it there
+      onClickCapture={(e) => (e.target as Element).closest('[role="menuitem"]') && e.currentTarget.hidePopover()}
       trigger={
         <OgButton icon size={size} variant="ghost" aria-label={label} title={label}>
           <MoreHorizontal className="w-4 h-4" aria-hidden="true" />

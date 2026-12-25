@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Users } from "lucide-react";
-import { OgAlert, OgCard, OgEmptyState, OgSkeleton } from "@og-ui/react";
+import { OgCard, OgEmptyState, OgSkeleton } from "@og-ui/react";
 import { AccessLevels, withLevel } from "@/components/AccessLevels";
+import { LoadError } from "@/components/LoadError";
 import { SectionTitle } from "@/components/PageHeader";
 import { api } from "@/lib/api";
 import { useStreamer } from "@/lib/streamer";
@@ -15,7 +16,10 @@ export function ProjectAccessCard({ projectId, onToast }: { projectId: string; o
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => api<TeamResp>("GET", "/api/team").then(setTeam, (ex) => setErr(errorText(ex))), []);
+  const load = useCallback(() => api<TeamResp>("GET", "/api/team").then((t) => {
+    setTeam(t);
+    setErr("");
+  }, (ex) => setErr(errorText(ex))), []);
   useEffect(() => void load(), [load]);
 
   const members = (team?.people ?? []).filter((p) => p.role === "member");
@@ -38,7 +42,7 @@ export function ProjectAccessCard({ projectId, onToast }: { projectId: string; o
       <OgCard>
         <div className="flex flex-col gap-3">
           {err ? (
-            <OgAlert variant="danger" role="alert">{err}</OgAlert>
+            <LoadError title="Could not load who has access" error={err} onRetry={() => void load()} />
           ) : !team ? (
             <OgSkeleton shape="text" className="w-40" />
           ) : members.length === 0 ? (

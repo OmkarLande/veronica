@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { OgCodeBlock, OgDialog } from "@og-ui/react";
+import { OgCodeBlock } from "@og-ui/react";
+import { SidePanel } from "@/components/SidePanel";
 
 export function LogsModal({
   open,
@@ -16,25 +17,25 @@ export function LogsModal({
 }) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (open && wrapRef.current) {
-      const pre = wrapRef.current.querySelector("pre");
-      if (pre) pre.scrollTop = pre.scrollHeight;
-    }
+    const pre = open && wrapRef.current?.querySelector("pre");
+    if (!pre) return;
+    pre.tabIndex = 0; // so the keyboard can scroll it
+    pre.scrollTop = pre.scrollHeight;
   }, [open, text]);
 
   return (
-    <OgDialog open={open} onOpenChange={onOpenChange} title={title} className="og-dialog--wide">
+    <SidePanel open={open} onOpenChange={onOpenChange} title={title} size="wide">
       <div ref={wrapRef}>
         <OgCodeBlock
-          title={title}
+          title="Newest lines last"
           code={text || "(no output)"}
           terminal
           wrap
           copyable
-          maxHeight="68vh"
+          maxHeight="calc(100dvh - 11rem)"
           onCopy={onCopied}
         />
       </div>
-    </OgDialog>
+    </SidePanel>
   );
 }

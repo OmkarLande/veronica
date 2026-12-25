@@ -189,10 +189,11 @@
   /* Side panels: only the body scrolls, so the title and buttons stay in view */
   .og-drawer:not(.og-drawer--left, .og-drawer--bottom) {
     overflow: hidden;
+    /* Not under [open]: the panel is still flex while it slides out */
+    flex-direction: column;
   }
   .og-drawer[open]:not(.og-drawer--left, .og-drawer--bottom) {
     display: flex;
-    flex-direction: column;
   }
   .og-drawer:not(.og-drawer--left, .og-drawer--bottom) > .og-dialog__body {
     flex: 1;
@@ -204,10 +205,30 @@
     border-top: 1px solid var(--og-color-divider);
   }
   .og-drawer.og-dialog--lg {
-    width: min(40rem, 100vw);
+    width: min(40rem, 100%);
   }
   .og-drawer.og-dialog--wide {
-    width: min(64rem, 100vw);
+    width: min(64rem, 100%);
+  }
+  @media (max-width: 40rem) {
+    .og-drawer.og-dialog--lg {
+      border-radius: 0;
+    }
+  }
+  @media (max-width: 64rem) {
+    .og-drawer.og-dialog--wide {
+      border-radius: 0;
+    }
+  }
+  /* Too short to pin the title and buttons (landscape phone, open keyboard): scroll it all */
+  @media (max-height: 30rem) {
+    .og-drawer:not(.og-drawer--left, .og-drawer--bottom) {
+      overflow: auto;
+    }
+    .og-drawer:not(.og-drawer--left, .og-drawer--bottom) > .og-dialog__body {
+      flex: none;
+      overflow: visible;
+    }
   }
   @media (pointer: coarse) {
     .og-menu__item {

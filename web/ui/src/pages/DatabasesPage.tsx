@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgBadge, OgButton, OgCard, OgEmptyState, OgInput, OgKbd, OgSegmented, OgSelect } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton, OgCard, OgEmptyState, OgInput, OgKbd, OgMenuItem, OgSegmented, OgSelect } from "@og-ui/react";
 import { HardDrive, Plus, Search, Sparkles, Terminal } from "lucide-react";
 import { ContainerChip, ServerChip, ServiceChip } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
+import { ListSkeleton } from "@/components/ListSkeleton";
+import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader } from "@/components/PageHeader";
-import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
 import { can, isAdmin } from "@/lib/access";
 import { api, loadTopology } from "@/lib/api";
 import { normServer } from "@/lib/graph";
 import { useStreamer } from "@/lib/streamer";
-import { ago, balancedCardSpan, balancedGridClass } from "@/lib/utils";
+import { ago, balancedCardSpan, balancedGridClass, errorText } from "@/lib/utils";
 import type { DBConn, DBListResp, Service, TopologyGraph } from "@/types";
 
 export function DatabasesPage({
@@ -28,6 +29,8 @@ export function DatabasesPage({
   const [graph, setGraph] = useState<TopologyGraph>({ servers: [], projects: [], services: [], databases: [] });
   const [s3Configured, setS3Configured] = useState(true);
   const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState("");
+  const [adding, setAdding] = useState("");
 
   const [q, setQ] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | "postgres" | "mysql">("all");
@@ -38,7 +41,6 @@ export function DatabasesPage({
 
   useEffect(() => {
     const ctrl = new AbortController();
-    setLoading(true);
     Promise.all([
       api<DBListResp>("GET", "/api/databases", undefined, ctrl.signal),
       loadTopology(ctrl.signal),
@@ -47,10 +49,13 @@ export function DatabasesPage({
         if (ctrl.signal.aborted) return;
         setS3Configured(dbRes.s3);
         setGraph({ ...t.graph, databases: dbRes.databases || [] });
+        setErr("");
         setLoading(false);
       })
-      .catch(() => {
-        if (!ctrl.signal.aborted) setLoading(false);
+      .catch((ex) => {
+        if (ctrl.signal.aborted) return;
+        setErr(errorText(ex));
+        setLoading(false);
       });
     return () => ctrl.abort();
   }, [refreshKey]);
@@ -62,12 +67,15 @@ export function DatabasesPage({
   );
 
   const addFromService = async (s: Service) => {
+    setAdding(s.id);
     try {
       const c = await api<DBConn>("POST", `/api/services/${s.id}/add-database`);
       onToast(`Added ${c.name} with daily backups at 03:00`);
       location.hash = `#/databases/${c.id}`;
     } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
+      onToast(errorText(ex), true);
+    } finally {
+      setAdding("");
     }
   };
 
@@ -77,7 +85,7 @@ export function DatabasesPage({
       onToast(`Backup started for ${d.name}`);
       onRefresh();
     } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
+      onToast(errorText(ex), true);
     }
   };
 
@@ -108,6 +116,14 @@ export function DatabasesPage({
   const hasActiveFilters =
     q !== "" || kindFilter !== "all" || srvFilter !== "all" || accessFilter !== "all" || backupFilter !== "all";
 
+  const clearFilters = () => {
+    setQ("");
+    setKindFilter("all");
+    setSrvFilter("all");
+    setAccessFilter("all");
+    setBackupFilter("all");
+  };
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -134,13 +150,14 @@ export function DatabasesPage({
         <OgCard>
           <h3 className="text-sm font-semibold flex items-center gap-2 m-0">
             <Sparkles className="w-4 h-4 text-gold" aria-hidden="true" />
-            Found databases installed by Veronica
+            Databases Veronica installed that aren't added yet
           </h3>
-          <p className="text-xs text-muted m-0">Add them in one click — credentials are read directly from the service.</p>
+          <p className="text-xs text-muted m-0">The sign-in details are read directly from the service.</p>
           <div className="flex flex-wrap gap-2">
             {candidates.map((c) => (
-              <OgButton key={c.id} size="sm" className="og-button--warning" onClick={() => addFromService(c)}>
-                + {c.name} ({c.template})
+              <OgButton key={c.id} size="sm" loading={adding === c.id} disabled={!!adding} onClick={() => addFromService(c)}>
+                <Plus className="w-3 h-3" aria-hidden="true" />
+                Add {c.name} ({c.template})
               </OgButton>
             ))}
           </div>
@@ -185,41 +202,34 @@ export function DatabasesPage({
                 { value: "mysql", label: "MySQL", count: graph.databases.filter((d) => d.kind === "mysql").length },
               ]}
             />
-            {admin && <OgSegmented
-              label="Filter by server"
-              size="sm"
-              value={srvFilter}
-              onValueChange={setSrvFilter}
-              options={[
-                { value: "all", label: "All servers" },
-                ...graph.servers.map((sv) => ({
-                  value: normServer(sv.id),
-                  label: sv.local ? "local" : sv.name,
-                })),
-              ]}
-            />}
-            <OgSegmented
-              label="Filter by access"
-              size="sm"
+            {admin && graph.servers.length > 1 && (
+              <OgSelect value={srvFilter} onChange={(e) => setSrvFilter(e.target.value)} className="w-auto text-xs" aria-label="Filter by server">
+                <option value="all">Server: all</option>
+                {graph.servers.map((sv) => (
+                  <option key={sv.id} value={normServer(sv.id)}>Server: {sv.local ? "local" : sv.name}</option>
+                ))}
+              </OgSelect>
+            )}
+            <OgSelect
               value={accessFilter}
-              onValueChange={setAccessFilter}
-              options={[
-                { value: "all", label: "Any access" },
-                { value: "ro", label: "Read-only" },
-                { value: "rw", label: "Read/Write" },
-              ]}
-            />
-            <OgSegmented
-              label="Filter by backups"
-              size="sm"
+              onChange={(e) => setAccessFilter(e.target.value as typeof accessFilter)}
+              className="w-auto text-xs"
+              aria-label="Filter by access"
+            >
+              <option value="all">Access: any</option>
+              <option value="ro">Access: read-only</option>
+              <option value="rw">Access: read and write</option>
+            </OgSelect>
+            <OgSelect
               value={backupFilter}
-              onValueChange={setBackupFilter}
-              options={[
-                { value: "all", label: "All backups" },
-                { value: "scheduled", label: "Scheduled" },
-                { value: "off", label: "Off" },
-              ]}
-            />
+              onChange={(e) => setBackupFilter(e.target.value as typeof backupFilter)}
+              className="w-auto text-xs"
+              aria-label="Filter by backups"
+            >
+              <option value="all">Backups: any</option>
+              <option value="scheduled">Backups: scheduled</option>
+              <option value="off">Backups: off</option>
+            </OgSelect>
           </div>
         </div>
 
@@ -228,22 +238,29 @@ export function DatabasesPage({
           total={graph.databases.length}
           label="connections"
           hasActiveFilters={hasActiveFilters}
-          onReset={() => {
-            setQ("");
-            setKindFilter("all");
-            setSrvFilter("all");
-            setAccessFilter("all");
-            setBackupFilter("all");
-          }}
+          onReset={clearFilters}
         />
 
-        {loading ? (
-          <PageSkeleton cards={3} />
+        {err ? (
+          <OgAlert variant="danger" role="alert" title="Could not load the databases">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="min-w-0 break-words">{err}</span>
+              <OgButton size="sm" onClick={onRefresh}>Retry</OgButton>
+            </div>
+          </OgAlert>
+        ) : loading ? (
+          <ListSkeleton cards={3} />
+        ) : graph.databases.length === 0 ? (
+          <OgEmptyState
+            title="No databases yet"
+            description={admin ? "Add one to browse its tables, run queries and schedule backups." : "Ask an admin to give you access to one."}
+            actions={admin && <OgButton size="sm" onClick={onNewDb}>Add connection</OgButton>}
+          />
         ) : filtered.length === 0 ? (
           <OgEmptyState
-            title={graph.databases.length ? "No matching database connections" : "No databases yet"}
-            description={admin ? "Add a hosted database, connect a running DB container, or clear active filters." : hasActiveFilters ? "Clear your active filters." : "Ask an admin to give you access to one."}
-            actions={admin && <OgButton size="sm" variant="primary" onClick={onNewDb}>Add connection</OgButton>}
+            title="No databases match"
+            description="Nothing fits the filters you picked."
+            actions={<OgButton size="sm" onClick={clearFilters}>Clear filters</OgButton>}
           />
         ) : (
           <div className={balancedGridClass(filtered.length)}>
@@ -258,14 +275,18 @@ export function DatabasesPage({
                   className={balancedCardSpan(idx, filtered.length)}
                   footer={
                     <div className="og-card__footer--divided flex items-center gap-2">
-                      {can("db.write", d.id) && <OgButton size="sm" className="og-button--warning" onClick={() => triggerBackup(d)}>
-                        <HardDrive className="w-3 h-3" aria-hidden="true" />
-                        Backup
-                      </OgButton>}
-                      <a href={`#/databases/${d.id}`} className="og-button og-button--primary og-button--sm">
+                      <a href={`#/databases/${d.id}`} aria-label={`Open ${d.name}`} className="og-button og-button--sm">
                         <Terminal className="w-3 h-3" aria-hidden="true" />
-                        Open SQL
+                        Open
                       </a>
+                      {can("db.write", d.id) && (
+                        <MoreMenu label={`More actions for ${d.name}`} size="sm">
+                          <OgMenuItem onClick={() => triggerBackup(d)}>
+                            <HardDrive className="w-4 h-4" aria-hidden="true" />
+                            Back up now
+                          </OgMenuItem>
+                        </MoreMenu>
+                      )}
                     </div>
                   }
                 >
@@ -280,7 +301,7 @@ export function DatabasesPage({
                             <a href={`#/databases/${d.id}`} className="font-bold text-[15.5px] text-foreground hover:text-primary truncate">
                               {d.name}
                             </a>
-                            {d.readOnly || !can("db.write", d.id) ? <OgBadge variant="warning">read-only</OgBadge> : <OgBadge variant="success">rw</OgBadge>}
+                            {d.readOnly || !can("db.write", d.id) ? <OgBadge>read-only</OgBadge> : <OgBadge>read and write</OgBadge>}
                           </div>
                           <div className="font-mono text-xs text-muted truncate">
                             {st.host(d.host)}:{d.port || (d.kind === "postgres" ? 5432 : 3306)}/{d.database}
@@ -300,7 +321,7 @@ export function DatabasesPage({
                         </span>
                       </div>
                       <div className="min-w-0">
-                        <span className="text-xs text-muted block">Last Backup</span>
+                        <span className="text-xs text-muted block">Last backup</span>
                         <span className="font-medium text-muted-fg truncate block">{ago(d.lastBackupAt)}</span>
                       </div>
                     </div>

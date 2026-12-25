@@ -11,8 +11,8 @@ import {
   StatusDot,
 } from "@/components/EntityChips";
 import { FilterSummary } from "@/components/FilterSummary";
+import { ListSkeleton } from "@/components/ListSkeleton";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
-import { PageSkeleton } from "@/components/PageSkeleton";
 import { BrandIcon } from "@/components/TechIcon";
 import { api, fetchServerContainers, loadTopology, serverNameOf } from "@/lib/api";
 import { matchContainer, normServer } from "@/lib/graph";
@@ -390,7 +390,7 @@ export function ContainersPage({
             </div>
           </OgAlert>
         ) : firstLoad ? (
-          <PageSkeleton cards={3} />
+          <ListSkeleton rows={6} />
         ) : filtered.length === 0 ? (
           <OgEmptyState
             title={hasActiveFilters ? "No containers match" : "No containers here"}

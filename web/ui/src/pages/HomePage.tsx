@@ -634,6 +634,7 @@ export function HomePage({
             >
               <div className="w-full aspect-[1440/860] overflow-hidden bg-[var(--og-color-bg)]">
                 <img
+                  {...{ fetchpriority: "high" }} // spread: React 18 needs the lowercase name, its types reject it
                   src={isDark ? heroScreen.imageDark : heroScreen.image}
                   alt={heroScreen.alt}
                   className="w-full h-full object-cover object-top"

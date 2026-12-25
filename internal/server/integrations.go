@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,7 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,8 +60,6 @@ func (s *Server) registerIntegrations(api *apiMux) {
 	api.route("GET /api/vercel/deployments/{did}/events", need(team.InfraManage, global), s.vercelEvents)
 }
 
-// ---------- settings ----------
-
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"hasGitToken": s.store.Settings().GitToken != ""})
 }
@@ -86,8 +85,6 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	s.record(r, "settings.update", "", "")
 	s.getSettings(w, r)
 }
-
-// ---------- databases ----------
 
 type dbInput struct {
 	Name           string  `json:"name"`
@@ -199,14 +196,21 @@ func (s *Server) createDB(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "a connection with that name exists")
 		return
 	}
+	if c, ok := s.addDB(w, r, in, in.Kind+"://"+in.Host); ok {
+		writeJSON(w, dbView{DBConn: c, HasPassword: c.Password != ""})
+	}
+}
+
+// addDB saves a validated connection; it answers the request itself on failure.
+func (s *Server) addDB(w http.ResponseWriter, r *http.Request, in dbInput, detail string) (store.DBConn, bool) {
 	c := store.DBConn{ID: secure.RandomToken(6), CreatedAt: time.Now().UTC()}
 	applyDB(&c, in)
 	if err := s.store.AddDBConn(c, actorOf(r).User.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+		return c, false
 	}
-	s.record(r, "db.create", c.Name, c.Kind+"://"+c.Host)
-	writeJSON(w, dbView{DBConn: c, HasPassword: c.Password != ""})
+	s.record(r, "db.create", c.Name, detail)
+	return c, true
 }
 
 // dbFromService registers a Postgres/MySQL service installed by Veronica,
@@ -245,14 +249,9 @@ func (s *Server) dbFromService(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	c := store.DBConn{ID: secure.RandomToken(6), CreatedAt: time.Now().UTC()}
-	applyDB(&c, in)
-	if err := s.store.AddDBConn(c, actorOf(r).User.ID); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+	if c, ok := s.addDB(w, r, in, "from service"); ok {
+		writeJSON(w, dbView{DBConn: c, HasPassword: true})
 	}
-	s.record(r, "db.create", c.Name, "from service")
-	writeJSON(w, dbView{DBConn: c, HasPassword: true})
 }
 
 // dbFromContainer registers a Postgres/MySQL container Veronica didn't install (e.g. an
@@ -294,16 +293,9 @@ func (s *Server) dbFromContainer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	in.Name = strings.ToLower(strings.TrimSpace(body.Name))
-	if in.Name == "" {
-		in.Name = strings.ToLower(body.Container)
-	}
-	if body.Network != "" {
-		in.Network = body.Network
-	}
-	if body.Database != "" {
-		in.Database = body.Database
-	}
+	in.Name = strings.ToLower(cmp.Or(strings.TrimSpace(body.Name), body.Container))
+	in.Network = cmp.Or(body.Network, in.Network)
+	in.Database = cmp.Or(body.Database, in.Database)
 	if in.Network == "" {
 		writeErr(w, http.StatusBadRequest, "the container is on no user network; pass network")
 		return
@@ -318,14 +310,9 @@ func (s *Server) dbFromContainer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	c := store.DBConn{ID: secure.RandomToken(6), CreatedAt: time.Now().UTC()}
-	applyDB(&c, in)
-	if err := s.store.AddDBConn(c, actorOf(r).User.ID); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+	if c, ok := s.addDB(w, r, in, "from container "+serverLabel(in.ServerID)+"/"+body.Container); ok {
+		writeJSON(w, dbView{DBConn: c, HasPassword: true})
 	}
-	s.record(r, "db.create", c.Name, "from container "+serverLabel(c.ServerID)+"/"+body.Container)
-	writeJSON(w, dbView{DBConn: c, HasPassword: true})
 }
 
 // dbFromInspect reads kind, credentials and network from `docker inspect` output: the
@@ -347,24 +334,18 @@ func dbFromInspect(out string) (dbInput, error) {
 			env[k] = v
 		}
 	}
-	or := func(v, def string) string {
-		if v != "" {
-			return v
-		}
-		return def
-	}
 	var pw string
 	switch {
 	case env["POSTGRES_PASSWORD"] != "":
 		in.Kind, in.Port, in.SSLMode = "postgres", 5432, "prefer" // prefer: SSL if the server has it
-		in.User = or(env["POSTGRES_USER"], "postgres")
-		in.Database = or(env["POSTGRES_DB"], in.User)
+		in.User = cmp.Or(env["POSTGRES_USER"], "postgres")
+		in.Database = cmp.Or(env["POSTGRES_DB"], in.User)
 		pw = env["POSTGRES_PASSWORD"]
 	case env["MYSQL_USER"] != "" && env["MYSQL_PASSWORD"] != "":
-		in.Kind, in.Port, in.User, in.Database = "mysql", 3306, env["MYSQL_USER"], or(env["MYSQL_DATABASE"], "mysql")
+		in.Kind, in.Port, in.User, in.Database = "mysql", 3306, env["MYSQL_USER"], cmp.Or(env["MYSQL_DATABASE"], "mysql")
 		pw = env["MYSQL_PASSWORD"]
 	case env["MYSQL_ROOT_PASSWORD"] != "":
-		in.Kind, in.Port, in.User, in.Database = "mysql", 3306, "root", or(env["MYSQL_DATABASE"], "mysql")
+		in.Kind, in.Port, in.User, in.Database = "mysql", 3306, "root", cmp.Or(env["MYSQL_DATABASE"], "mysql")
 		pw = env["MYSQL_ROOT_PASSWORD"]
 	default:
 		return in, errors.New("no POSTGRES_PASSWORD or MYSQL_* password in the container's environment (secrets read from files aren't supported)")
@@ -376,9 +357,8 @@ func dbFromInspect(out string) (dbInput, error) {
 			names = append(names, n)
 		}
 	}
-	sort.Strings(names)
 	if len(names) > 0 {
-		in.Network = names[0]
+		in.Network = slices.Min(names)
 	}
 	return in, nil
 }
@@ -430,9 +410,8 @@ func (s *Server) updateDB(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
-	c, err := s.store.DBConn(r.PathValue("id"))
-	if err != nil {
-		writeErr(w, http.StatusNotFound, "connection not found")
+	c, ok := s.conn(w, r)
+	if !ok {
 		return
 	}
 	_ = s.store.DeleteDBConn(c.ID)
@@ -567,8 +546,6 @@ func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/gzip")
 	http.ServeFile(w, r, b.Key)
 }
-
-// ---------- vercel ----------
 
 func (s *Server) vercelErr(w http.ResponseWriter, err error) {
 	code := http.StatusBadGateway

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/OmkarLande/veronica/internal/oauth"
@@ -89,8 +90,7 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "this MCP server answers POST only (no SSE stream)")
 		return
 	}
-	auth := r.Header.Get("Authorization")
-	tok, ok := strings.CutPrefix(auth, "Bearer ")
+	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || tok == "" {
 		s.mcpUnauthorized(w, r, false)
 		return
@@ -175,10 +175,8 @@ func (s *Server) rpcDispatch(r *http.Request, g oauth.Grant, m rpcReq) (any, *rp
 		}
 		_ = json.Unmarshal(m.Params, &p)
 		ver := mcpProtocols[1]
-		for _, v := range mcpProtocols {
-			if v == p.ProtocolVersion {
-				ver = v
-			}
+		if slices.Contains(mcpProtocols, p.ProtocolVersion) {
+			ver = p.ProtocolVersion
 		}
 		return map[string]any{
 			"protocolVersion": ver,
@@ -243,11 +241,8 @@ func (s *Server) rpcDispatch(r *http.Request, g oauth.Grant, m rpcReq) (any, *rp
 }
 
 func toolOK(v any) map[string]any {
-	var text string
-	switch x := v.(type) {
-	case string:
-		text = x
-	default:
+	text, ok := v.(string)
+	if !ok {
 		b, _ := json.MarshalIndent(v, "", "  ")
 		text = string(b)
 	}
@@ -257,8 +252,6 @@ func toolOK(v any) map[string]any {
 func toolError(msg string) map[string]any {
 	return map[string]any{"content": []any{map[string]any{"type": "text", "text": msg}}, "isError": true}
 }
-
-// ---------------------------------------------------------------- args
 
 type args map[string]any
 
@@ -287,8 +280,6 @@ func (a args) num(k string, def int) int {
 func (a args) has(k string) bool { _, ok := a[k]; return ok }
 
 func (a args) boolean(k string) bool { v, _ := a[k].(bool); return v }
-
-// ---------------------------------------------------------------- calling the API
 
 // call invokes the internal API as the MCP client (audited as the person, with the client name).
 func (s *Server) call(r *http.Request, method, path string, body any) (any, error) {
@@ -364,11 +355,7 @@ func tailFile(path string, n int) string {
 	if err != nil {
 		return ""
 	}
-	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return strings.Join(lines, "\n")
+	return tailString(string(b), n)
 }
 
 func tailString(s string, n int) string {

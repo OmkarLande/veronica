@@ -371,7 +371,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
-// ---------- one-time links, open to people who aren't signed in ----------
+// One-time links, open to people who aren't signed in.
 
 // openLink finds the link a request carries. The token is too long to guess; the limit per
 // address only keeps the noise down.

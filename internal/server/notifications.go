@@ -193,8 +193,6 @@ func (s *Server) channelTest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"msg": "Test message sent."})
 }
 
-// ---------- event switches ----------
-
 func (s *Server) notifySettings(w http.ResponseWriter, r *http.Request) {
 	on := map[string]bool{}
 	for k := range notify.Kinds {

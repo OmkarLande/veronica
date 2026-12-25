@@ -109,6 +109,16 @@ func TestStaticBrotli(t *testing.T) {
 		t.Errorf("Range on .br: Content-Length = %q, want empty or 3", cl)
 	}
 
+	// 412 has no body, so it must not advertise the file's Content-Length.
+	matchReq := httptest.NewRequest("GET", "/assets/a.css", nil)
+	matchReq.Header.Set("Accept-Encoding", "br")
+	matchReq.Header.Set("If-Match", "\"other\"")
+	matchRec := httptest.NewRecorder()
+	h.ServeHTTP(matchRec, matchReq)
+	if cl := matchRec.Header().Get("Content-Length"); matchRec.Code != http.StatusPreconditionFailed || (cl != "" && cl != "0") {
+		t.Errorf("If-Match on .br: status=%d Content-Length=%q", matchRec.Code, cl)
+	}
+
 	// 304 Not Modified drops Content-Length and Content-Encoding.
 	imsReq := httptest.NewRequest("GET", "/assets/a.css", nil)
 	imsReq.Header.Set("Accept-Encoding", "br")

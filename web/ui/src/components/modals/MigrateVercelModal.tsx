@@ -51,7 +51,7 @@ export function MigrateVercelModal({
     setErr("");
     Promise.all([
       api<VercelMigrationPlan>("GET", `/api/vercel/projects/${pid}/migration`, undefined, ctrl.signal),
-      loadTopology(ctrl.signal),
+      loadTopology(["servers"]),
     ])
       .then(([p, t]) => {
         if (ctrl.signal.aborted) return;

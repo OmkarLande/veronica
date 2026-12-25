@@ -57,6 +57,10 @@ const firstPage = preloadFirstPage();
 if (prerendered) {
   void firstPage.then((ok) => {
     if (ok) hydrateRoot(rootEl, app);
+    else
+      rootEl.addEventListener("click", (e) => {
+        if ((e.target as Element).closest("button")) location.reload(); // its buttons do nothing without the chunk
+      });
   });
 } else {
   createRoot(rootEl).render(app);

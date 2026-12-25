@@ -4,8 +4,8 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
 
 /**
  * Fades elements in one after the other (no-op under reduced motion). Returns the cleanup.
- * Uses the browser's own animations: they leave no inline transform behind (which would blur
- * backdrop-filter and trap fixed children), and GSAP stays out of the first download.
+ * Uses the browser's own animations: they leave no inline transform behind, which would blur
+ * backdrop-filter and trap fixed children.
  */
 export function fadeIn(els: Element[]) {
   if (reducedMotion()) return;
@@ -41,3 +41,13 @@ export function pulseElement(el: Element | null) {
   if (!el || reducedMotion()) return;
   el.animate([{ transform: "scale(0.94)" }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(0.34, 1.8, 0.64, 1)" });
 }
+
+export const EASE_SPRING = "cubic-bezier(0.34, 1.56, 0.64, 1)";
+
+/** element.animate, or nothing under reduced motion. */
+export function animate(el: Element | null, frames: PropertyIndexedKeyframes, options: KeyframeAnimationOptions): Animation[] {
+  if (!el || reducedMotion()) return [];
+  return [el.animate(frames, { easing: "cubic-bezier(0.215, 0.61, 0.355, 1)", fill: "backwards", ...options })];
+}
+
+export const cancelAll = (running: Animation[]) => running.forEach((a) => a.cancel());

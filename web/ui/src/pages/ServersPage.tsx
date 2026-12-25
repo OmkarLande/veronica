@@ -41,7 +41,7 @@ export function ServersPage({
 
   useEffect(() => {
     const ctrl = new AbortController();
-    loadTopology(ctrl.signal)
+    loadTopology(["servers", "projects", "services", "databases"])
       .then(({ graph: g, serversMeta }) => {
         if (ctrl.signal.aborted) return;
         if (!serversMeta) throw new Error("The server list could not be loaded.");

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from "react";
-import gsap from "gsap";
+import { animate, cancelAll } from "@/lib/motion";
 
 export function ReactorCore({
   running,
@@ -13,12 +13,11 @@ export function ReactorCore({
   const uid = useId().replace(/:/g, "");
   const pct = total > 0 ? Math.round((running / total) * 100) : 0;
 
-  const rootRef = useRef<SVGSVGElement | null>(null);
   const outerRingRef = useRef<SVGGElement | null>(null);
   const coilsRef = useRef<SVGGElement | null>(null);
   const bloomRef = useRef<SVGCircleElement | null>(null);
   const progressArcRef = useRef<SVGCircleElement | null>(null);
-  const spinTweensRef = useRef<gsap.core.Tween[]>([]);
+  const spinsRef = useRef<Animation[]>([]);
 
   const ringRadius = 74;
   const circumference = 2 * Math.PI * ringRadius;
@@ -27,84 +26,37 @@ export function ReactorCore({
   const coilAngles = [0, 36, 72, 108, 144, 180, 216, 252, 288, 324];
 
   useEffect(() => {
-    const mm = gsap.matchMedia();
-    mm.add("(prefers-reduced-motion: no-preference)", () => {
-      const tweens: gsap.core.Tween[] = [];
-      if (outerRingRef.current) {
-        tweens.push(
-          gsap.to(outerRingRef.current, {
-            rotation: 360,
-            svgOrigin: "110 110",
-            duration: 28,
-            repeat: -1,
-            ease: "none",
-          })
-        );
-      }
-      if (coilsRef.current) {
-        tweens.push(
-          gsap.to(coilsRef.current, {
-            rotation: -360,
-            svgOrigin: "110 110",
-            duration: 22,
-            repeat: -1,
-            ease: "none",
-          })
-        );
-      }
-      if (bloomRef.current) {
-        gsap.to(bloomRef.current, {
-          scale: 1.06,
-          opacity: 0.78,
-          svgOrigin: "110 110",
-          duration: 2.2,
-          repeat: -1,
-          yoyo: true,
-          ease: "sine.inOut",
-        });
-      }
-      spinTweensRef.current = tweens;
-    });
-
-    return () => {
-      spinTweensRef.current = [];
-      mm.revert();
-    };
+    const spin = (el: Element | null, turn: string, duration: number) =>
+      animate(el, { transform: ["rotate(0deg)", `rotate(${turn})`] }, { duration, iterations: Infinity, easing: "linear" });
+    spinsRef.current = [...spin(outerRingRef.current, "360deg", 28000), ...spin(coilsRef.current, "-360deg", 22000)];
+    const running = [
+      ...spinsRef.current,
+      ...animate(
+        bloomRef.current,
+        { transform: ["scale(1)", "scale(1.06)"], opacity: [0.52, 0.78] },
+        { duration: 2200, iterations: Infinity, direction: "alternate", easing: "ease-in-out" }
+      ),
+    ];
+    return () => cancelAll(running);
   }, []);
 
   useEffect(() => {
     const arc = progressArcRef.current;
     if (!arc) return;
-    const targetOffset = circumference * (1 - pct / 100);
-    const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) {
-      arc.style.strokeDashoffset = String(targetOffset);
-      return;
-    }
-    gsap.to(arc, {
-      strokeDashoffset: targetOffset,
-      duration: 0.85,
-      ease: "power3.out",
-    });
+    const from = getComputedStyle(arc).strokeDashoffset;
+    const to = String(circumference * (1 - pct / 100));
+    arc.style.strokeDashoffset = to;
+    animate(arc, { strokeDashoffset: [from, to] }, { duration: 850 });
   }, [pct, circumference]);
 
-  const handleEnter = () => {
-    for (const tw of spinTweensRef.current) gsap.to(tw, { timeScale: 2.4, duration: 0.35 });
-    if (rootRef.current) gsap.to(rootRef.current, { scale: 1.025, duration: 0.35, ease: "power2.out" });
-  };
-
-  const handleLeave = () => {
-    for (const tw of spinTweensRef.current) gsap.to(tw, { timeScale: 1, duration: 0.45 });
-    if (rootRef.current) gsap.to(rootRef.current, { scale: 1, duration: 0.45, ease: "power2.out" });
-  };
+  const setSpeed = (rate: number) => spinsRef.current.forEach((a) => a.updatePlaybackRate(rate));
 
   return (
     <svg
-      ref={rootRef}
       viewBox="0 0 220 220"
-      onMouseEnter={handleEnter}
-      onMouseLeave={handleLeave}
-      className="w-[200px] h-[200px] mx-auto cursor-pointer select-none drop-shadow-[0_0_26px_color-mix(in_oklab,var(--og-palette-6)_28%,transparent)]"
+      onMouseEnter={() => setSpeed(2.4)}
+      onMouseLeave={() => setSpeed(1)}
+      className="w-[200px] h-[200px] mx-auto transition-transform duration-300 hover:scale-[1.025] motion-reduce:transform-none cursor-pointer select-none drop-shadow-[0_0_26px_color-mix(in_oklab,var(--og-palette-6)_28%,transparent)]"
       role="img"
       aria-label={`Fleet health ${pct}%`}
     >
@@ -142,10 +94,10 @@ export function ReactorCore({
       <circle cx="110" cy="110" r="97.5" fill="none" stroke="#e0f2fe" strokeOpacity="0.34" strokeWidth="1.2" />
 
       {/* Ambient cyan plasma chamber bloom */}
-      <circle ref={bloomRef} cx="110" cy="110" r="80" fill={`url(#${uid}-bloom)`} opacity="0.52" />
+      <circle ref={bloomRef} className="origin-[110px_110px]" cx="110" cy="110" r="80" fill={`url(#${uid}-bloom)`} opacity="0.52" />
 
       {/* Rotating segmented orbital telemetry ring */}
-      <g ref={outerRingRef}>
+      <g ref={outerRingRef} className="origin-[110px_110px]">
         <circle
           cx="110"
           cy="110"
@@ -175,7 +127,7 @@ export function ReactorCore({
       />
 
       {/* Counter-rotating 10 metallic turbine coils */}
-      <g ref={coilsRef} stroke={`url(#${uid}-coil)`} strokeWidth="6.5" strokeLinecap="round">
+      <g ref={coilsRef} className="origin-[110px_110px]" stroke={`url(#${uid}-coil)`} strokeWidth="6.5" strokeLinecap="round">
         {coilAngles.map((deg) => (
           <line key={deg} x1="110" y1="29" x2="110" y2="48" transform={`rotate(${deg} 110 110)`} />
         ))}

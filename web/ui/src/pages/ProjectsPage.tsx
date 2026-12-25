@@ -55,13 +55,12 @@ export function ProjectsPage({
   useEffect(() => {
     const ctrl = new AbortController();
     Promise.all([
-      loadTopology(ctrl.signal),
-      api<Project[]>("GET", "/api/projects", undefined, ctrl.signal), // loadTopology turns a failed list into an empty one
+      loadTopology(["projects"]),
       api<Deployment[]>("GET", "/api/deployments", undefined, ctrl.signal).catch(() => []),
     ])
-      .then(([t, projects, d]) => {
+      .then(([t, d]) => {
         if (ctrl.signal.aborted) return;
-        setGraph({ ...t.graph, projects: projects || [] });
+        setGraph(t.graph);
         setErr("");
         const sorted = [...(d || [])].sort(
           (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()

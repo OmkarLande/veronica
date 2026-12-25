@@ -189,7 +189,12 @@ export function App() {
     const isCurrent = graphGate.current.next();
     loadTopology()
       .then((t) => {
-        if (isCurrent()) setGraph(t.graph);
+        if (!isCurrent()) return;
+        // Keep the last known list when only that one failed
+        setGraph((last) => {
+          const failed = Object.keys(t.errors) as (keyof TopologyGraph)[];
+          return { ...t.graph, ...Object.fromEntries(failed.map((part) => [part, last[part]])) };
+        });
       })
       .catch(() => {});
   }, []);

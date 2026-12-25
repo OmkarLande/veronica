@@ -126,7 +126,14 @@ export async function api<T>(
   return data as T;
 }
 
-type Topology = { graph: TopologyGraph; serversMeta: ServersResp | null };
+type Part = keyof TopologyGraph;
+type Topology = {
+  graph: TopologyGraph;
+  serversMeta: ServersResp | null;
+  s3: boolean;
+  /** Why a list is missing; it's empty in graph. */
+  errors: Partial<Record<Part, unknown>>;
+};
 let topology: Promise<Topology> | null = null;
 
 /** Drops any in-flight shared topology request (e.g. on sign-out). */
@@ -148,13 +155,17 @@ export function latestGate() {
   };
 }
 
-/** Callers that ask while a load is running share it, so a cancel only means that caller ignores the result. */
-export function loadTopology(_signal?: AbortSignal): Promise<Topology> {
-  if (topology) return topology;
-  const load = fetchTopology().finally(() => {
-    if (topology === load) topology = null;
-  });
-  return (topology = load);
+/** Callers that ask while a load is running share it. Throws when a list in `need` could not be loaded. */
+export async function loadTopology(need: Part[] = []): Promise<Topology> {
+  if (!topology) {
+    const load = fetchTopology().finally(() => {
+      if (topology === load) topology = null;
+    });
+    topology = load;
+  }
+  const t = await topology;
+  for (const part of need) if (part in t.errors) throw t.errors[part];
+  return t;
 }
 
 async function fetchTopology(): Promise<Topology> {
@@ -166,12 +177,19 @@ async function fetchTopology(): Promise<Topology> {
     api<DBListResp>("GET", "/api/databases"),
   ]);
   const serversMeta = sr.status === "fulfilled" ? sr.value : null;
+  const errors: Topology["errors"] = {};
+  if (sr.status === "rejected") errors.servers = sr.reason;
+  if (pr.status === "rejected") errors.projects = pr.reason;
+  if (sv.status === "rejected") errors.services = sv.reason;
+  if (db.status === "rejected") errors.databases = db.reason;
   return {
+    errors,
     serversMeta,
+    s3: db.status === "fulfilled" && !!db.value?.s3,
     graph: {
       servers: serversMeta ? serversMeta.servers : [],
-      projects: pr.status === "fulfilled" ? pr.value : [],
-      services: sv.status === "fulfilled" ? sv.value : [],
+      projects: (pr.status === "fulfilled" && pr.value) || [],
+      services: (sv.status === "fulfilled" && sv.value) || [],
       databases: db.status === "fulfilled" && db.value ? db.value.databases || [] : [],
     },
   };

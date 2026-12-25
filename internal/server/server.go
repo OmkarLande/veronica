@@ -240,7 +240,7 @@ func (s *Server) Handler() http.Handler {
 					w.Header().Set("Content-Type", ct)
 				}
 				w.Header().Set("Content-Encoding", "br")
-				if r.Header.Get("Range") == "" {
+				if r.Header.Get("Range") == "" && r.Header.Get("If-Match") == "" {
 					w.Header().Set("Content-Length", strconv.FormatInt(br.Size(), 10))
 				}
 				r.URL.Path += ".br"

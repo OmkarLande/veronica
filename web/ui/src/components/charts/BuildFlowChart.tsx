@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import gsap from "gsap";
+import { animate, cancelAll } from "@/lib/motion";
 import type { Deployment } from "@/types";
 
 interface DayBucket {
@@ -80,22 +80,13 @@ export function BuildFlowChart({ deployments }: { deployments: Deployment[] }) {
   const hovered = hoverIdx !== null ? days[hoverIdx] : null;
 
   useEffect(() => {
-    const mm = gsap.matchMedia();
-    mm.add("(prefers-reduced-motion: no-preference)", () => {
-      for (const path of [totalRef.current, okRef.current]) {
-        if (!path) continue;
-        const len = path.getTotalLength();
-        gsap.fromTo(
-          path,
-          { strokeDasharray: len, strokeDashoffset: len },
-          { strokeDashoffset: 0, duration: 0.75, ease: "power2.out", clearProps: "strokeDasharray,strokeDashoffset" }
-        );
-      }
-      if (areaRef.current) {
-        gsap.fromTo(areaRef.current, { opacity: 0 }, { opacity: 1, duration: 0.65, delay: 0.12, ease: "power2.out" });
-      }
-    });
-    return () => mm.revert();
+    const running = animate(areaRef.current, { opacity: [0, 1] }, { duration: 650, delay: 120 });
+    for (const path of [totalRef.current, okRef.current]) {
+      if (!path) continue;
+      const len = path.getTotalLength();
+      running.push(...animate(path, { strokeDasharray: [len, len], strokeDashoffset: [len, 0] }, { duration: 750 }));
+    }
+    return () => cancelAll(running);
   }, [deployments]);
 
   return (

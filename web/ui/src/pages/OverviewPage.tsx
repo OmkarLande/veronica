@@ -38,7 +38,7 @@ export function OverviewPage({
     Promise.all([
       api<OverviewResp>("GET", "/api/overview", undefined, ctrl.signal),
       api<Deployment[]>("GET", "/api/deployments", undefined, ctrl.signal).catch(() => []),
-      loadTopology(ctrl.signal),
+      loadTopology(["servers", "projects", "services", "databases"]),
     ])
       .then(([o, d, t]) => {
         if (ctrl.signal.aborted) return;

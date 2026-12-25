@@ -75,7 +75,7 @@ export function ProjectDetailPage({
   const load = useCallback(async (signal?: AbortSignal) => {
     const [d, t, h] = await Promise.all([
       api<ProjectDetailResp>("GET", `/api/projects/${id}`, undefined, signal),
-      loadTopology(signal),
+      loadTopology(),
       api<HealthCheck[]>("GET", "/api/health", undefined, signal).catch(() => [] as HealthCheck[]),
     ]);
     if (signal?.aborted) return;

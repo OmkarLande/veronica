@@ -107,7 +107,7 @@ export function ProjectNotifySection({
           <MessageField value={f.template} projectName={project.name} onSave={saveMessage} />
         </div>
         <div className="flex justify-end">
-          <OgButton variant="primary" size="sm" disabled={busy} onClick={() => void save()}>
+          <OgButton size="sm" loading={busy} onClick={() => void save()}>
             Save notifications
           </OgButton>
         </div>

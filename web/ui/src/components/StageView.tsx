@@ -91,17 +91,17 @@ export function StageMatrix({
                 if (!hit) return <td key={c} className="border-l border-border bg-transparent align-middle" />;
                 const [st, idx] = hit;
                 return (
-                  <td
-                    key={c}
-                    onClick={() => onSelectStage(d.id, idx)}
-                    title={st.error || st.status}
-                    className={cn(
-                      "border-l border-border text-center align-middle cursor-pointer px-2 py-2 hover:outline-2 hover:outline-arc hover:-outline-offset-2",
-                      stageCellCls[st.status] || "bg-muted/10 text-muted"
-                    )}
-                  >
-                    <span className="block text-[13px]">{stageIcon[st.status] || ""}</span>
-                    <span className="font-mono text-xs opacity-85">{stageDuration(st)}</span>
+                  <td key={c} className={cn("border-l border-border align-middle !p-0", stageCellCls[st.status] || "bg-muted/10 text-muted")}>
+                    <button
+                      type="button"
+                      onClick={() => onSelectStage(d.id, idx)}
+                      title={st.error || st.status}
+                      aria-label={`Build ${d.number || "?"}, ${st.name}: ${st.status}. Show log`}
+                      className="w-full min-h-14 px-2 py-2 text-center text-inherit cursor-pointer hover:outline-2 focus-visible:outline-2 outline-arc -outline-offset-2"
+                    >
+                      <span className="block text-[13px]" aria-hidden="true">{stageIcon[st.status] || ""}</span>
+                      <span className="font-mono text-xs">{stageDuration(st) || st.status}</span>
+                    </button>
                   </td>
                 );
               })}
@@ -139,7 +139,8 @@ export function PipelineBar({
           <button
             type="button"
             onClick={() => onSelect(i)}
-            title={st.error || ""}
+            title={st.error || st.status}
+            aria-pressed={activeStage === i}
             className={cn(
               "og-surface flex flex-col gap-1 min-w-[96px] px-3 py-2 rounded-[10px] border border-border text-foreground text-left cursor-pointer transition-colors",
               pStageCls[st.status],
@@ -151,12 +152,13 @@ export function PipelineBar({
             </span>
             <span className="font-mono text-xs text-muted">{stageDuration(st) || st.status}</span>
           </button>
-          {i < stages.length - 1 && <span className="text-muted text-sm">→</span>}
+          {i < stages.length - 1 && <span className="text-muted text-sm" aria-hidden="true">→</span>}
         </div>
       ))}
       <button
         type="button"
         onClick={() => onSelect(-1)}
+        aria-pressed={activeStage === -1}
         className={cn(
           "og-surface ml-auto flex flex-col justify-center min-w-[110px] px-4 py-2 rounded-[10px] border border-border text-foreground text-left cursor-pointer font-semibold text-[13px] transition-colors",
           activeStage === -1 && "outline-2 outline-arc outline-offset-1"

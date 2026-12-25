@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -159,7 +160,7 @@ func (s *Server) Handler() http.Handler {
 
 	// public
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
-	mux.HandleFunc("POST /hooks/github/{id}", s.githubHook)
+	mux.HandleFunc("POST /hooks/github/{id}", perIP(600, time.Minute, s.githubHook))
 	mux.HandleFunc("GET /s/{token}", s.shareDownload) // Veronica share links
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
@@ -215,7 +216,7 @@ func (s *Server) Handler() http.Handler {
 
 	// MCP + OAuth (machine-facing; also exposed on the hooks domain)
 	s.registerOAuth(mux)
-	mux.HandleFunc("/mcp", s.mcpHandler)
+	mux.HandleFunc("/mcp", perIP(600, time.Minute, s.mcpHandler))
 
 	// dashboard (static SPA)
 	static := http.FileServerFS(s.web)
@@ -224,11 +225,28 @@ func (s *Server) Handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		if _, err := fs.Stat(s.web, strings.TrimPrefix(r.URL.Path, "/")); err != nil || r.URL.Path == "/" {
-			r.URL.Path = "/"
-		} else if strings.HasPrefix(r.URL.Path, "/assets/") {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			info, err := fs.Stat(s.web, name)
+			if err != nil || info.IsDir() {
+				http.NotFound(w, r)
+				return
+			}
 			// Vite content-hashes these names, so they never change; embedded files carry no modtime to revalidate with.
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			w.Header().Set("Vary", "Accept-Encoding")
+			if br, err := fs.Stat(s.web, name+".br"); err == nil && !br.IsDir() && acceptsBrotli(r) {
+				if ct := mime.TypeByExtension(path.Ext(r.URL.Path)); ct != "" {
+					w.Header().Set("Content-Type", ct)
+				}
+				w.Header().Set("Content-Encoding", "br")
+				if r.Header.Get("Range") == "" {
+					w.Header().Set("Content-Length", strconv.FormatInt(br.Size(), 10))
+				}
+				r.URL.Path += ".br"
+			}
+		} else if info, err := fs.Stat(s.web, name); err != nil || info.IsDir() || r.URL.Path == "/" {
+			r.URL.Path = "/"
 		}
 		static.ServeHTTP(w, r)
 	})
@@ -238,6 +256,32 @@ func (s *Server) Handler() http.Handler {
 
 // The dashboard serves site.webmanifest; Go has no built-in type for it.
 func init() { _ = mime.AddExtensionType(".webmanifest", "application/manifest+json") }
+
+func acceptsBrotli(r *http.Request) bool {
+	for _, hdr := range r.Header.Values("Accept-Encoding") {
+		for _, enc := range strings.Split(hdr, ",") {
+			parts := strings.Split(enc, ";")
+			if !strings.EqualFold(strings.TrimSpace(parts[0]), "br") {
+				continue
+			}
+			allowed := true
+			for _, p := range parts[1:] {
+				k, v, ok := strings.Cut(p, "=")
+				if !ok || !strings.EqualFold(strings.TrimSpace(k), "q") {
+					continue
+				}
+				q, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+				if err != nil || !(q > 0 && q <= 1) {
+					allowed = false
+				}
+			}
+			if allowed {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // ---------- middleware ----------
 
@@ -257,10 +301,12 @@ func clientIP(r *http.Request) string {
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	// Behind Caddy on the private network, trust its X-Forwarded-For.
-	if ip := net.ParseIP(host); ip != nil && ip.IsPrivate() {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			return strings.TrimSpace(strings.Split(xff, ",")[0])
+	// Behind Caddy on the private network or a proxy on this host, trust the last
+	// X-Forwarded-For entry: the proxy added it, while the client can send earlier ones.
+	if ip := net.ParseIP(host); ip != nil && (ip.IsPrivate() || ip.IsLoopback()) {
+		xff := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+		if ip := net.ParseIP(strings.TrimSpace(xff[strings.LastIndex(xff, ",")+1:])); ip != nil {
+			return ip.String()
 		}
 	}
 	return host
@@ -275,7 +321,8 @@ func (s *Server) record(r *http.Request, action, target, detail string) {
 
 // overview leaves out what the person can't see: the server's numbers are for admins.
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"projects": len(s.projectsFor(r)), "deployments": s.deploymentsFor(r, "", 8)}
+	ds := s.deploymentsFor(r, "")
+	out := map[string]any{"projects": len(s.projectsFor(r)), "deployments": ds[:min(len(ds), 8)]}
 	if !actorOf(r).User.Can(team.InfraManage, "") {
 		writeJSON(w, out)
 		return
@@ -283,7 +330,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	out["services"], out["dockerOk"] = len(s.store.Services()), true
-	cs, err := dockerx.List(ctx)
+	cs, err := dockerx.PS(ctx)
 	if err != nil {
 		out["dockerOk"] = false
 		out["dockerError"] = err.Error()
@@ -772,10 +819,11 @@ func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
 	if images == nil {
 		images = []string{} // compose projects have none; the UI reads images.length
 	}
+	ds := s.store.Deployments(p.ID, 50)
 	writeJSON(w, map[string]any{
-		"project": s.view(p), "deployments": s.store.Deployments(p.ID, 25),
+		"project": s.view(p), "deployments": ds[:min(len(ds), 25)],
 		"images":  images,
-		"commits": deployedCommits(s.store.Deployments(p.ID, 50)),
+		"commits": deployedCommits(ds),
 	})
 }
 
@@ -1178,7 +1226,26 @@ func (s *Server) patchProjectEnv(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listDeployments(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, s.deploymentsFor(r, r.URL.Query().Get("project"), 50))
+	q := r.URL.Query()
+	limit, err := pageLimit(q, 50, 200)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ds := s.deploymentsFor(r, q.Get("project"))
+	if before := q.Get("before"); before != "" {
+		i := slices.IndexFunc(ds, func(d store.Deployment) bool { return d.ID == before })
+		if i < 0 { // old deployments are dropped, so a cursor can outlive its deployment
+			writeErr(w, http.StatusBadRequest, "that page is gone; start again from the newest deployments")
+			return
+		}
+		ds = ds[i+1:]
+	}
+	if len(ds) > limit {
+		ds = ds[:limit]
+		w.Header().Set(nextCursor, ds[limit-1].ID)
+	}
+	writeJSON(w, ds)
 }
 
 func (s *Server) deploymentLog(w http.ResponseWriter, r *http.Request) {
@@ -1315,7 +1382,41 @@ func (s *Server) githubHook(w http.ResponseWriter, r *http.Request) {
 
 // ---------- misc ----------
 
-func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.audit.Recent(200)) }
+// nextCursor is the header with the ?before= value of the next older page; the last page has none.
+const nextCursor = "X-Next-Cursor"
+
+// pageLimit reads ?limit=, which is def when absent and never more than most.
+func pageLimit(q url.Values, def, most int) (int, error) {
+	if !q.Has("limit") {
+		return def, nil
+	}
+	n, err := strconv.Atoi(q.Get("limit"))
+	if err != nil || n < 1 {
+		return 0, errors.New("limit must be a number above 0")
+	}
+	return min(n, most), nil
+}
+
+func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, err := pageLimit(q, 200, 500)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var before int64
+	if q.Has("before") {
+		if before, err = strconv.ParseInt(q.Get("before"), 10, 64); err != nil || before < 1 {
+			writeErr(w, http.StatusBadRequest, "before must be a cursor from "+nextCursor)
+			return
+		}
+	}
+	page, next := s.audit.Page(limit, before)
+	if next > 0 {
+		w.Header().Set(nextCursor, strconv.FormatInt(next, 10))
+	}
+	writeJSON(w, page)
+}
 
 func (s *Server) reapplyRoutes(w http.ResponseWriter, r *http.Request) {
 	if err := s.ApplyRoutes(r.Context()); err != nil {

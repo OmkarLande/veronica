@@ -3,12 +3,14 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -97,6 +99,8 @@ type Deployment struct {
 	Error      string    `json:"error,omitempty"`
 	CreatedAt  time.Time `json:"createdAt"`
 	FinishedAt time.Time `json:"finishedAt,omitempty"`
+
+	enc []byte // JSON as last saved; nil = changed since
 }
 
 type Service struct {
@@ -246,7 +250,7 @@ type diskDBConn struct {
 
 type diskState struct {
 	Projects    []diskProject `json:"projects"`
-	Deployments []*Deployment `json:"deployments"`
+	Deployments []*Deployment `json:"deployments,omitempty"` // save writes these itself
 	Services    []*Service    `json:"services"`
 	Settings    diskSettings  `json:"settings"`
 	DBConns     []diskDBConn  `json:"databases"`
@@ -409,7 +413,6 @@ func (s *Store) save() error {
 		}
 		d.Projects = append(d.Projects, dp)
 	}
-	d.Deployments = s.deployments
 	for _, sv := range s.services {
 		d.Services = append(d.Services, sv)
 	}
@@ -447,12 +450,29 @@ func (s *Store) save() error {
 		}
 		d.Accounts = append(d.Accounts, da)
 	}
-	b, err := json.MarshalIndent(d, "", "  ")
+	rest, err := json.Marshal(d)
 	if err != nil {
 		return err
 	}
+	// Deployment history is most of the file and all but one entry is unchanged, so it is
+	// joined from each entry's cached JSON, in front of the other fields.
+	var b bytes.Buffer
+	b.WriteString(`{"deployments":[`)
+	for i, dep := range s.deployments {
+		if dep.enc == nil {
+			if dep.enc, err = json.Marshal(dep); err != nil {
+				return err
+			}
+		}
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.Write(dep.enc)
+	}
+	b.WriteString("],")
+	b.Write(rest[1:])
 	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	if err := os.WriteFile(tmp, b.Bytes(), 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, s.path)
@@ -598,7 +618,8 @@ const maxDeploymentsPerProject = 50
 func (s *Store) AddDeployment(d *Deployment) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.deployments = append(s.deployments, d)
+	cp := copyDeployment(d) // the caller keeps using d
+	s.deployments = append(s.deployments, &cp)
 	// trim history per project
 	count := map[string]int{}
 	kept := make([]*Deployment, 0, len(s.deployments))
@@ -616,12 +637,21 @@ func (s *Store) AddDeployment(d *Deployment) error {
 	return s.save()
 }
 
+// copyDeployment gives the copy its own stages: the pipeline edits the ones it reads
+// while other goroutines save or read the same deployment.
+func copyDeployment(d *Deployment) Deployment {
+	cp := *d
+	cp.Stages, cp.enc = slices.Clone(d.Stages), nil
+	return cp
+}
+
 func (s *Store) UpdateDeployment(id string, fn func(*Deployment)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, d := range s.deployments {
 		if d.ID == id {
 			fn(d)
+			d.enc = nil
 			return s.save()
 		}
 	}
@@ -633,7 +663,7 @@ func (s *Store) Deployment(id string) (Deployment, error) {
 	defer s.mu.RUnlock()
 	for _, d := range s.deployments {
 		if d.ID == id {
-			return *d, nil
+			return copyDeployment(d), nil
 		}
 	}
 	return Deployment{}, ErrNotFound
@@ -643,11 +673,11 @@ func (s *Store) Deployment(id string) (Deployment, error) {
 func (s *Store) Deployments(projectID string, limit int) []Deployment {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := []Deployment{} // never nil: the UI reads .length / .some on the JSON array
+	out := make([]Deployment, 0, max(limit, 0)) // never nil: the UI reads .length / .some on the JSON array
 	for i := len(s.deployments) - 1; i >= 0; i-- {
 		d := s.deployments[i]
 		if projectID == "" || d.ProjectID == projectID {
-			out = append(out, *d)
+			out = append(out, copyDeployment(d))
 			if limit > 0 && len(out) >= limit {
 				break
 			}
@@ -1008,7 +1038,8 @@ const maxBackupRecords = 500
 func (s *Store) AddBackup(b *Backup) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.backups = append(s.backups, b)
+	cp := *b // the caller keeps using b
+	s.backups = append(s.backups, &cp)
 	if len(s.backups) > maxBackupRecords {
 		s.backups = s.backups[len(s.backups)-maxBackupRecords:]
 	}

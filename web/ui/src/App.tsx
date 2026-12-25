@@ -1,33 +1,28 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { OgButton, OgCard, OgEmptyState, OgKbd, OgSkeleton, OgSurface, useOgToast } from "@og-ui/react";
 import { CommandPalette } from "@/components/CommandPalette";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PasswordCheck } from "@/components/PasswordCheck";
 import { Topbar, type NavKey } from "@/components/Topbar";
 import { isAdmin, setAccess } from "@/lib/access";
-import { api, loadTopology, setUnauthorizedHandler } from "@/lib/api";
+import { api, clearTopology, latestGate, loadTopology, setUnauthorizedHandler } from "@/lib/api";
+import { lazyModal, lazyNamed } from "@/lib/lazy";
 import { isEditableTarget } from "@/lib/shortcuts";
 import { useRouteMotion } from "@/lib/motion";
 import { useStreamer } from "@/lib/streamer";
-import { prerenderSettled, showPrerenderWhileChecking } from "@/lib/prerender";
+import { prerendered, prerenderSettled, showPrerenderWhileChecking } from "@/lib/prerender";
 import { storage } from "@/lib/utils";
-import { HomePage } from "@/pages/HomePage";
-import { JoinPage } from "@/pages/JoinPage";
-import { LoginPage } from "@/pages/LoginPage";
 import type { DBConn, Deployment, MeInfo, Project, Template, TopologyGraph } from "@/types";
 
-// Dashboard code loads only after sign-in, so the public landing page ships a small bundle.
-function lazyNamed<M, K extends keyof M>(load: () => Promise<M>, key: K) {
-  return lazy(() => load().then((m) => ({ default: m[key] as Extract<M[K], ComponentType<any>> })));
-}
-const AddServerModal = lazyNamed(() => import("@/components/modals/AddServerModal"), "AddServerModal");
-const BuildModal = lazyNamed(() => import("@/components/modals/BuildModal"), "BuildModal");
-const ConnectDbContainerModal = lazyNamed(() => import("@/components/modals/ConnectDbContainerModal"), "ConnectDbContainerModal");
-const DatabaseFormModal = lazyNamed(() => import("@/components/modals/DatabaseFormModal"), "DatabaseFormModal");
-const InstallServiceModal = lazyNamed(() => import("@/components/modals/InstallServiceModal"), "InstallServiceModal");
-const LogsModal = lazyNamed(() => import("@/components/modals/LogsModal"), "LogsModal");
-const ProjectFormModal = lazyNamed(() => import("@/components/modals/ProjectFormModal"), "ProjectFormModal");
-const ShortcutsModal = lazyNamed(() => import("@/components/modals/ShortcutsModal"), "ShortcutsModal");
-const WebhookModal = lazyNamed(() => import("@/components/modals/WebhookModal"), "WebhookModal");
+const AddServerModal = lazyModal(() => import("@/components/modals/AddServerModal"), "AddServerModal");
+const BuildModal = lazyModal(() => import("@/components/modals/BuildModal"), "BuildModal");
+const ConnectDbContainerModal = lazyModal(() => import("@/components/modals/ConnectDbContainerModal"), "ConnectDbContainerModal");
+const DatabaseFormModal = lazyModal(() => import("@/components/modals/DatabaseFormModal"), "DatabaseFormModal");
+const InstallServiceModal = lazyModal(() => import("@/components/modals/InstallServiceModal"), "InstallServiceModal");
+const LogsModal = lazyModal(() => import("@/components/modals/LogsModal"), "LogsModal");
+const ProjectFormModal = lazyModal(() => import("@/components/modals/ProjectFormModal"), "ProjectFormModal");
+const ShortcutsModal = lazyModal(() => import("@/components/modals/ShortcutsModal"), "ShortcutsModal");
+const WebhookModal = lazyModal(() => import("@/components/modals/WebhookModal"), "WebhookModal");
 const AuditPage = lazyNamed(() => import("@/pages/AuditPage"), "AuditPage");
 const ContainersPage = lazyNamed(() => import("@/pages/ContainersPage"), "ContainersPage");
 const DatabaseDetailPage = lazyNamed(() => import("@/pages/DatabaseDetailPage"), "DatabaseDetailPage");
@@ -47,7 +42,36 @@ const TwoFactorSetup = lazyNamed(() => import("@/components/TwoFactorSetup"), "T
 const VercelPage = lazyNamed(() => import("@/pages/VercelPage"), "VercelPage");
 const VercelProjectPage = lazyNamed(() => import("@/pages/VercelProjectPage"), "VercelProjectPage");
 
+const HomePage = lazyNamed(() => import("@/pages/HomePage"), "HomePage");
+const JoinPage = lazyNamed(() => import("@/pages/JoinPage"), "JoinPage");
+const LoginPage = lazyNamed(() => import("@/pages/LoginPage"), "LoginPage");
+
+const PAGES: Record<string, { preload: () => Promise<boolean> }> = {
+  home: HomePage,
+  join: JoinPage,
+  login: LoginPage,
+  overview: OverviewPage,
+  projects: ProjectsPage,
+  project: ProjectDetailPage,
+  deployment: DeploymentDetailPage,
+  services: ServicesPage,
+  databases: DatabasesPage,
+  database: DatabaseDetailPage,
+  vercel: VercelPage,
+  "vercel-project": VercelProjectPage,
+  render: RenderPage,
+  "render-service": RenderServicePage,
+  storage: StoragePage,
+  containers: ContainersPage,
+  servers: ServersPage,
+  audit: AuditPage,
+  settings: SettingsPage,
+  team: TeamPage,
+};
+const MODALS = [AddServerModal, BuildModal, ConnectDbContainerModal, DatabaseFormModal, InstallServiceModal, LogsModal, ProjectFormModal, ShortcutsModal, WebhookModal];
+
 const LANDING_TITLE = typeof document === "undefined" ? "" : document.title;
+const EMPTY_GRAPH: TopologyGraph = { servers: [], projects: [], services: [], databases: [] };
 
 function parseRoute(hash: string): { nav: NavKey; page: string; param?: string } {
   const [path, qs = ""] = (hash.replace(/^#/, "") || "/").split("?");
@@ -85,6 +109,28 @@ function parseRoute(hash: string): { nav: NavKey; page: string; param?: string }
 // Members get a "no access" page for anything else.
 const MEMBER_PAGES = ["home", "login", "join", "overview", "projects", "project", "deployment", "databases", "database", "settings"];
 
+// Also read by web/static/boot.js, which drops the prerendered landing page for signed-in visitors.
+const wasSignedIn = () => storage.get("veronica.signedIn", false);
+
+/** Fetches the code for the first screen while the sign-in check runs. */
+export function preloadFirstPage(): Promise<boolean> {
+  if (prerendered) return HomePage.preload();
+  const { page } = parseRoute(location.hash);
+  return PAGES[wasSignedIn() || page === "join" ? page : "login"].preload();
+}
+
+const splash = (
+  <div className="min-h-screen grid place-items-center p-6">
+    <OgCard className="w-full max-w-[360px] text-center" aria-busy="true">
+      <div className="flex flex-col items-center gap-3">
+        <img src="/logo.svg" alt="" className="w-12 h-12 mx-auto" />
+        <div className="text-xs font-mono uppercase tracking-[0.18em] text-muted">Initializing Veronica</div>
+        <OgSkeleton shape="text" className="w-40 mx-auto" />
+      </div>
+    </OgCard>
+  </div>
+);
+
 export function App() {
   const [me, setMe] = useState<MeInfo | null>(null);
   setAccess(me);
@@ -94,7 +140,8 @@ export function App() {
   const ogToast = useOgToast();
   const streamer = useStreamer();
 
-  const [graph, setGraph] = useState<TopologyGraph>({ servers: [], projects: [], services: [], databases: [] });
+  const [graph, setGraph] = useState<TopologyGraph>(EMPTY_GRAPH);
+  const graphGate = useRef(latestGate());
   const [cmdOpen, setCmdOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [chord, setChord] = useState<"G" | "C" | null>(null);
@@ -102,7 +149,6 @@ export function App() {
   const mainRef = useRef<HTMLElement | null>(null);
   useRouteMotion(mainRef, `${me ? "in" : "out"}:${hash}`);
 
-  // Shared Modals
   const [projModal, setProjModal] = useState<{ open: boolean; project: Project | null }>({ open: false, project: null });
   const [buildProj, setBuildProj] = useState<Project | null>(null);
   const [webhookModal, setWebhookModal] = useState<{ open: boolean; data: { url: string; secret: string; contentType: string } | null }>({ open: false, data: null });
@@ -131,9 +177,20 @@ export function App() {
 
   const bumpRefresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
+  const clearSession = useCallback(() => {
+    graphGate.current.cancel();
+    clearTopology();
+    setAccess(null);
+    setMe(null);
+    setGraph(EMPTY_GRAPH);
+  }, []);
+
   const syncGraph = useCallback(() => {
+    const isCurrent = graphGate.current.next();
     loadTopology()
-      .then((t) => setGraph(t.graph))
+      .then((t) => {
+        if (isCurrent()) setGraph(t.graph);
+      })
       .catch(() => {});
   }, []);
 
@@ -144,23 +201,34 @@ export function App() {
   const boot = useCallback(async () => {
     setCheckingAuth(true);
     try {
-      const { signedIn } = await api<{ signedIn: boolean }>("GET", "/api/session");
+      // Signed in last time: ask for the account at once. An expired session is just a 401.
+      const signedIn = wasSignedIn() || (await api<{ signedIn: boolean }>("GET", "/api/session")).signedIn;
       const m = signedIn ? await api<MeInfo>("GET", "/api/me") : null;
-      setMe(m);
-      setAccess(m); // syncGraph asks before the next render
-      if (m && !m.mustSetUp2fa) syncGraph();
+      if (!m) {
+        clearSession();
+      } else {
+        setMe(m);
+        setAccess(m); // syncGraph asks before the next render
+        if (m.mustSetUp2fa) {
+          graphGate.current.cancel();
+          clearTopology();
+          setGraph(EMPTY_GRAPH);
+        } else {
+          syncGraph();
+        }
+      }
     } catch {
-      setMe(null);
+      clearSession();
     } finally {
       prerenderSettled();
       setCheckingAuth(false);
     }
-  }, [syncGraph]);
+  }, [clearSession, syncGraph]);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => setMe(null));
+    setUnauthorizedHandler(clearSession);
     boot();
-  }, [boot]);
+  }, [boot, clearSession]);
 
   useEffect(() => {
     const onHash = () => setHash(location.hash || "#/");
@@ -168,25 +236,44 @@ export function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  const openNewProject = useCallback(async () => {
-    await loadTopology().then((t) => setGraph(t.graph)).catch(() => {});
+  // Link hovered or focused: fetch its page before the click. Forms follow once the first screen has settled.
+  const signedIn = !!me;
+  useEffect(() => {
+    if (!signedIn) return;
+    const onIntent = (e: Event) => {
+      const href = e.target instanceof Element && e.target.closest('a[href^="#/"]')?.getAttribute("href");
+      if (href) void PAGES[parseRoute(href).page].preload();
+    };
+    const timer = window.setTimeout(() => MODALS.forEach((m) => void m.preload()), 2000);
+    document.addEventListener("pointerover", onIntent);
+    document.addEventListener("focusin", onIntent);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("pointerover", onIntent);
+      document.removeEventListener("focusin", onIntent);
+    };
+  }, [signedIn]);
+
+  // Forms open with the servers known so far; fresh ones fill in when they arrive.
+  const openNewProject = useCallback(() => {
+    syncGraph();
     setProjModal({ open: true, project: null });
-  }, []);
+  }, [syncGraph]);
 
-  const openEditProject = useCallback(async (p: Project) => {
-    await loadTopology().then((t) => setGraph(t.graph)).catch(() => {});
-    setProjModal({ open: true, project: p });
-  }, []);
+  const openEditProject = useCallback((project: Project) => {
+    syncGraph();
+    setProjModal({ open: true, project });
+  }, [syncGraph]);
 
-  const openNewDb = useCallback(async () => {
-    await loadTopology().then((t) => setGraph(t.graph)).catch(() => {});
+  const openNewDb = useCallback(() => {
+    syncGraph();
     setDbModal({ open: true, db: null });
-  }, []);
+  }, [syncGraph]);
 
-  const openEditDb = useCallback(async (db: DBConn) => {
-    await loadTopology().then((t) => setGraph(t.graph)).catch(() => {});
+  const openEditDb = useCallback((db: DBConn) => {
+    syncGraph();
     setDbModal({ open: true, db });
-  }, []);
+  }, [syncGraph]);
 
   const openWebhook = useCallback(async (projectId: string) => {
     setWebhookModal({ open: true, data: null });
@@ -383,63 +470,59 @@ export function App() {
   }, [publicPage, current.page, me]);
 
   const logout = async () => {
+    graphGate.current.cancel();
     await api("POST", "/api/logout").catch(() => {});
-    setMe(null);
+    clearSession();
   };
 
-  // Remembered for web/static/boot.js, which drops the prerendered landing page for signed-in visitors.
   useEffect(() => {
     if (!checkingAuth) storage.set("veronica.signedIn", !!me);
   }, [me, checkingAuth]);
 
   if (checkingAuth && current.page !== "join" && !showPrerenderWhileChecking()) {
-    return (
-      <div className="min-h-screen grid place-items-center p-6">
-        <OgCard className="w-full max-w-[360px] text-center" aria-busy="true">
-          <div className="flex flex-col items-center gap-3">
-            <img src="/logo.svg" alt="" className="w-12 h-12 mx-auto" />
-            <div className="text-xs font-mono uppercase tracking-[0.18em] text-muted">Initializing Veronica</div>
-            <OgSkeleton shape="text" className="w-40 mx-auto" />
-          </div>
-        </OgCard>
-      </div>
-    );
+    return splash;
   }
 
   if (current.page === "join" && current.param) {
     return (
-      <JoinPage
-        token={current.param}
-        onDone={(signedIn) => {
-          location.hash = signedIn ? "#/" : "#/login";
-          if (!signedIn) setMe(null);
-          void boot();
-        }}
-      />
+      <Suspense fallback={splash}>
+        <JoinPage
+          token={current.param}
+          onDone={(signedIn) => {
+            location.hash = signedIn ? "#/" : "#/login";
+            if (!signedIn) clearSession();
+            void boot();
+          }}
+        />
+      </Suspense>
     );
   }
 
   if (!me) {
     const showPublicHome = current.page === "overview" || current.page === "home";
     if (showPublicHome) {
-      return (
+      const home = (
         <HomePage
           onSignIn={() => {
             location.hash = "#/login";
           }}
         />
       );
+      // The prerendered HTML hydrates in one go; behind a Suspense boundary it would wait for idle time.
+      return prerendered && HomePage.isLoaded() ? home : <Suspense fallback={splash}>{home}</Suspense>;
     }
     return (
-      <LoginPage
-        onBackHome={() => {
-          location.hash = "#/home";
-        }}
-        onSuccess={() => {
-          if (location.hash === "#/login") location.hash = "#/";
-          void boot();
-        }}
-      />
+      <Suspense fallback={splash}>
+        <LoginPage
+          onBackHome={() => {
+            location.hash = "#/home";
+          }}
+          onSuccess={() => {
+            if (location.hash === "#/login") location.hash = "#/";
+            void boot();
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -467,21 +550,22 @@ export function App() {
 
   if (current.page === "home") {
     return (
-      <HomePage
-        isAuthenticated
-        user={me.user}
-        onSignIn={() => {
-          location.hash = "#/";
-        }}
-        onOpenDashboard={() => {
-          location.hash = "#/";
-        }}
-      />
+      <Suspense fallback={splash}>
+        <HomePage
+          isAuthenticated
+          user={me.user}
+          onSignIn={() => {
+            location.hash = "#/";
+          }}
+          onOpenDashboard={() => {
+            location.hash = "#/";
+          }}
+        />
+      </Suspense>
     );
   }
 
   return (
-    <Suspense fallback={null}>
     <div className="min-h-screen max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-8 flex flex-col gap-6">
       <a
         href="#main"
@@ -507,6 +591,7 @@ export function App() {
       />
 
       <main ref={mainRef} tabIndex={-1} className="w-full min-w-0 outline-none">
+        <ErrorBoundary resetKey={`${current.page}:${current.param ?? ""}`}>
         <Suspense fallback={<OgSkeleton shape="text" className="w-40" />}>
         {!MEMBER_PAGES.includes(current.page) && !isAdmin() ? (
           <OgEmptyState title="No access" description="Only admins can open this page." actions={<a href="#/" className="og-button">Go to Overview</a>} />
@@ -608,6 +693,7 @@ export function App() {
         {current.page === "team" && <TeamPage me={me} refreshKey={refreshKey} onToast={toast} />}
         </>)}
         </Suspense>
+        </ErrorBoundary>
       </main>
 
       <PasswordCheck />
@@ -719,6 +805,5 @@ export function App() {
         </OgSurface>
       )}
     </div>
-    </Suspense>
   );
 }

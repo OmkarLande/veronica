@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Pause, Trash2 } from "lucide-react";
-import { OgAlert, OgButton, OgDialog, OgInput } from "@og-ui/react";
-import { dialogFocus } from "@/lib/utils";
+import { OgAlert, OgButton, OgInput } from "@og-ui/react";
+import { SafeDialog } from "@/components/SafeDialog";
+import { dialogFocus, errorText } from "@/lib/utils";
 
 export type LostStat = { label: string; value: string };
 
@@ -59,19 +60,17 @@ export function DangerDeleteModal({
       await onDelete(typed);
       onOpenChange(false);
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : String(ex));
+      setErr(errorText(ex));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <OgDialog
+    <SafeDialog
+      busy={busy}
       open={open}
-      onOpenChange={(o) => !busy && onOpenChange(o)}
-      onCancel={(e) => {
-        if (busy) e.preventDefault();
-      }}
+      onOpenChange={onOpenChange}
       title={title}
       className="og-dialog--danger"
     >
@@ -97,7 +96,7 @@ export function DangerDeleteModal({
             <span className="text-muted-fg">
               <strong className="text-gold">Not sure yet?</strong> {reversible.text}
             </span>
-            <OgButton size="sm" className="og-button--warning" onClick={reversible.onClick}>
+            <OgButton size="sm" onClick={reversible.onClick} disabled={busy}>
               <Pause className="w-3 h-3" aria-hidden="true" />
               {reversible.label}
             </OgButton>
@@ -130,6 +129,6 @@ export function DangerDeleteModal({
           </OgButton>
         </div>
       </div>
-    </OgDialog>
+    </SafeDialog>
   );
 }

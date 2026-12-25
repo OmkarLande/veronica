@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
-import { Cloud, ExternalLink, RefreshCw, Search } from "lucide-react";
-import { OgBadge, OgButton, OgCard, OgEmptyState, OgInput, OgSegmented } from "@og-ui/react";
+import { ExternalLink, RefreshCw, Search } from "lucide-react";
+import { OgAlert, OgBadge, OgButton, OgCard, OgEmptyState, OgInput, OgSegmented, OgSelect } from "@og-ui/react";
 import { FilterSummary } from "@/components/FilterSummary";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { AccountPicker } from "@/components/AccountPicker";
 import { api } from "@/lib/api";
 import { useStreamer } from "@/lib/streamer";
-import { ago, balancedCardSpan, balancedGridClass, cn } from "@/lib/utils";
+import { ago, balancedCardSpan, balancedGridClass, cn, errorText } from "@/lib/utils";
 import type { RenderService } from "@/types";
 
 export const RENDER_TYPE: Record<string, string> = {
@@ -19,7 +19,7 @@ export const RENDER_TYPE: Record<string, string> = {
 };
 
 export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRefresh: () => void }) {
-  const [services, setServices] = useState<RenderService[]>([]);
+  const [services, setServices] = useState<RenderService[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [q, setQ] = useState("");
@@ -30,45 +30,60 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
   useEffect(() => {
     const ctrl = new AbortController();
     setLoading(true);
-    setErr("");
     api<RenderService[]>("GET", "/api/render/services", undefined, ctrl.signal)
       .then((s) => {
         if (ctrl.signal.aborted) return;
         setServices(s || []);
+        setErr("");
         setLoading(false);
       })
       .catch((ex) => {
         if (!ctrl.signal.aborted) {
-          setErr(ex instanceof Error ? ex.message : String(ex));
+          setErr(errorText(ex));
           setLoading(false);
         }
       });
     return () => ctrl.abort();
   }, [refreshKey]);
 
-  if (err) {
+  const reset = () => {
+    setQ("");
+    setType("all");
+    setStatus("live");
+  };
+  // The old account's services must not show under the new one's name.
+  const switchAccount = () => {
+    setServices(null);
+    setErr("");
+    reset();
+    onRefresh();
+  };
+
+  if (err && !services) {
+    const notConnected = err.includes("is not connected");
     return (
       <div className="flex flex-col gap-6">
-        <PageHeader title="Render" micro="CLOUD SERVICES" actions={<AccountPicker kind="render" onChange={onRefresh} />} />
-        <OgCard>
-          <h3 className="text-base font-semibold flex items-center gap-2 m-0">
-            <Cloud className="w-4 h-4" aria-hidden="true" />
-            Connect Render
-          </h3>
-          <p className="text-sm text-muted">{err}</p>
-          <a href="#/settings" className="og-button og-button--primary og-button--sm">
-            Open Settings
-          </a>
-        </OgCard>
+        <PageHeader title="Render" micro="CLOUD SERVICES" actions={<AccountPicker kind="render" onChange={switchAccount} />} />
+        <OgEmptyState
+          title={notConnected ? "Connect Render" : "Couldn't load services"}
+          description={notConnected ? "Add a Render account to see its services here." : err}
+          actions={
+            notConnected ? (
+              <a href="#/settings" className="og-button og-button--primary">Open Settings</a>
+            ) : (
+              <OgButton variant="primary" loading={loading} onClick={onRefresh}>Try again</OgButton>
+            )
+          }
+        />
       </div>
     );
   }
 
-  const types = ["all", ...Array.from(new Set(services.map((s) => s.type)))];
-  const liveCount = services.filter((s) => !s.suspended).length;
-  const suspendedCount = services.filter((s) => !!s.suspended).length;
+  const all = services ?? [];
+  const types = Array.from(new Set(all.map((s) => s.type)));
+  const suspendedCount = all.filter((s) => !!s.suspended).length;
   const needle = q.trim().toLowerCase();
-  const filtered = services.filter(
+  const filtered = all.filter(
     (s) =>
       (status === "all" || (status === "live" ? !s.suspended : !!s.suspended)) &&
       (type === "all" || s.type === type) &&
@@ -81,11 +96,11 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
       <PageHeader
         title="Render"
         micro="CLOUD SERVICES"
-        sub={`${services.length} Render service${services.length === 1 ? "" : "s"}.`}
+        sub={services ? `${all.length} service${all.length === 1 ? "" : "s"} on Render.` : "Services on Render."}
         actions={
           <>
-          <AccountPicker kind="render" onChange={onRefresh} />
-          <OgButton onClick={onRefresh}>
+          <AccountPicker kind="render" onChange={switchAccount} />
+          <OgButton loading={loading && !!services} onClick={onRefresh}>
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             Refresh
           </OgButton>
@@ -93,84 +108,68 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
         }
       />
 
+      {err && <OgAlert variant="danger" role="alert" title="Couldn't refresh">{err}</OgAlert>}
+
       <section className="flex flex-col gap-3">
-        <div className="space-y-3">
-          <div className="relative flex-1 min-w-[240px] max-w-[380px]">
+        {/* Nothing to filter in an empty account. */}
+        {(!services || all.length > 0) && <>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="relative flex-1 min-w-[220px] max-w-[380px]">
             <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" aria-hidden="true" />
             <OgInput
               data-page-search="true"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Filter Render services… (Press F)"
-              aria-label="Filter Render services"
+              placeholder="Search name, repo or URL (F)"
+              aria-label="Search Render services"
               className="vero-input-icon"
             />
           </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <OgSegmented
-              size="sm"
-              value={status}
-              onValueChange={setStatus}
-              label="Service status"
-              options={[
-                { value: "live", label: "Live", count: liveCount },
-                { value: "suspended", label: "Suspended", count: suspendedCount },
-                { value: "all", label: "All", count: services.length },
-              ]}
-            />
-            <OgSegmented
-              size="sm"
-              label="Filter by service type"
-              value={type}
-              onValueChange={setType}
-              options={types.map((t) => ({
-                value: t,
-                label: t === "all" ? "All" : RENDER_TYPE[t] || t,
-                count: t === "all" ? services.length : services.filter((s) => s.type === t).length,
-              }))}
-            />
-          </div>
+          <OgSegmented
+            size="sm"
+            value={status}
+            onValueChange={setStatus}
+            label="Service status"
+            options={[
+              { value: "live", label: "Live", count: all.length - suspendedCount },
+              { value: "suspended", label: "Suspended", count: suspendedCount },
+              { value: "all", label: "All", count: all.length },
+            ]}
+          />
+          {types.length > 1 && (
+            <OgSelect value={type} onChange={(e) => setType(e.target.value)} className="og-select--sm w-auto" aria-label="Filter by service type">
+              <option value="all">Any type</option>
+              {types.map((t) => <option key={t} value={t}>{RENDER_TYPE[t] || t}</option>)}
+            </OgSelect>
+          )}
         </div>
 
+        </>}
         <FilterSummary
           shown={filtered.length}
-          total={services.length}
+          total={all.length}
           label="Render services"
           hasActiveFilters={hasActiveFilters}
-          onReset={() => {
-            setQ("");
-            setType("all");
-            setStatus("live");
-          }}
+          onReset={reset}
         />
 
-        {loading ? (
-          <PageSkeleton cards={6} />
+        {!services ? (
+          <PageSkeleton cards={6} header={false} />
+        ) : all.length === 0 ? (
+          <OgEmptyState
+            title="No Render services yet"
+            description="Services you create on Render show up here, with their deploys and logs."
+            actions={
+              <a href="https://dashboard.render.com" target="_blank" rel="noopener" className="og-button inline-flex items-center gap-2">
+                Open Render <ExternalLink className="w-3 h-3" aria-hidden="true" />
+              </a>
+            }
+          />
         ) : filtered.length === 0 ? (
           <OgEmptyState
-            title={services.length > 0 && status === "live" && !q && type === "all" ? "No live Render services" : "No Render services match"}
-            description={
-              services.length > 0 && status === "live" && !q && type === "all"
-                ? "All services in this account are currently suspended."
-                : hasActiveFilters
-                ? "Try clearing your active filters."
-                : "No services found for this Render account."
-            }
-            actions={
-              services.length > 0 && status === "live" && !q && type === "all" ? (
-                <OgButton onClick={() => setStatus("all")}>Show all</OgButton>
-              ) : hasActiveFilters ? (
-                <OgButton
-                  onClick={() => {
-                    setQ("");
-                    setType("all");
-                    setStatus(status === "suspended" ? "all" : "live");
-                  }}
-                >
-                  Clear filters
-                </OgButton>
-              ) : undefined
-            }
+            title={hasActiveFilters ? "No services match these filters" : "No live services"}
+            description={hasActiveFilters ? `${all.length} hidden by the search or filters above.` : "Everything in this account is suspended."}
+            actions={hasActiveFilters ? <OgButton onClick={reset}>Clear filters</OgButton> : <OgButton onClick={() => setStatus("all")}>Show all</OgButton>}
           />
         ) : (
           <div className={balancedGridClass(filtered.length)}>
@@ -179,25 +178,17 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
                 key={s.id}
                 className={cn("hover:border-border-hi", balancedCardSpan(idx, filtered.length))}
                 footer={
-                  <div className="og-card__footer--divided flex items-center gap-2">
-                    <span className="text-xs text-muted">{s.updatedAt ? `updated ${ago(Date.parse(s.updatedAt))}` : ""}</span>
-                    <div className="flex gap-2">
+                  <div className="og-card__footer--divided flex items-center justify-between gap-2">
+                    <span className="text-xs text-muted">{s.updatedAt ? `Updated ${ago(Date.parse(s.updatedAt))}` : ""}</span>
+                    <div className="flex items-center gap-2">
+                      <a href={`#/render/${s.id}`} aria-label={`Deploys of ${s.name}`} className="og-button og-button--sm">
+                        Deploys
+                      </a>
                       {s.dashboardUrl && (
-                        <a
-                          href={s.dashboardUrl}
-                          target="_blank"
-                          rel="noopener"
-                          className="og-button og-button--sm inline-flex items-center gap-1"
-                        >
-                          Render <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        <a href={s.dashboardUrl} target="_blank" rel="noopener" aria-label={`Open in Render: ${s.name}`} className="og-button og-button--ghost og-button--sm">
+                          Open in Render <ExternalLink className="w-3 h-3" aria-hidden="true" />
                         </a>
                       )}
-                      <a
-                        href={`#/render/${s.id}`}
-                        className="og-button og-button--primary og-button--sm inline-flex items-center"
-                      >
-                        Deploys →
-                      </a>
                     </div>
                   </div>
                 }
@@ -219,7 +210,7 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
                     <div className="min-w-0">
                       <span className="text-xs text-muted block">URL</span>
                       {s.url ? (
-                        <a href={s.url} target="_blank" rel="noopener" className="text-arc hover:underline truncate block">
+                        <a href={s.url} target="_blank" rel="noopener" className="text-foreground underline underline-offset-2 truncate block">
                           {st.domain(s.url.replace(/^https?:\/\//, ""))}
                         </a>
                       ) : (

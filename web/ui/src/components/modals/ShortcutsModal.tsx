@@ -17,7 +17,7 @@ export function ShortcutsModal({
             <div className="font-mono text-xs uppercase tracking-[0.12em] text-muted">
               {group.title}
             </div>
-            <div className="space-y-2">
+            <div className="flex flex-col gap-2">
               {group.items.filter((i) => isAdmin() || !i.admin).map((item) => (
                 <div key={item.label} className="flex items-center justify-between gap-3 text-xs">
                   <span className="text-muted-fg">{item.label}</span>

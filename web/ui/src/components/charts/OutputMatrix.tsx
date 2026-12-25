@@ -84,11 +84,14 @@ export function OutputMatrix({
                     key={d.id}
                     href={`#/deployments/${d.id}`}
                     title={tip}
+                    aria-label={`${p.name} build ${tip}`}
                     className={cn(
-                      "vero-matrix-cell h-[22px] rounded-[var(--og-radius-sm)] border border-transparent hover:border-[var(--og-color-focus-ring)] hover:scale-105 transition-transform block",
+                      "vero-matrix-cell h-[22px] rounded-[var(--og-radius-sm)] border border-transparent hover:border-[var(--og-color-focus-ring)] hover:scale-105 transition-transform grid place-items-center text-xs font-bold leading-none text-[var(--og-color-bg)]",
                       cls
                     )}
-                  />
+                  >
+                    {d.status === "success" ? "✓" : d.status === "failed" ? "✕" : null}
+                  </a>
                 );
               })}
             </div>

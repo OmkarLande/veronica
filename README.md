@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="web/static/screenshots/overview-dark.png" alt="Veronica dashboard" width="860">
+  <img src="web/static/screenshots/overview-dark.webp" alt="Veronica dashboard" width="860">
 </p>
 
 ---

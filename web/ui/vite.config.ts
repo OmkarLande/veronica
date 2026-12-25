@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
@@ -21,8 +21,35 @@ function cleanAssetsPlugin() {
   };
 }
 
+/** Passes the landing page's chunk URLs to boot.js, which adds modulepreload links only when keeping the landing HTML. */
+function preloadLanding(): Plugin {
+  return {
+    name: "preload-landing",
+    transformIndexHtml(_html, { bundle }) {
+      if (!bundle) return; // dev server
+      const chunks = Object.values(bundle).filter((c) => c.type === "chunk");
+      const files = new Set<string>();
+      const add = (file?: string) => {
+        const chunk = chunks.find((c) => c.fileName === file);
+        if (!chunk || chunk.isEntry || files.has(chunk.fileName)) return;
+        files.add(chunk.fileName);
+        chunk.imports.forEach(add);
+      };
+      add(chunks.find((c) => c.name === "HomePage")?.fileName);
+      if (!files.size) return;
+      return [
+        {
+          tag: "meta",
+          attrs: { name: "veronica-landing-preload", content: [...files].map((f) => `/${f}`).join(",") },
+          injectTo: "head",
+        },
+      ];
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), cleanAssetsPlugin()],
+  plugins: [react(), tailwindcss(), cleanAssetsPlugin(), preloadLanding()],
   resolve: {
     dedupe: ["react", "react-dom"],
     alias: {

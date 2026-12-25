@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,5 +90,55 @@ func TestProjectOwnedChannels(t *testing.T) {
 	}
 	if len(left) != 1 || left[0] != "g1" {
 		t.Fatalf("channels after project delete = %v, want [g1]", left)
+	}
+}
+
+// Saves reuse the JSON of unchanged deployments; what's on disk must still be what's in memory.
+func TestSavedDeploymentsMatchMemory(t *testing.T) {
+	st := busyStore(t)
+	steps := map[string]func() error{
+		"update": func() error {
+			return st.UpdateDeployment("p9-49", func(d *Deployment) { d.Status, d.Stages[2].To = "failed", 42 })
+		},
+		"add": func() error { return st.AddDeployment(&Deployment{ID: "new", ProjectID: "p0", Status: "success"}) },
+		"re-add a changed copy": func() error {
+			d, err := st.Deployment("p1-3")
+			d.ID, d.Message = "copy", "changed"
+			return errors.Join(err, st.AddDeployment(&d))
+		},
+		"delete": func() error { return st.DeleteProject("p2") },
+	}
+	for name, step := range steps {
+		if err := step(); err != nil {
+			t.Fatal(name, err)
+		}
+		raw, err := os.ReadFile(st.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var disk struct{ Deployments, Backups json.RawMessage }
+		if err := json.Unmarshal(raw, &disk); err != nil {
+			t.Fatal(name, err)
+		}
+		want, _ := json.Marshal(st.deployments)
+		if string(disk.Deployments) != string(want) || len(disk.Backups) < 1000 {
+			t.Errorf("after %s the file doesn't match memory", name)
+		}
+	}
+}
+
+// The pipeline edits the stages it reads, and callers keep the pointer they add.
+func TestDeploymentsAreCopies(t *testing.T) {
+	st := busyStore(t)
+	added := &Deployment{ID: "new", ProjectID: "p0", Stages: []Stage{{Name: "Build"}}}
+	if err := st.AddDeployment(added); err != nil {
+		t.Fatal(err)
+	}
+	added.Status, added.Stages[0].Name = "edited", "edited"
+	got, _ := st.Deployment("new")
+	got.Stages[0].Name = "edited"
+	st.Deployments("p0", 1)[0].Stages[0].Name = "edited"
+	if d, _ := st.Deployment("new"); d.Status != "" || d.Stages[0].Name != "Build" {
+		t.Errorf("caller changed the stored deployment: %+v", d)
 	}
 }

@@ -275,7 +275,7 @@ export function ArchitectureDiagram() {
   };
 
   return (
-    <section id="home-architecture" className="vero-home-reveal scroll-mt-24 space-y-6">
+    <section id="home-architecture" className="vero-home-reveal scroll-mt-24 flex flex-col gap-6">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
         {/* Left column: Narrative + Interactive layer selector */}
         <div className="lg:col-span-5 flex flex-col gap-6">
@@ -293,7 +293,7 @@ export function ArchitectureDiagram() {
             </p>
           </div>
 
-          <div className="space-y-3" role="group" aria-label="Architecture layers">
+          <div className="flex flex-col gap-3" role="group" aria-label="Architecture layers">
             {ARCH_LAYERS.map((layer) => {
               const selected = activeId === layer.id;
               return (
@@ -538,7 +538,7 @@ export function ArchitectureDiagram() {
             </div>
 
             {/* Compact layout for when the boxes above would overlap */}
-            <div className="@min-[630px]:hidden relative z-10 space-y-3 py-2">
+            <div className="@min-[630px]:hidden relative z-10 flex flex-col gap-3 py-2">
               <div className="vero-dg-core vero-dg-node !relative !transform-none !left-0 !top-0 p-3 flex items-center gap-3 w-full">
                 <img src="/logo.svg" alt="" className="w-8 h-8 shrink-0" />
                 <div className="min-w-0">

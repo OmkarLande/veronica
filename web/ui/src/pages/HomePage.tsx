@@ -55,8 +55,8 @@ const TOUR_SCREENS: TourScreen[] = [
     title: "Live container health, velocity curves & topology in one glance",
     summary:
       "Track 10-day deployment velocity, 6-build heatmaps per service, connected host topology, and Arc Reactor fleet health without external Grafana stacks.",
-    image: "/screenshots/overview.png",
-    imageDark: "/screenshots/overview-dark.png",
+    image: "/screenshots/overview.webp",
+    imageDark: "/screenshots/overview-dark.webp",
     alt: "Veronica Mission Control dashboard showing deployment velocity, build matrix, Arc Reactor core, and fleet topology",
     callouts: ["10-day Velocity + Matrix", "Live Container Reactor"],
     outcomes: [
@@ -72,8 +72,8 @@ const TOUR_SCREENS: TourScreen[] = [
     title: "Jenkins-style declarative Stage View powered by Docker containers",
     summary:
       "Commit a veronica.yml alongside your Dockerfile or Compose stack. Every push triggers isolated throwaway Lint, Test, Build, and Migrate containers before zero-downtime routing.",
-    image: "/screenshots/pipelines.png",
-    imageDark: "/screenshots/pipelines-dark.png",
+    image: "/screenshots/pipelines.webp",
+    imageDark: "/screenshots/pipelines-dark.webp",
     alt: "Veronica Project Detail view with Jenkins-style Stage View grid and connected containers",
     callouts: ["veronica.yml Stages", "Zero-Downtime Caddy Swap"],
     outcomes: [
@@ -89,8 +89,8 @@ const TOUR_SCREENS: TourScreen[] = [
     title: "CodeMirror 6 schema explorer & query runner with zero host drivers",
     summary:
       "Browse Postgres and MySQL tables with primary-key badges, run parameterized queries inside sandboxed ephemeral containers, and stream gzipped backups to S3.",
-    image: "/screenshots/sql-workbench.png",
-    imageDark: "/screenshots/sql-workbench-dark.png",
+    image: "/screenshots/sql-workbench.webp",
+    imageDark: "/screenshots/sql-workbench-dark.webp",
     alt: "Veronica SQL Workbench showing schema explorer, CodeMirror SQL query, and result table",
     callouts: ["Read-Only by Default", "Credentials via stdin Only"],
     outcomes: [
@@ -106,8 +106,8 @@ const TOUR_SCREENS: TourScreen[] = [
     title: "Browse buckets, drag-and-drop folders & issue expiring share links",
     summary:
       "Manage AWS S3, Cloudflare R2, MinIO, or any S3-compatible store directly from your control panel with preview lightbox, folder history (Alt+←/→), and revocable download URLs.",
-    image: "/screenshots/storage.png",
-    imageDark: "/screenshots/storage-dark.png",
+    image: "/screenshots/storage.webp",
+    imageDark: "/screenshots/storage-dark.webp",
     alt: "Veronica S3 Storage browser with folders, drag-and-drop uploader, and object table",
     callouts: ["Multi-Account Switcher", "Revocable Share Links"],
     outcomes: [
@@ -123,8 +123,8 @@ const TOUR_SCREENS: TourScreen[] = [
     title: "Manage local Docker and remote VPS nodes over pinned SSH",
     summary:
       "Generate Veronica's dedicated ed25519 keypair, verify remote SHA256 host-key fingerprints on connect, and orchestrate containers, Compose apps, and SQL agents over ControlMaster SSH.",
-    image: "/screenshots/servers.png",
-    imageDark: "/screenshots/servers-dark.png",
+    image: "/screenshots/servers.webp",
+    imageDark: "/screenshots/servers-dark.webp",
     alt: "Veronica Servers page showing local control host and remote SSH VPS node with pinned SHA256 fingerprint",
     callouts: ["ed25519 + Host Pinning", "ControlMaster Reuse"],
     outcomes: [
@@ -634,6 +634,7 @@ export function HomePage({
             >
               <div className="w-full aspect-[1440/860] overflow-hidden bg-[var(--og-color-bg)]">
                 <img
+                  {...{ fetchpriority: "high" }} // spread: React 18 needs the lowercase name, its types reject it
                   src={isDark ? heroScreen.imageDark : heroScreen.image}
                   alt={heroScreen.alt}
                   className="w-full h-full object-cover object-top"

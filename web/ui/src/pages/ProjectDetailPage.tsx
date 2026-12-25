@@ -1,29 +1,31 @@
-import { useCallback, useEffect, useState } from "react";
-import { OgAlert, OgBadge, OgButton, OgCard, OgEmptyState, OgInput, OgSelect, OgTable } from "@og-ui/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { OgAlert, OgBadge, OgButton, OgCard, OgEmptyState, OgInput, OgMenuItem, OgMenuSeparator, OgSelect, OgTable } from "@og-ui/react";
 import {
   Box,
   Database,
   ExternalLink,
   GitBranch,
   Globe,
-  Pencil,
-  Play,
   RefreshCw,
   RotateCcw,
   Server,
   Settings,
-  Square,
-  Terminal,
+  SlidersHorizontal,
   Trash2,
   Webhook,
   Zap,
 } from "lucide-react";
+import { ContainerRowActions } from "@/components/ContainerRowActions";
 import { DatabaseChip, ServerChip, StatusDot } from "@/components/EntityChips";
 import { EnvVarsSection } from "@/components/EnvVarsSection";
+import { LoadError } from "@/components/LoadError";
+import { MoreMenu } from "@/components/MoreMenu";
 import { ProjectAccessCard } from "@/components/ProjectAccessCard";
 import { ProjectNotifySection } from "@/components/ProjectNotifySection";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
+import { ListSkeleton } from "@/components/ListSkeleton";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import { SafeDialog } from "@/components/SafeDialog";
 import { StageMatrix } from "@/components/StageView";
 import { BrandIcon } from "@/components/TechIcon";
 import { can, isAdmin } from "@/lib/access";
@@ -31,7 +33,7 @@ import { api, loadTopology, serverNameOf } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { matchContainer, normServer, projectContainers, projectDatabases } from "@/lib/graph";
 import { useStreamer } from "@/lib/streamer";
-import { cn } from "@/lib/utils";
+import { cn, dialogFocus, errorText } from "@/lib/utils";
 import type { Container, Deployment, HealthCheck, Project, ProjectDetailResp, TopologyGraph } from "@/types";
 
 export function ProjectDetailPage({
@@ -48,7 +50,7 @@ export function ProjectDetailPage({
   id: string;
   refreshKey: number;
   onEditProject: (p: Project) => void;
-  onBuildProject: (p: Project) => void;
+  onBuildProject: (p: Project) => void | Promise<void>;
   onBuildOptions: (p: Project) => void;
   onOpenWebhook: (projectId: string) => void;
   onShowLogs: (title: string, text: string) => void;
@@ -63,8 +65,12 @@ export function ProjectDetailPage({
   const [ctrErr, setCtrErr] = useState("");
   const [health, setHealth] = useState<HealthCheck[]>([]);
   const [rollbackVal, setRollbackVal] = useState("");
-  const [domEdit, setDomEdit] = useState<{ svc: string; value: string } | null>(null);
+  const [domEdit, setDomEdit] = useState<{ svc: string; value: string; err?: string } | null>(null);
+  const [busy, setBusy] = useState<"" | "build" | "rollback" | "domain">("");
   const [err, setErr] = useState("");
+  const [retry, setRetry] = useState(0);
+  const stageLogCtrl = useRef<AbortController | null>(null);
+  useEffect(() => () => stageLogCtrl.current?.abort(), [id]);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const [d, t, h] = await Promise.all([
@@ -78,13 +84,12 @@ export function ProjectDetailPage({
     setGraph(t.graph);
 
     const p = d.project;
-    if (p.mode === "compose" && d.commits.length > 1) setRollbackVal(d.commits[1].commit);
-    else if (p.mode !== "compose" && d.images.length) setRollbackVal(p.currentImage || d.images[0]);
+    // A refresh keeps the version someone already picked
+    if (p.mode === "compose" && d.commits.length > 1) setRollbackVal((v) => v || d.commits[1].commit);
+    else if (p.mode !== "compose" && d.images.length) setRollbackVal((v) => (d.images.includes(v) ? v : p.currentImage || d.images[0]));
 
     if (!isAdmin()) return; // the rest is about the server
     const sid = normServer(p.serverId);
-    setCtrErr("");
-    setContainers(null);
     const ctrCtrl = new AbortController();
     let timedOut = false;
     const onParentAbort = () => ctrCtrl.abort();
@@ -98,16 +103,16 @@ export function ProjectDetailPage({
     }, 12000);
     api<Container[]>("GET", `/api/containers?server=${encodeURIComponent(sid)}`, undefined, ctrCtrl.signal)
       .then((cs) => {
-        if (!signal?.aborted) setContainers(cs || []);
+        if (signal?.aborted) return;
+        setContainers(cs || []);
+        setCtrErr("");
       })
       .catch((ex) => {
         if (!signal?.aborted) {
           setCtrErr(
             timedOut
               ? `Timed out fetching containers from ${serverNameOf(p.serverId, t.graph.servers)}`
-              : ex instanceof Error
-              ? ex.message
-              : String(ex)
+              : errorText(ex)
           );
         }
       })
@@ -118,29 +123,43 @@ export function ProjectDetailPage({
   }, [id]);
 
   useEffect(() => {
-    const ctrl = new AbortController();
+    setDetail(null);
+    setContainers(null);
     setErr("");
-    load(ctrl.signal).catch((ex) => {
-      if (!ctrl.signal.aborted) setErr(ex instanceof Error ? ex.message : String(ex));
-    });
+    setDomEdit(null);
+    setRollbackVal("");
+  }, [id]);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    load(ctrl.signal).then(
+      () => setErr(""),
+      (ex) => {
+        if (!ctrl.signal.aborted) setErr(errorText(ex));
+      }
+    );
     return () => ctrl.abort();
-  }, [load, refreshKey]);
+  }, [load, refreshKey, retry]);
 
   useEffect(() => {
     if (!detail) return;
     if (!detail.deployments.some((d) => d.status === "running" || d.status === "queued")) return;
-    const t = window.setTimeout(() => load().catch(() => {}), 4000);
-    return () => clearTimeout(t);
+    const ctrl = new AbortController();
+    const t = window.setTimeout(() => load(ctrl.signal).catch(() => {}), 4000);
+    return () => {
+      ctrl.abort();
+      clearTimeout(t);
+    };
   }, [detail, load]);
 
-  if (err) {
-    return (
-      <OgAlert variant="danger" role="alert" title="Could not load project">
-        {err}
-      </OgAlert>
-    );
-  }
-  if (!detail) return <PageSkeleton cards={3} />;
+  const loadError = err && (
+    <LoadError
+      title={detail ? "Could not refresh, showing the last known state" : "Could not load this project"}
+      error={err}
+      onRetry={() => setRetry((n) => n + 1)}
+    />
+  );
+  if (!detail) return loadError || <PageSkeleton cards={3} />;
 
   const { project: p, deployments, images, commits } = detail;
   const compose = p.mode === "compose";
@@ -160,9 +179,13 @@ export function ProjectDetailPage({
       variant: "danger",
     });
     if (!confirmed) return;
-    await api("DELETE", `/api/projects/${p.id}`);
-    onToast("Project deleted");
-    location.hash = "#/projects";
+    try {
+      await api("DELETE", `/api/projects/${p.id}`);
+      onToast("Project deleted");
+      location.hash = "#/projects";
+    } catch (ex) {
+      onToast(errorText(ex), true);
+    }
   };
 
   const handleRollback = async () => {
@@ -180,47 +203,46 @@ export function ProjectDetailPage({
       variant: "warning",
     });
     if (!confirmed) return;
-    const d = await api<Deployment>(
-      "POST",
-      `/api/projects/${p.id}/rollback`,
-      compose ? { commit: rollbackVal } : { image: rollbackVal }
-    );
-    location.hash = `#/deployments/${d.id}`;
-  };
-
-  const ctrAction = async (name: string, op: "start" | "stop" | "restart") => {
+    setBusy("rollback");
     try {
-      await api("POST", `/api/containers/${encodeURIComponent(name)}/${op}?server=${encodeURIComponent(sid)}`);
-      onToast(`${name}: ${op} complete`);
-      load().catch(() => {});
+      const d = await api<Deployment>(
+        "POST",
+        `/api/projects/${p.id}/rollback`,
+        compose ? { commit: rollbackVal } : { image: rollbackVal }
+      );
+      location.hash = `#/deployments/${d.id}`;
     } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
+      onToast(errorText(ex), true);
+    } finally {
+      setBusy("");
     }
   };
 
-  const openCtrLogs = async (name: string) => {
-    try {
-      const r = await api<{ logs: string }>("GET", `/api/containers/${encodeURIComponent(name)}/logs?server=${encodeURIComponent(sid)}`);
-      onShowLogs(`Logs · ${name}`, r.logs);
-    } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
-    }
+  const build = async () => {
+    setBusy("build");
+    await onBuildProject(p);
+    setBusy("");
   };
 
   const saveDomain = async (svc: string, value: string) => {
     const clean = value.trim();
+    setBusy("domain");
     try {
       await api("PUT", `/api/projects/${p.id}/domains`, { domains: { [svc]: clean } });
       onToast(clean ? `Saved ${clean}` : "Domain cleared");
       setDomEdit(null);
-      load().catch(() => {});
+      setRetry((n) => n + 1);
     } catch (ex) {
-      onToast(ex instanceof Error ? ex.message : String(ex), true);
+      setDomEdit({ svc, value, err: errorText(ex) });
+    } finally {
+      setBusy("");
     }
   };
 
   return (
     <div className="flex flex-col gap-6">
+      {loadError}
+
       <PageHeader
         title={p.name}
         micro={compose ? "COMPOSE" : "IMAGE"}
@@ -260,25 +282,33 @@ export function ProjectDetailPage({
         }
         actions={
           <>
-            {mayDeploy && <OgButton variant="primary" shine onClick={() => onBuildProject(p)}>
+            {mayDeploy && <OgButton variant="primary" shine loading={busy === "build"} onClick={build}>
               <Zap className="w-3.5 h-3.5" aria-hidden="true" />
               Build
-            </OgButton>}
-            {mayDeploy && <OgButton onClick={() => onBuildOptions(p)} title="Build a specific branch or commit">
-              Options
-            </OgButton>}
-            {mayEdit && <OgButton className="og-button--warning" onClick={() => onOpenWebhook(p.id)}>
-              <Webhook className="w-3.5 h-3.5" aria-hidden="true" />
-              Webhook
             </OgButton>}
             {mayEdit && <OgButton onClick={() => onEditProject(p)}>
               <Settings className="w-3.5 h-3.5" aria-hidden="true" />
               Settings
             </OgButton>}
-            {admin && <OgButton variant="danger" onClick={handleDelete}>
-              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              Delete
-            </OgButton>}
+            {(mayDeploy || mayEdit || admin) && (
+              <MoreMenu label={`More actions for ${p.name}`}>
+                {mayDeploy && <OgMenuItem onClick={() => onBuildOptions(p)}>
+                  <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+                  Build a branch or commit…
+                </OgMenuItem>}
+                {mayEdit && <OgMenuItem onClick={() => onOpenWebhook(p.id)}>
+                  <Webhook className="w-4 h-4" aria-hidden="true" />
+                  Push webhook…
+                </OgMenuItem>}
+                {admin && <>
+                  <OgMenuSeparator />
+                  <OgMenuItem danger onClick={handleDelete}>
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    Delete project…
+                  </OgMenuItem>
+                </>}
+              </MoreMenu>
+            )}
           </>
         }
       />
@@ -308,7 +338,7 @@ export function ProjectDetailPage({
             <div className="og-card__head-row">
               <h3 className="og-card__title flex items-center gap-2">
                 <Box className="w-4 h-4 text-arc" aria-hidden="true" />
-                Live Runtime
+                Live container
               </h3>
             </div>
             <dl className="grid grid-cols-[110px_1fr] gap-y-2 gap-x-3 text-[13px] m-0">
@@ -326,7 +356,7 @@ export function ProjectDetailPage({
           <div className="og-card__head-row">
             <h3 className="og-card__title flex items-center gap-2">
               <GitBranch className="w-4 h-4 text-gold" aria-hidden="true" />
-              Pipeline Config
+              Pipeline
             </h3>
           </div>
           <dl className="grid grid-cols-[100px_1fr] gap-y-2 gap-x-3 text-[13px] m-0">
@@ -375,7 +405,7 @@ export function ProjectDetailPage({
                     </option>
                   ))}
                 </OgSelect>
-                <OgButton size="sm" onClick={handleRollback}>Roll back</OgButton>
+                <OgButton size="sm" loading={busy === "rollback"} onClick={handleRollback}>Roll back</OgButton>
               </div>
             ) : (
               <p className="text-xs text-muted m-0">Deploy at least one more revision to enable rollback.</p>
@@ -387,7 +417,7 @@ export function ProjectDetailPage({
                   <option key={img} value={img}>{img}</option>
                 ))}
               </OgSelect>
-              <OgButton size="sm" onClick={handleRollback}>Roll back</OgButton>
+              <OgButton size="sm" loading={busy === "rollback"} onClick={handleRollback}>Roll back</OgButton>
             </div>
           ) : (
             <p className="text-xs text-muted m-0">No previous images yet.</p>
@@ -398,30 +428,30 @@ export function ProjectDetailPage({
       {can("project.env", p.id) && <EnvVarsSection
         projectId={p.id}
         keys={p.envKeys || []}
-        onChanged={() => load().catch(() => {})}
+        onChanged={() => setRetry((n) => n + 1)}
         onToast={onToast}
       />}
 
-      {mayEdit && <ProjectNotifySection project={p} onSaved={() => load().catch(() => {})} onToast={onToast} />}
+      {mayEdit && <ProjectNotifySection project={p} onSaved={() => setRetry((n) => n + 1)} onToast={onToast} />}
 
       {can("team.manage") && <ProjectAccessCard projectId={p.id} onToast={onToast} />}
 
       {admin && <section className="flex flex-col gap-3">
       <SectionTitle icon={<Box className="w-3.5 h-3.5 text-arc" />}>
-        Connected Containers on {serverNameOf(p.serverId, graph.servers)}
+        Containers on {serverNameOf(p.serverId, graph.servers)}
       </SectionTitle>
       {ctrErr ? (
         <OgAlert variant="warning" title={`Could not reach ${serverNameOf(p.serverId, graph.servers)}`}>
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <span>{ctrErr}</span>
-            <OgButton className="og-button--xs" onClick={() => load().catch(() => {})}>
+          <span className="flex items-center justify-between gap-3 flex-wrap">
+            <span className="min-w-0 break-words">{ctrErr}</span>
+            <OgButton size="sm" onClick={() => setRetry((n) => n + 1)}>
               <RefreshCw className="w-3 h-3" aria-hidden="true" />
               Retry
             </OgButton>
-          </div>
+          </span>
         </OgAlert>
       ) : containers === null ? (
-        <PageSkeleton cards={1} />
+        <ListSkeleton rows={3} />
       ) : matched.length === 0 ? (
         <OgEmptyState
           compact
@@ -430,7 +460,7 @@ export function ProjectDetailPage({
           actions={<a href={`#/containers/${sid}`} className="og-button og-button--sm">Browse all containers →</a>}
         />
       ) : (
-        <OgTable>
+        <OgTable className="vero-table-stack">
           <thead>
             <tr>
               <th>Container</th>
@@ -440,7 +470,7 @@ export function ProjectDetailPage({
               <th>State</th>
               <th className="og-table__num">CPU</th>
               <th className="og-table__num">Memory</th>
-              <th />
+              <th><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -453,92 +483,52 @@ export function ProjectDetailPage({
                     <strong>{c.name || c.id?.slice(0, 12) || "unnamed"}</strong>
                     <div className="text-xs text-muted">{c.status}</div>
                   </td>
-                  <td className="align-middle">
-                    {link.composeService ? <OgBadge variant={6}>{link.composeService}</OgBadge> : <span className="text-muted">—</span>}
+                  <td data-label="Service" className="align-middle">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {link.composeService ? <OgBadge variant={6}>{link.composeService}</OgBadge> : <span className="text-muted">—</span>}
+                      {full.databases.map((d) => <DatabaseChip key={d.id} db={d} />)}
+                    </div>
                   </td>
-                  <td className="align-middle">
-                    {!link.composeService ? (
-                      <span className="text-muted">—</span>
-                    ) : domEdit?.svc === link.composeService ? (
-                      <form
-                        className="flex items-center gap-2"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          saveDomain(domEdit.svc, domEdit.value);
-                        }}
+                  <td data-label="Domain" className="align-middle">
+                    {svcDom ? (
+                      <a
+                        className="text-arc text-xs inline-flex items-center gap-1 hover:underline"
+                        href={`https://${svcDom}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
                       >
-                        <OgInput
-                          autoFocus
-                          aria-label={`Domain for ${link.composeService}`}
-                          className="!h-8 w-44 text-xs"
-                          placeholder="api.example.com"
-                          value={domEdit.value}
-                          onChange={(e) => setDomEdit({ svc: domEdit.svc, value: e.target.value })}
-                          onKeyDown={(e) => e.key === "Escape" && setDomEdit(null)}
-                        />
-                        <OgButton size="sm" type="submit">Save</OgButton>
-                        <OgButton size="sm" type="button" onClick={() => setDomEdit(null)}>Cancel</OgButton>
-                      </form>
+                        {st.domain(svcDom)}
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      </a>
                     ) : (
-                      <div className="flex items-center gap-2">
-                        {svcDom ? (
-                          <a
-                            className="text-arc text-xs inline-flex items-center gap-1 hover:underline"
-                            href={`https://${svcDom}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            {st.domain(svcDom)}
-                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                          </a>
-                        ) : null}
-                        <OgButton
-                          size="sm"
-                          icon={!!svcDom}
-                          title={svcDom ? "Edit domain" : "Add domain"}
-                          aria-label={svcDom ? `Edit domain for ${link.composeService}` : `Add domain for ${link.composeService}`}
-                          onClick={() => setDomEdit({ svc: link.composeService!, value: svcDom || "" })}
-                        >
-                          {svcDom ? <Pencil className="w-3 h-3" aria-hidden="true" /> : "+ Domain"}
-                        </OgButton>
-                      </div>
+                      <span className="text-muted">—</span>
                     )}
                   </td>
-                  <td className="font-mono text-xs align-middle">{c.image}</td>
-                  <td className="align-middle"><StatusDot state={c.state} /></td>
-                  <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.cpu || "—"}</td>
-                  <td className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.mem || "—"}</td>
+                  <td data-label="Image" className="font-mono text-xs align-middle">{c.image}</td>
+                  <td data-label="State" className="align-middle"><StatusDot state={c.state} /></td>
+                  <td data-label="CPU" className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.cpu || "—"}</td>
+                  <td data-label="Memory" className="og-table__num font-mono text-xs whitespace-nowrap align-middle">{c.mem || "—"}</td>
                   <td className="align-middle">
-                    <div className="flex items-center justify-end gap-2 flex-wrap">
-                      {full.databases.map((d) => <DatabaseChip key={d.id} db={d} />)}
-                      {full.databases.length === 0 && full.dbCandidate && (
-                        <OgButton
-                          size="sm"
-                          className="og-button--warning"
-                          onClick={() => onConnectDbContainer({ container: c.name, serverId: sid, kind: full.dbCandidate! })}
-                        >
-                          + Connect DB
-                        </OgButton>
+                    <ContainerRowActions
+                      name={c.name || c.id}
+                      serverId={sid}
+                      running={c.state === "running"}
+                      onConnectDb={
+                        full.databases.length === 0 && full.dbCandidate
+                          ? () => onConnectDbContainer({ container: c.name, serverId: sid, kind: full.dbCandidate! })
+                          : undefined
+                      }
+                      onShowLogs={onShowLogs}
+                      onChanged={() => setRetry((n) => n + 1)}
+                      onToast={onToast}
+                    >
+                      {link.composeService && (
+                        <OgMenuItem onClick={() => setDomEdit({ svc: link.composeService!, value: svcDom || "" })}>
+                          <Globe className="w-4 h-4" aria-hidden="true" />
+                          {svcDom ? "Edit domain…" : "Add domain…"}
+                        </OgMenuItem>
                       )}
-                      <OgButton size="sm" onClick={() => openCtrLogs(c.name)}>
-                        <Terminal className="w-3 h-3" aria-hidden="true" />
-                        Logs
-                      </OgButton>
-                      {c.state === "running" ? (
-                        <>
-                          <OgButton size="sm" icon title="Restart" aria-label={`Restart ${c.name}`} onClick={() => ctrAction(c.name, "restart")}>
-                            <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                          </OgButton>
-                          <OgButton size="sm" icon variant="danger" title="Stop" aria-label={`Stop ${c.name}`} onClick={() => ctrAction(c.name, "stop")}>
-                            <Square className="w-3 h-3" aria-hidden="true" />
-                          </OgButton>
-                        </>
-                      ) : (
-                        <OgButton size="sm" icon title="Start" aria-label={`Start ${c.name}`} onClick={() => ctrAction(c.name, "start")}>
-                          <Play className="w-3 h-3" aria-hidden="true" />
-                        </OgButton>
-                      )}
-                    </div>
+                    </ContainerRowActions>
                   </td>
                 </tr>
               );
@@ -550,7 +540,7 @@ export function ProjectDetailPage({
 
       {linkedDbs.length > 0 && (
         <section className="flex flex-col gap-3">
-          <SectionTitle icon={<Database className="w-3.5 h-3.5 text-ok" />}>Connected Databases</SectionTitle>
+          <SectionTitle icon={<Database className="w-3.5 h-3.5 text-ok" />}>Databases</SectionTitle>
           <div className="flex flex-wrap gap-2">
             {linkedDbs.map((d) => <DatabaseChip key={d.id} db={d} />)}
           </div>
@@ -558,24 +548,66 @@ export function ProjectDetailPage({
       )}
 
       <section className="flex flex-col gap-3">
-        <SectionTitle icon={<Zap className="w-3.5 h-3.5 text-primary" />}>Stage View</SectionTitle>
+        <SectionTitle icon={<Zap className="w-3.5 h-3.5 text-primary" />}>Builds</SectionTitle>
         <StageMatrix
           deployments={deployments}
           onSelectStage={(depId, idx) => {
+            stageLogCtrl.current?.abort();
+            const ctrl = new AbortController();
+            stageLogCtrl.current = ctrl;
             api<{ stage: { name: string; status: string; error?: string }; text: string }>(
               "GET",
-              `/api/deployments/${depId}/log?stage=${idx}`
+              `/api/deployments/${depId}/log?stage=${idx}`,
+              undefined,
+              ctrl.signal
             )
-              .then((r) =>
-                onShowLogs(`${r.stage.name} · ${r.stage.status}${r.stage.error ? " · " + r.stage.error : ""}`, r.text || "(no output)")
-              )
-              .catch((ex) => onToast(ex instanceof Error ? ex.message : String(ex), true));
+              .then((r) => {
+                if (!ctrl.signal.aborted) {
+                  onShowLogs(`${r.stage.name} · ${r.stage.status}${r.stage.error ? " · " + r.stage.error : ""}`, r.text || "(no output)");
+                }
+              })
+              .catch((ex) => {
+                if (!ctrl.signal.aborted) onToast(ex instanceof Error ? ex.message : String(ex), true);
+              });
           }}
         />
         <p className="text-xs text-muted">
           Stages come from <span className="font-mono">veronica.yml</span> in the repo when present. Click any cell to inspect that stage's log.
         </p>
       </section>
+
+      <SafeDialog
+        busy={busy === "domain"}
+        open={!!domEdit}
+        onOpenChange={(open) => !open && setDomEdit(null)}
+        title={`Domain for ${domEdit?.svc ?? ""}`}
+        footer={
+          <>
+            <OgButton data-og-close disabled={busy === "domain"}>Cancel</OgButton>
+            <OgButton type="submit" form="svc-domain" variant="primary" loading={busy === "domain"}>Save domain</OgButton>
+          </>
+        }
+      >
+        <form
+          id="svc-domain"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (domEdit) saveDomain(domEdit.svc, domEdit.value);
+          }}
+        >
+          <OgInput
+            ref={dialogFocus}
+            label="Domain"
+            hint="Leave empty to remove the domain."
+            placeholder="api.example.com"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={domEdit?.value ?? ""}
+            error={domEdit?.err}
+            onChange={(e) => domEdit && setDomEdit({ svc: domEdit.svc, value: e.target.value })}
+          />
+        </form>
+      </SafeDialog>
     </div>
   );
 }

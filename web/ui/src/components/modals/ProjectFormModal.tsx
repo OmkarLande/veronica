@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgButton, OgCheckbox, OgDialog, OgInput, OgSelect, OgTextarea } from "@og-ui/react";
+import { OgAlert, OgCheckbox, OgInput, OgSelect, OgTextarea } from "@og-ui/react";
+import { FormPanel, FormSection, MoreOptions, ServerOptions } from "@/components/FormPanel";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
 import { can } from "@/lib/access";
 import { api } from "@/lib/api";
-import { parseEnv } from "@/lib/utils";
+import { errorText, parseEnv } from "@/lib/utils";
 import type { Project, ServerItem } from "@/types";
 
 export function ProjectFormModal({
@@ -70,10 +71,10 @@ export function ProjectFormModal({
     setHealthUrl(project?.healthUrl ?? "");
   }, [open, project]);
 
-  const place = can("project.place"); // where it comes from, where it runs and how it is built
+  // Where it comes from, where it runs and how it is built
+  const place = can("project.place");
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     setErr("");
     setBusy(true);
     try {
@@ -112,52 +113,77 @@ export function ProjectFormModal({
         onSaved(created, true);
       }
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : String(ex));
+      setErr(errorText(ex));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <OgDialog
+    <FormPanel
       open={open}
-      onOpenChange={(o) => !busy && onOpenChange(o)}
-      onCancel={(e) => {
-        if (busy) e.preventDefault();
-      }}
+      onClose={() => onOpenChange(false)}
       title={editing ? `Settings · ${project?.name}` : "New project"}
-      className="og-dialog--lg"
+      submitLabel={editing ? "Save settings" : "Create project"}
+      busy={busy}
+      error={err}
+      onSubmit={submit}
     >
-      <form onSubmit={submit} className="flex flex-col gap-4">
+      <FormSection title="Source">
         {!editing && (
           <OgInput
             label="Name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="expense-api"
+            hint="3 to 32 lowercase letters, numbers and dashes, starting with a letter."
+            autoCapitalize="none"
             required
             pattern="[a-z][a-z0-9-]{1,30}[a-z0-9]"
           />
         )}
-        {place && (<>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <OgSelect label="Server" value={serverId} onChange={(e) => setServerId(e.target.value)}>
-            {servers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.local ? "local (this server)" : `${s.name} · ${s.user}@${s.host}`}
-              </option>
-            ))}
-          </OgSelect>
-          <OgSelect label="How to deploy" value={mode} onChange={(e) => setMode(e.target.value as "image" | "compose")}>
-            <option value="image">Veronica builds &amp; runs it (Dockerfile)</option>
-            <option value="compose">git pull + docker compose (existing app)</option>
-          </OgSelect>
-        </div>
+        {place && (
+          <OgInput
+            label="Repository URL"
+            value={repoUrl}
+            onChange={(e) => setRepoUrl(e.target.value)}
+            placeholder="https://github.com/you/app"
+            hint={mode === "compose" ? "Optional for compose projects: only needed to run tests here before deploying." : undefined}
+          />
+        )}
+        <OgInput label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)} />
+        {place && (
+          <OgPasswordInput
+            label="GitHub token (private repos)"
+            autoComplete="off"
+            value={gitToken}
+            onChange={(e) => setGitToken(e.target.value)}
+            placeholder={project?.hasGitToken ? "•••••• saved — leave empty to keep" : "fine-grained token, read-only Contents"}
+          />
+        )}
+        <OgCheckbox
+          checked={autoDeploy}
+          onChange={(e) => setAutoDeploy(e.target.checked)}
+          label="Auto-deploy on push (GitHub webhook)"
+        />
+      </FormSection>
 
-        {mode === "compose" && (
-          <div className="flex flex-col gap-4">
+      <FormSection title="Where it runs">
+        {place && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <OgSelect label="Server" value={serverId} onChange={(e) => setServerId(e.target.value)}>
+              <ServerOptions servers={servers} value={serverId} />
+            </OgSelect>
+            <OgSelect label="How to deploy" value={mode} onChange={(e) => setMode(e.target.value as "image" | "compose")}>
+              <option value="image">Veronica builds &amp; runs it (Dockerfile)</option>
+              <option value="compose">git pull + docker compose (existing app)</option>
+            </OgSelect>
+          </div>
+        )}
+        {place && mode === "compose" && (
+          <>
             <OgAlert variant="warning">
-              On deploy, Veronica runs on the server: <span className="font-mono">cd &lt;dir&gt; &amp;&amp; git fetch &amp;&amp; git reset --hard origin/&lt;branch&gt; &amp;&amp; docker compose up -d --build</span>.
+              On deploy, Veronica runs on the server: <span className="font-mono break-words">cd &lt;dir&gt; &amp;&amp; git fetch &amp;&amp; git reset --hard origin/&lt;branch&gt; &amp;&amp; docker compose up -d --build</span>.
             </OgAlert>
             <OgInput
               label="App directory on the server"
@@ -165,6 +191,51 @@ export function ProjectFormModal({
               onChange={(e) => setRemoteDir(e.target.value)}
               placeholder="/home/deploy/myapp"
             />
+          </>
+        )}
+        {mode === "image" && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <OgInput label="App port" type="number" value={port} onChange={(e) => setPort(e.target.value)} placeholder="8080" />
+            {place && (
+              <OgInput
+                label="Domain (optional, local server only)"
+                value={domain}
+                onChange={(e) => setDomain(e.target.value)}
+                placeholder="api.example.com"
+              />
+            )}
+          </div>
+        )}
+        {editing ? (
+          <p className="text-xs text-muted">Environment variables are managed one by one on the project page.</p>
+        ) : (
+          <OgTextarea
+            label="Environment variables"
+            value={envText}
+            onChange={(e) => setEnvText(e.target.value)}
+            placeholder={"DATABASE_URL=postgres://app:pass@pg:5432/app\nNODE_ENV=production"}
+            className="font-mono"
+          />
+        )}
+      </FormSection>
+
+      <MoreOptions
+        key={`${open}-${project?.id ?? "new"}`}
+        title="Build, tests and health check"
+        open={!!(
+          project?.testCommand ||
+          project?.testImage ||
+          project?.healthUrl ||
+          project?.deployBranches?.length ||
+          project?.composeFile ||
+          project?.services ||
+          project?.hostSteps ||
+          (project?.dockerfile && project.dockerfile !== "Dockerfile") ||
+          (project?.context && project.context !== ".")
+        )}
+      >
+        {place && mode === "compose" && (
+          <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <OgInput
                 label="Compose file"
@@ -184,25 +255,20 @@ export function ProjectFormModal({
               onChange={(e) => setHostSteps(e.target.checked)}
               label={<span>Allow <span className="font-mono">on: server</span> pipeline steps (host shell on the server)</span>}
             />
+          </>
+        )}
+        {place && mode === "image" && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <OgInput label="Dockerfile" value={dockerfile} onChange={(e) => setDockerfile(e.target.value)} />
+            <OgInput label="Build context" value={context} onChange={(e) => setContext(e.target.value)} />
           </div>
         )}
-
-        <OgInput
-          label="Repository URL"
-          value={repoUrl}
-          onChange={(e) => setRepoUrl(e.target.value)}
-          placeholder="https://github.com/you/app"
-          hint={mode === "compose" ? "Optional for compose projects: only needed to run tests here before deploying." : undefined}
-        />
-        </>)}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <OgInput label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)} />
-          {mode === "image" && (
-            <OgInput label="App port" type="number" value={port} onChange={(e) => setPort(e.target.value)} placeholder="8080" />
-          )}
-        </div>
-
+        {place && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <OgInput label="Test image" value={testImage} onChange={(e) => setTestImage(e.target.value)} placeholder="golang:1.24" />
+            <OgInput label="Test command" value={testCommand} onChange={(e) => setTestCommand(e.target.value)} placeholder="go test ./..." />
+          </div>
+        )}
         <OgInput
           label="Branches people with Deploy access may ship (optional)"
           value={deployBranches}
@@ -210,51 +276,6 @@ export function ProjectFormModal({
           placeholder={branch || "main"}
           hint={`Separate them with commas. Empty means only ${branch || "main"}; with a list, add ${branch || "main"} too if they may ship it. Manage access can ship any branch.`}
         />
-
-        {place && (<>
-        {mode === "image" && (
-          <div className="flex flex-col gap-4">
-            <OgInput
-              label="Domain (optional, local server only)"
-              value={domain}
-              onChange={(e) => setDomain(e.target.value)}
-              placeholder="api.example.com"
-            />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <OgInput label="Dockerfile" value={dockerfile} onChange={(e) => setDockerfile(e.target.value)} />
-              <OgInput label="Build context" value={context} onChange={(e) => setContext(e.target.value)} />
-            </div>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <OgInput label="Test image" value={testImage} onChange={(e) => setTestImage(e.target.value)} placeholder="golang:1.24" />
-          <OgInput label="Test command" value={testCommand} onChange={(e) => setTestCommand(e.target.value)} placeholder="go test ./..." />
-        </div>
-
-        <OgPasswordInput
-          label="GitHub token (private repos)"
-          autoComplete="off"
-          value={gitToken}
-          onChange={(e) => setGitToken(e.target.value)}
-          placeholder={project?.hasGitToken ? "•••••• saved — leave empty to keep" : "fine-grained token, read-only Contents"}
-        />
-        </>)}
-
-        {editing ? (
-          <p className="text-xs text-muted m-0">
-            Environment variables are managed one by one on the project page.
-          </p>
-        ) : (
-          <OgTextarea
-            label="Environment variables"
-            value={envText}
-            onChange={(e) => setEnvText(e.target.value)}
-            placeholder={"DATABASE_URL=postgres://app:pass@pg:5432/app\nNODE_ENV=production"}
-            className="font-mono text-[12.5px]"
-          />
-        )}
-
         <OgInput
           label="Health check URL (optional)"
           value={healthUrl}
@@ -262,21 +283,7 @@ export function ProjectFormModal({
           placeholder="https://app.example.com/healthz"
           hint="Checked every minute; you are notified after 3 failures in a row."
         />
-
-        <OgCheckbox
-          checked={autoDeploy}
-          onChange={(e) => setAutoDeploy(e.target.checked)}
-          label="Auto-deploy on push (GitHub webhook)"
-        />
-
-        {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
-        <div className="flex justify-end gap-2">
-          <OgButton variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</OgButton>
-          <OgButton variant="primary" type="submit" loading={busy}>
-            {busy ? "Saving…" : editing ? "Save" : "Create project"}
-          </OgButton>
-        </div>
-      </form>
-    </OgDialog>
+      </MoreOptions>
+    </FormPanel>
   );
 }

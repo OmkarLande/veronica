@@ -4,11 +4,11 @@ export function normServer(id?: string | null): string {
   return !id || id === "local" ? "local" : id;
 }
 
-export function normPath(p?: string | null): string {
+function normPath(p?: string | null): string {
   return String(p || "").trim().replace(/\/+$/, "");
 }
 
-export function pathBase(p?: string | null): string {
+function pathBase(p?: string | null): string {
   const n = normPath(p);
   if (!n) return "";
   const parts = n.split("/").filter(Boolean);
@@ -27,7 +27,7 @@ export function parseLabels(str?: string | null): Record<string, string> {
   return out;
 }
 
-export function normRepoSlug(url?: string | null): string {
+function normRepoSlug(url?: string | null): string {
   return String(url || "")
     .trim()
     .toLowerCase()
@@ -45,56 +45,30 @@ export function matchContainer(container: Container, serverId: string | undefine
   const composeProject = labels["com.docker.compose.project"] || "";
   const composeService = labels["com.docker.compose.service"] || "";
 
-  // 1. Match Project on same server (explicit current, vero-<name>-, compose working_dir, compose project, or <name>- prefix)
-  let project: Project | null = null;
-  for (const p of graph.projects) {
-    if (normServer(p.serverId) !== sid) continue;
-    const pLow = (p.name || "").toLowerCase();
-    if (p.current && p.current === cname) {
-      project = p;
-      break;
-    }
-    if (p.mode !== "compose" && cname.startsWith("vero-" + p.name + "-")) {
-      project = p;
-      break;
-    }
-    if (p.mode === "compose") {
-      const pDir = normPath(p.remoteDir);
-      const pBase = pathBase(pDir).toLowerCase();
-      if (composeDir && pDir && composeDir === pDir) {
-        project = p;
-        break;
-      }
-      if (composeProject) {
-        const cpLow = composeProject.toLowerCase();
-        if (cpLow === pLow || (pBase && cpLow === pBase)) {
-          project = p;
-          break;
-        }
-      }
-      // Fallback: compose stack container naming convention (<project>-<service>-<n> or <project>-<service>)
-      if (pLow && (cnameLow === pLow || cnameLow.startsWith(pLow + "-") || cnameLow.startsWith(pLow + "_"))) {
-        project = p;
-        break;
-      }
-      if (pBase && (cnameLow.startsWith(pBase + "-") || cnameLow.startsWith(pBase + "_"))) {
-        project = p;
-        break;
-      }
-    }
-  }
+  // The running container, a vero-<name>- prefix, or for compose the working dir, the compose project, then the stack's name prefix.
+  const project =
+    graph.projects.find((p) => {
+      if (normServer(p.serverId) !== sid) return false;
+      if (p.current && p.current === cname) return true;
+      if (p.mode !== "compose") return cname.startsWith("vero-" + p.name + "-");
+      const dir = normPath(p.remoteDir);
+      if (composeDir && composeDir === dir) return true;
+      const names = [(p.name || "").toLowerCase(), pathBase(dir).toLowerCase()].filter(Boolean);
+      return (
+        names.includes(composeProject.toLowerCase()) ||
+        (p.name || "").toLowerCase() === cnameLow ||
+        names.some((n) => cnameLow.startsWith(n + "-") || cnameLow.startsWith(n + "_"))
+      );
+    }) ?? null;
 
-  // 2. Match Service on same server
-  let service: Service | null = null;
-  for (const sv of graph.services) {
-    if (normServer(sv.serverId) !== sid) continue;
-    if (sv.container === cname || (composeProject && composeProject === sv.container)) {
-      service = sv;
-      break;
-    }
-  }
+  const service =
+    graph.services.find(
+      (sv) =>
+        normServer(sv.serverId) === sid &&
+        (sv.container === cname || (composeProject && composeProject === sv.container))
+    ) ?? null;
 
-  // 3. Match ALL Databases hosted by this container (1 container like stack-postgres-1 can serve multiple DBs!)
+  // One container, like stack-postgres-1, can serve several databases.
   const databases: DBConn[] = [];
   for (const db of graph.databases) {
     if (normServer(db.serverId) !== sid) continue;
@@ -107,10 +81,9 @@ export function matchContainer(container: Container, serverId: string | undefine
     }
   }
 
-  // 4. Control plane detection
   const isControlPlane = sid === "local" && /^(veronica|caddy|.*socket-proxy)/i.test(cname);
 
-  // 5. DB candidate detection when not linked yet
+  // A database image nobody has linked yet.
   let dbCandidate: "postgres" | "mysql" | null = null;
   if (databases.length === 0) {
     const img = (container.image || "").toLowerCase();

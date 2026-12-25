@@ -150,10 +150,9 @@ func (s *Server) serversFor(r *http.Request) []store.Server {
 	return visible(r, team.InfraManage, s.store.Servers(), func(store.Server) string { return "" })
 }
 
-// deploymentsFor lists the newest deployments the person can see; projectID "" means all.
-func (s *Server) deploymentsFor(r *http.Request, projectID string, limit int) []store.Deployment {
-	ds := visible(r, team.ProjectView, s.store.Deployments(projectID, 0), func(d store.Deployment) string { return d.ProjectID })
-	return ds[:min(len(ds), limit)]
+// deploymentsFor lists the deployments the person can see, newest first; projectID "" means all.
+func (s *Server) deploymentsFor(r *http.Request, projectID string) []store.Deployment {
+	return visible(r, team.ProjectView, s.store.Deployments(projectID, 0), func(d store.Deployment) string { return d.ProjectID })
 }
 
 func visible[T any](r *http.Request, p team.Perm, all []T, id func(T) string) []T {

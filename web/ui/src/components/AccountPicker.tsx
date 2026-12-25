@@ -14,7 +14,7 @@ export function useAccounts(kind: AccountKind): Account[] | null {
 }
 
 // A switcher for pages that look at one account at a time. Hidden when there is only one.
-export function AccountPicker({ kind, onChange }: { kind: AccountKind; onChange: () => void }) {
+export function AccountPicker({ kind, disabled, onChange }: { kind: AccountKind; disabled?: boolean; onChange: () => void }) {
   const accounts = useAccounts(kind);
   const st = useStreamer();
   const stored = getAccount(kind);
@@ -31,6 +31,7 @@ export function AccountPicker({ kind, onChange }: { kind: AccountKind; onChange:
     <OgSelect
       value={current}
       aria-label="Account"
+      disabled={disabled}
       onChange={(e) => {
         setAccount(kind, e.target.value);
         onChange();

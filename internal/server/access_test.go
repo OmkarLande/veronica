@@ -167,6 +167,7 @@ func TestToolsFollowTheMatrix(t *testing.T) {
 		for _, p := range people {
 			tok := s.connect(users[p.name].ID, scope)
 			tokens[p.name] = tok
+			s.h = s.Handler() // starts the request limits over: this asks more than a person would
 			seen := s.tools(tok)
 			for _, tool := range s.mcpTools() {
 				needs, ok := toolNeeds[tool.Name]

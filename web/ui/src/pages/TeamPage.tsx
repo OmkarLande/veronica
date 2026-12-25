@@ -1,20 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Mail, UserPlus, Users } from "lucide-react";
-import { OgAlert, OgBadge, OgButton, OgDialog, OgEmptyState, OgInput, OgSelect } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton, OgEmptyState, OgInput, OgMenuItem, OgMenuSeparator, OgSelect } from "@og-ui/react";
 import { AccessLevels, withLevel } from "@/components/AccessLevels";
 import { SecretCopyBox } from "@/components/EntityChips";
+import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader, SectionTitle } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import { SafeDialog } from "@/components/SafeDialog";
+import { SidePanel } from "@/components/SidePanel";
 import { accessSentence, can, LEVELS, type Things } from "@/lib/access";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
-import { askBeforeClose, keepOpen, useEscape, useLeaveGuard } from "@/lib/escape";
+import { askBeforeClose, useEscape, useLeaveGuard } from "@/lib/escape";
 import { useStreamer } from "@/lib/streamer";
 import { ago, dialogFocus, errorText } from "@/lib/utils";
 import type { DBListResp, GrantInfo, MeInfo, Person, Project, TeamInvite, TeamResp } from "@/types";
 
 const ROLES = { owner: "Owner", admin: "Admin", member: "Member" };
-const LIST = "og-surface divide-y divide-[var(--og-color-divider)] !rounded-[var(--og-radius-md)] list-none m-0 p-0";
+const LIST = "flex flex-col gap-2 list-none m-0 p-0";
+const CARD = "og-surface !rounded-[var(--og-radius-md)] flex flex-wrap items-center gap-3 p-3";
 
 function summary(role: string, grants: GrantInfo[], things: Things): string {
   if (role !== "member") return "Everything";
@@ -69,8 +73,76 @@ export function TeamPage({ me, refreshKey, onToast }: { me: MeInfo; refreshKey: 
     void load();
   };
 
-  if (err) return <OgAlert variant="danger" role="alert" title="Could not load the team">{err}</OgAlert>;
-  if (!team) return <PageSkeleton cards={2} />;
+  const reset = async (p: Person) => {
+    const { confirmed, checked } = await confirmDialog({
+      title: `Create a reset link for ${p.username}?`,
+      description: "They choose a new password with it, which signs them out everywhere else. Until then the old password keeps working.",
+      checkbox: p.twoFactor ? { label: "They lost their phone too: turn off two-factor login" } : undefined,
+      confirmLabel: "Create link",
+    });
+    if (!confirmed) return;
+    try {
+      const { token } = await api<{ token: string }>("POST", `/api/team/members/${p.id}/reset`, { twoFactor: checked });
+      setLink({ name: p.username, token, reset: true });
+    } catch (ex) {
+      onToast(errorText(ex), true);
+    }
+    void load();
+  };
+
+  const setDisabled = async (p: Person, disabled: boolean) => {
+    if (disabled) {
+      const { confirmed } = await confirmDialog({
+        title: `Disable ${p.username}?`,
+        description: "They are signed out at once and can't sign in. Claude and other apps they connected are disconnected. You can turn the account back on later.",
+        confirmLabel: "Disable",
+        variant: "danger",
+      });
+      if (!confirmed) return;
+    }
+    try {
+      await api("PUT", `/api/team/members/${p.id}`, { ...p, disabled });
+      onToast(`${p.username} is ${disabled ? "disabled" : "active again"}`);
+    } catch (ex) {
+      onToast(errorText(ex), true);
+    }
+    void load();
+  };
+
+  const remove = async (p: Person) => {
+    const { confirmed } = await confirmDialog({
+      title: `Remove ${p.username}?`,
+      description: "They are signed out at once, and Claude and other apps they connected are disconnected. The account is deleted; what they did stays in the audit log.",
+      confirmLabel: "Remove",
+      variant: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      await api("DELETE", `/api/team/members/${p.id}`);
+      onToast(`Removed ${p.username}`);
+    } catch (ex) {
+      onToast(errorText(ex), true);
+    }
+    void load();
+  };
+
+  if (!team) {
+    if (!err) return <PageSkeleton rows={4} />;
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader title="Team" breadcrumbs={[{ label: "Settings", href: "#/settings" }, { label: "Team" }]} />
+        <OgEmptyState
+          title="Couldn't load the team"
+          description={err}
+          actions={
+            <OgButton variant="primary" onClick={() => { setErr(""); void load(); }}>
+              Try again
+            </OgButton>
+          }
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -86,11 +158,13 @@ export function TeamPage({ me, refreshKey, onToast }: { me: MeInfo; refreshKey: 
         }
       />
 
+      {err && <OgAlert variant="danger" role="alert" title="Couldn't refresh the team">{err}</OgAlert>}
+
       <section className="flex flex-col gap-3">
         <SectionTitle icon={<Users className="w-3.5 h-3.5 text-arc" />}>People</SectionTitle>
         <ul className={LIST}>
           {team.people.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-center gap-3 p-3">
+            <li key={p.id} className={CARD}>
               <div className="min-w-0 flex-1 basis-60">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-sm">{st.user(p.username)}</span>
@@ -104,9 +178,19 @@ export function TeamPage({ me, refreshKey, onToast }: { me: MeInfo; refreshKey: 
                 <div className="text-xs text-muted">{p.lastSeenAt.startsWith("0001") ? "Never signed in" : `Last seen ${ago(p.lastSeenAt)}`}</div>
               </div>
               {p.canChange && (
-                <OgButton size="sm" aria-label={`Manage ${p.username}`} onClick={() => setOpen(p)}>
-                  Manage
-                </OgButton>
+                <div className="flex items-center gap-2">
+                  <OgButton size="sm" aria-label={`Edit access for ${st.user(p.username)}`} onClick={() => setOpen(p)}>
+                    Edit access
+                  </OgButton>
+                  <MoreMenu size="sm" label={`More actions for ${st.user(p.username)}`}>
+                    {!p.disabled && <OgMenuItem onClick={() => void reset(p)}>Create reset link</OgMenuItem>}
+                    <OgMenuItem onClick={() => void setDisabled(p, !p.disabled)}>{p.disabled ? "Turn back on" : "Disable"}</OgMenuItem>
+                    <OgMenuSeparator />
+                    <OgMenuItem danger onClick={() => void remove(p)}>
+                      Remove
+                    </OgMenuItem>
+                  </MoreMenu>
+                </div>
               )}
             </li>
           ))}
@@ -120,7 +204,7 @@ export function TeamPage({ me, refreshKey, onToast }: { me: MeInfo; refreshKey: 
         ) : (
           <ul className={LIST}>
             {team.invites.map((i) => (
-              <li key={i.id} className="flex flex-wrap items-center gap-3 p-3">
+              <li key={i.id} className={CARD}>
                 <div className="min-w-0 flex-1 basis-60">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-sm">{i.name}</span>
@@ -135,7 +219,7 @@ export function TeamPage({ me, refreshKey, onToast }: { me: MeInfo; refreshKey: 
                 </div>
                 {i.canCancel && (
                   <OgButton size="sm" aria-label={`Cancel the link for ${i.name}`} onClick={() => void cancel(i)}>
-                    Cancel
+                    Cancel link
                   </OgButton>
                 )}
               </li>
@@ -145,36 +229,35 @@ export function TeamPage({ me, refreshKey, onToast }: { me: MeInfo; refreshKey: 
       </section>
 
       {open && (
-        <PersonDialog
+        <PersonPanel
           key={open === "new" ? "new" : open.id}
           person={open === "new" ? null : open}
           things={things}
           onClose={() => setOpen(null)}
-          onDone={(text, l) => {
+          onDone={(l) => {
             setOpen(null);
-            if (text) onToast(text);
-            if (l) setLink(l);
+            if (l) setLink({ ...l, reset: false });
+            else onToast(`Saved ${(open as Person).username}`);
             void load();
           }}
         />
       )}
       {link && (
-        <OgDialog open onOpenChange={(o) => !o && setLink(null)} title={link.reset ? `Reset link for ${link.name}` : `Invite for ${link.name}`}>
+        <SafeDialog open sticky onOpenChange={(o) => !o && setLink(null)} title={link.reset ? `Reset link for ${link.name}` : `Invite for ${link.name}`} footer={<OgButton variant="primary" onClick={() => setLink(null)}>Done</OgButton>}>
           <div className="flex flex-col gap-4">
             <p className="text-sm m-0">
               Send this link to {link.name} yourself. It works once, for 72 hours, and you can't see it again after closing this. Anyone who has the link can use it.
             </p>
             <SecretCopyBox value={`${location.origin}/#/join/${link.token}`} onCopied={() => onToast("Link copied")} />
-            <OgButton variant="primary" className="self-end" onClick={() => setLink(null)}>Done</OgButton>
           </div>
-        </OgDialog>
+        </SafeDialog>
       )}
     </div>
   );
 }
 
 /** Invite someone, or change what they can reach. */
-function PersonDialog({
+function PersonPanel({
   person,
   things,
   onClose,
@@ -183,7 +266,7 @@ function PersonDialog({
   person: Person | null;
   things: Things;
   onClose: () => void;
-  onDone: (toast: string, link?: { name: string; token: string; reset: boolean }) => void;
+  onDone: (invite?: { name: string; token: string }) => void;
 }) {
   const confirmDialog = useConfirm();
   const [name, setName] = useState("");
@@ -192,116 +275,66 @@ function PersonDialog({
   const [grants, setGrants] = useState<GrantInfo[]>(person?.grants ?? []);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const url = person && `/api/team/members/${person.id}`;
-  const form = useRef<HTMLFormElement | null>(null);
 
   const access = (r: string, gs: GrantInfo[]) => (r === "member" ? gs.map((g) => `${g.kind} ${g.id} ${g.level}`).sort().join() : r);
   const dirty = !!name.trim() || email.trim() !== (person?.email ?? "") || access(role, grants) !== access(person?.role ?? "member", person?.grants ?? []);
 
-  /** Asks before unsaved changes are lost. */
-  const mayDiscard = async () => {
-    if (!dirty) return true;
-    const { confirmed } = await confirmDialog({
-      title: "Discard your changes?",
-      description: person ? `What ${person.username} can reach stays as it was.` : "No link has been created yet.",
-      confirmLabel: "Discard",
-      cancelLabel: "Keep editing",
-      variant: "danger",
-    });
-    return confirmed;
-  };
   const close = async () => {
     if (busy) return;
-    if (await mayDiscard()) onClose();
-    else keepOpen(form.current);
+    if (dirty) {
+      const { confirmed } = await confirmDialog({
+        title: "Discard your changes?",
+        description: person ? `What ${person.username} can reach stays as it was.` : "No link has been created yet.",
+        confirmLabel: "Discard",
+        cancelLabel: "Keep editing",
+        variant: "danger",
+      });
+      if (!confirmed) return;
+    }
+    onClose();
   };
   // While busy the password check may be open on top, and Escape belongs to that.
   useEscape(busy ? null : () => void close());
 
   useLeaveGuard(dirty, () => void close());
 
-  const run = async (fn: () => Promise<void>) => {
+  const save = async () => {
     setBusy(true);
     setErr("");
     try {
-      await fn();
+      if (person) {
+        await api("PUT", `/api/team/members/${person.id}`, { ...person, email, role, grants });
+        return onDone();
+      }
+      const { token } = await api<{ token: string }>("POST", "/api/team/invites", { name, email, role, grants });
+      onDone({ name: name.trim(), token });
     } catch (ex) {
       setErr(errorText(ex));
       setBusy(false);
     }
   };
 
-  const save = () =>
-    run(async () => {
-      if (person) {
-        await api("PUT", url!, { ...person, email, role, grants });
-        return onDone(`Saved ${person.username}`);
-      }
-      const { token } = await api<{ token: string }>("POST", "/api/team/invites", { name, email, role, grants });
-      onDone("", { name: name.trim(), token, reset: false });
-    });
-
-  const reset = async () => {
-    if (!(await mayDiscard())) return;
-    const { confirmed, checked } = await confirmDialog({
-      title: `Create a reset link for ${person!.username}?`,
-      description: "They choose a new password with it, which signs them out everywhere else. Until then the old password keeps working.",
-      checkbox: person!.twoFactor ? { label: "They lost their phone too: turn off two-factor login" } : undefined,
-      confirmLabel: "Create link",
-    });
-    if (!confirmed) return;
-    await run(async () => {
-      const { token } = await api<{ token: string }>("POST", `${url}/reset`, { twoFactor: checked });
-      onDone("", { name: person!.username, token, reset: true });
-    });
-  };
-
-  const setDisabled = async (disabled: boolean) => {
-    if (!(await mayDiscard())) return;
-    if (disabled) {
-      const { confirmed } = await confirmDialog({
-        title: `Disable ${person!.username}?`,
-        description: "They are signed out at once and can't sign in. Claude and other apps they connected are disconnected. You can turn the account back on later.",
-        confirmLabel: "Disable",
-        variant: "danger",
-      });
-      if (!confirmed) return;
-    }
-    await run(async () => {
-      await api("PUT", url!, { ...person, disabled });
-      onDone(`${person!.username} is ${disabled ? "disabled" : "active again"}`);
-    });
-  };
-
-  const remove = async () => {
-    const { confirmed } = await confirmDialog({
-      title: `Remove ${person!.username}?`,
-      description: "They are signed out at once, and Claude and other apps they connected are disconnected. The account is deleted; what they did stays in the audit log.",
-      confirmLabel: "Remove",
-      variant: "danger",
-    });
-    if (!confirmed) return;
-    await run(async () => {
-      await api("DELETE", url!);
-      onDone(`Removed ${person!.username}`);
-    });
-  };
-
   const rows = (kind: GrantInfo["kind"]) =>
     things[kind].map((t) => ({ id: t.id, name: t.name, level: grants.find((g) => g.kind === kind && g.id === t.id)?.level ?? "" }));
 
   return (
-    <OgDialog
+    <SidePanel
       open
+      isForm
       {...askBeforeClose(() => void close())}
-      title={person ? person.username : "Invite person"}
-      className="og-dialog--lg"
+      title={person ? `Access for ${person.username}` : "Invite person"}
+      footer={
+        <>
+          <OgButton variant="ghost" data-og-close="" disabled={busy}>Cancel</OgButton>
+          <OgButton variant="primary" type="submit" form="person-form" loading={busy}>{person ? "Save access" : "Create link"}</OgButton>
+        </>
+      }
     >
       <form
-        ref={form}
+        id="person-form"
         onSubmit={(e) => {
           e.preventDefault();
-          void save();
+          if (!busy) void save();
         }}
         className="flex flex-col gap-4"
       >
@@ -321,6 +354,9 @@ function PersonDialog({
         </OgSelect>
         {role === "member" && (
           <>
+            {things.project.length + things.database.length === 0 && (
+              <p className="text-sm text-muted m-0">There are no projects or databases to give access to yet. You can do that here once you add some.</p>
+            )}
             {things.project.length > 0 && (
               <fieldset className="flex flex-col gap-2 border-0 m-0 p-0 min-w-0">
                 <legend className="text-sm font-medium pb-1">Projects</legend>
@@ -339,18 +375,7 @@ function PersonDialog({
         )}
         <p className="text-sm m-0 break-words" aria-live="polite">{accessSentence(person?.username ?? name, role, grants, things)}</p>
         {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
-        <div className="flex justify-end gap-2">
-          <OgButton disabled={busy} onClick={() => void close()}>Cancel</OgButton>
-          <OgButton variant="primary" type="submit" loading={busy}>{person ? "Save access" : "Create link"}</OgButton>
-        </div>
-        {person && (
-          <div className="flex flex-wrap gap-2 border-t border-[var(--og-color-divider)] pt-4">
-            {!person.disabled && <OgButton size="sm" disabled={busy} onClick={() => void reset()}>Create reset link</OgButton>}
-            <OgButton size="sm" disabled={busy} onClick={() => void setDisabled(!person.disabled)}>{person.disabled ? "Turn back on" : "Disable"}</OgButton>
-            <OgButton size="sm" variant="danger" className="ml-auto" disabled={busy} onClick={() => void remove()}>Remove</OgButton>
-          </div>
-        )}
       </form>
-    </OgDialog>
+    </SidePanel>
   );
 }

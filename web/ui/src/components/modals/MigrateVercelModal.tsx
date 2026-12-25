@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Lock, Rocket } from "lucide-react";
-import { OgAlert, OgBadge, OgButton, OgDialog, OgInput, OgSelect } from "@og-ui/react";
+import { AlertTriangle, Lock } from "lucide-react";
+import { OgBadge, OgButton, OgInput, OgSelect } from "@og-ui/react";
+import { FormPanel, FormSection } from "@/components/FormPanel";
+import { ListSkeleton } from "@/components/ListSkeleton";
+import { LoadError } from "@/components/LoadError";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
-import { PageSkeleton } from "@/components/PageSkeleton";
 import { api, loadTopology } from "@/lib/api";
+import { errorText } from "@/lib/utils";
 import type { Deployment, Project, ServerItem, VercelMigrationPlan } from "@/types";
 
 const PRESET_LABEL: Record<string, string> = {
@@ -28,6 +31,7 @@ export function MigrateVercelModal({
   const [plan, setPlan] = useState<VercelMigrationPlan | null>(null);
   const [servers, setServers] = useState<ServerItem[]>([]);
   const [err, setErr] = useState("");
+  const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
 
   const [name, setName] = useState("");
@@ -64,10 +68,10 @@ export function MigrateVercelModal({
         setSecrets({});
       })
       .catch((ex) => {
-        if (!ctrl.signal.aborted) setErr(ex instanceof Error ? ex.message : String(ex));
+        if (!ctrl.signal.aborted) setErr(errorText(ex));
       });
     return () => ctrl.abort();
-  }, [open, pid]);
+  }, [open, pid, retry]);
 
   const isLocal = !serverId || serverId === "local";
 
@@ -95,35 +99,51 @@ export function MigrateVercelModal({
       );
       const miss = r.missingEnv.length ? ` · still missing: ${r.missingEnv.join(", ")}` : "";
       onToast(`Created ${r.project.name} with ${r.copiedEnv} env vars${miss}`, r.missingEnv.length > 0);
-      if (deployNow) {
+      onOpenChange(false);
+      location.hash = `#/projects/${r.project.id}`;
+      if (!deployNow) return;
+      // The project exists by now, so a failed start is reported there instead of offering to create it again
+      try {
         const d = await api<Deployment>("POST", `/api/projects/${r.project.id}/deploy`, {});
         location.hash = `#/deployments/${d.id}`;
-      } else {
-        location.hash = `#/projects/${r.project.id}`;
+      } catch (ex) {
+        onToast(`The project was created, but the deploy did not start: ${errorText(ex)}`, true);
       }
-      onOpenChange(false);
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : String(ex));
+      setErr(errorText(ex));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <OgDialog
+    <FormPanel
       open={open}
-      onOpenChange={(o) => !busy && onOpenChange(o)}
-      onCancel={(e) => {
-        if (busy) e.preventDefault();
-      }}
-      title={`Migrate to VPS · ${plan?.name || ""}`}
-      className="og-dialog--wide"
+      onClose={() => onOpenChange(false)}
+      title={plan ? `Move ${plan.name} to your server` : "Move to your server"}
+      submitLabel="Create and deploy"
+      submitDisabled={!plan || !name.trim()}
+      busy={busy}
+      error={plan ? err : undefined}
+      onSubmit={() => migrate(true)}
+      actions={plan && <OgButton onClick={() => migrate(false)} disabled={busy || !name.trim()}>Create only</OgButton>}
     >
       {!plan ? (
-        err ? <OgAlert variant="danger">{err}</OgAlert> : <PageSkeleton cards={2} />
+        err ? (
+          <LoadError
+            title="Could not read the Vercel project"
+            error={err}
+            onRetry={() => setRetry((n) => n + 1)}
+          />
+        ) : (
+          <ListSkeleton rows={6} />
+        )
       ) : (
-        <div className="flex flex-col gap-4">
-          <div className="og-surface og-surface--inset grid grid-cols-2 md:grid-cols-4 gap-3 rounded-xl border border-border px-3 py-3 text-xs">
+        <>
+          <p className="text-xs text-muted">
+            Nothing changes on Vercel. Once the new deploy works, point DNS at your server, then pause the Vercel project.
+          </p>
+          <div className="og-surface og-surface--inset grid grid-cols-2 gap-3 rounded-xl border border-border px-3 py-3 text-xs">
             <Info label="Framework" value={plan.framework || "none"} />
             <Info label="Repo" value={plan.repo || "—"} mono />
             <Info label="Root directory" value={plan.rootDirectory || "/"} mono />
@@ -135,7 +155,7 @@ export function MigrateVercelModal({
           </div>
 
           {plan.warnings.length > 0 && (
-            <ul className="m-0 pl-0 list-none space-y-2">
+            <ul className="m-0 pl-0 list-none flex flex-col gap-2">
               {plan.warnings.map((w) => (
                 <li key={w} className="flex gap-2 text-xs text-gold">
                   <span className="h-[1lh] flex items-center shrink-0"><AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" /></span>
@@ -145,14 +165,19 @@ export function MigrateVercelModal({
             </ul>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <FormSection title="New project">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <OgInput label="Veronica project name" value={name} onChange={(e) => setName(e.target.value)} placeholder="my-site" />
             <OgSelect label="Server" value={serverId} onChange={(e) => setServerId(e.target.value)}>
-              {servers.map((s) => (
+              {servers.length ? servers.map((s) => (
                 <option key={s.id} value={s.local ? "local" : s.id}>
                   {s.local ? "local (Veronica's server, Caddy + HTTPS)" : `${s.name} · ${s.user}@${s.host}`}
                 </option>
-              ))}
+              )) : (
+                <option value={serverId || "local"}>
+                  {!serverId || serverId === "local" ? "local (Veronica's server, Caddy + HTTPS)" : serverId}
+                </option>
+              )}
             </OgSelect>
             <OgSelect
               label="How to build"
@@ -166,7 +191,7 @@ export function MigrateVercelModal({
                 <option key={p} value={p}>{PRESET_LABEL[p]}</option>
               ))}
             </OgSelect>
-            <OgInput label="Port the app listens on" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} placeholder="3000" />
+            <OgInput inputMode="numeric" label="Port the app listens on" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} placeholder="3000" />
             <OgInput label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)} />
             <OgInput
               label={isLocal ? "Domain (routed by Veronica's Caddy)" : "Domain (route it with that server's proxy)"}
@@ -180,11 +205,12 @@ export function MigrateVercelModal({
               <OgInput label="Build output folder" value={outputDir} onChange={(e) => setOutputDir(e.target.value)} placeholder="dist" className="font-mono text-xs" />
             )}
           </div>
+          </FormSection>
 
-          <div className="flex flex-col gap-3">
-            <div className="text-xs uppercase tracking-wider text-muted">
-              Environment (production) · {plan.env.length} vars · copied server-side, values never shown
-            </div>
+          <FormSection title="Environment variables">
+            <p className="text-xs text-muted">
+              {plan.env.length} production variables, copied from server to server. Their values are never shown.
+            </p>
             <div className="flex flex-wrap gap-2">
               {plan.env.map((e) => (
                 <OgBadge key={e.key} variant={e.readable ? undefined : "warning"}>
@@ -209,22 +235,10 @@ export function MigrateVercelModal({
                 ))}
               </div>
             )}
-          </div>
-
-          {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
-          <p className="text-xs text-muted m-0">
-            Nothing changes on Vercel. Once the new deploy works, point DNS at the VPS, then pause the Vercel project.
-          </p>
-          <div className="flex justify-end gap-2">
-            <OgButton onClick={() => migrate(false)} disabled={busy || !name.trim()}>Create project</OgButton>
-            <OgButton variant="primary" onClick={() => migrate(true)} disabled={!name.trim()} loading={busy}>
-              {!busy && <Rocket className="w-3.5 h-3.5" aria-hidden="true" />}
-              Create &amp; deploy
-            </OgButton>
-          </div>
-        </div>
+          </FormSection>
+        </>
       )}
-    </OgDialog>
+    </FormPanel>
   );
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { OgButton, OgDialog } from "@og-ui/react";
+import { OgButton } from "@og-ui/react";
 import { OgPasswordInput } from "@/components/OgPasswordInput";
+import { SafeDialog } from "@/components/SafeDialog";
 import { api, setPasswordPrompt } from "@/lib/api";
 import { dialogFocus, errorText } from "@/lib/utils";
 
@@ -32,6 +33,7 @@ export function PasswordCheck() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setErr("");
     try {
@@ -46,7 +48,7 @@ export function PasswordCheck() {
 
   if (!open) return null;
   return (
-    <OgDialog open onOpenChange={(o) => !o && finish(false)} title="Enter your password">
+    <SafeDialog open busy={busy} onOpenChange={(o) => !o && finish(false)} title="Enter your password">
       <form onSubmit={submit} className="flex flex-col gap-4">
         <p className="text-sm text-muted m-0">This change affects who can sign in, so Veronica checks that it's you.</p>
         <OgPasswordInput
@@ -59,10 +61,10 @@ export function PasswordCheck() {
           error={err || undefined}
         />
         <div className="flex justify-end gap-2">
-          <OgButton type="button" onClick={() => finish(false)}>Cancel</OgButton>
+          <OgButton type="button" variant="ghost" disabled={busy} onClick={() => finish(false)}>Cancel</OgButton>
           <OgButton type="submit" variant="primary" loading={busy}>Continue</OgButton>
         </div>
       </form>
-    </OgDialog>
+    </SafeDialog>
   );
 }

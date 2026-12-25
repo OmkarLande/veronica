@@ -156,7 +156,7 @@ func (s *Server) Handler() http.Handler {
 
 	// public
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
-	mux.HandleFunc("POST /hooks/github/{id}", s.githubHook)
+	mux.HandleFunc("POST /hooks/github/{id}", perIP(600, time.Minute, s.githubHook))
 	mux.HandleFunc("GET /s/{token}", s.shareDownload) // Veronica share links
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
@@ -212,7 +212,7 @@ func (s *Server) Handler() http.Handler {
 
 	// MCP + OAuth (machine-facing; also exposed on the hooks domain)
 	s.registerOAuth(mux)
-	mux.HandleFunc("/mcp", s.mcpHandler)
+	mux.HandleFunc("/mcp", perIP(600, time.Minute, s.mcpHandler))
 
 	// dashboard (static SPA)
 	static := http.FileServerFS(s.web)

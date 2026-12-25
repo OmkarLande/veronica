@@ -47,8 +47,8 @@ func (s *Server) registerOAuth(mux *http.ServeMux) {
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server", s.authServerMeta)
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server/{rest...}", s.authServerMeta)
 	mux.HandleFunc("GET /.well-known/openid-configuration", s.authServerMeta)
-	mux.HandleFunc("POST /oauth/register", s.oauthRegister)
-	mux.HandleFunc("POST /oauth/token", s.oauthToken)
+	mux.HandleFunc("POST /oauth/register", perIP(20, time.Hour, s.oauthRegister))
+	mux.HandleFunc("POST /oauth/token", perIP(120, time.Minute, s.oauthToken))
 	mux.HandleFunc("GET /oauth/authorize", s.oauthAuthorizePage)
 	mux.HandleFunc("POST /oauth/authorize", s.oauthAuthorizeSubmit)
 }

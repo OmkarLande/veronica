@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { OgButton, OgDialog, OgKbd, useOgTheme } from "@og-ui/react";
+import { OgButton, OgDialog, OgKbd, OgMenuItem, OgMenuSeparator, useOgTheme } from "@og-ui/react";
 import {
   Box,
   Cloud,
@@ -25,7 +25,10 @@ import { isAdmin } from "@/lib/access";
 import { pulseElement } from "@/lib/motion";
 import { useStreamer } from "@/lib/streamer";
 import { cn, storage } from "@/lib/utils";
+import { MoreMenu } from "./MoreMenu";
 import { BrandIcon } from "./TechIcon";
+
+const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 
 export type NavKey =
   | "home"
@@ -118,10 +121,8 @@ export function Topbar({
 
         <div className="og-navbar__actions shrink-0">
           {admin && <OgButton
-            variant="primary"
             size="sm"
             icon
-            shine
             onClick={onNewProject}
             title="New project (C then P)"
             aria-label="New project"
@@ -138,7 +139,7 @@ export function Topbar({
           >
             <Search className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline-flex xl:hidden 2xl:inline-flex items-center gap-1">
-              <OgKbd className="!font-sans">⌘</OgKbd>
+              <OgKbd className="!font-sans">{MOD_KEY}</OgKbd>
               <OgKbd>K</OgKbd>
             </span>
           </OgButton>
@@ -175,44 +176,6 @@ export function Topbar({
             {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </OgButton>
 
-          <OgButton
-            variant="ghost"
-            size="sm"
-            icon
-            onClick={onOpenShortcuts}
-            title="Keyboard shortcuts (?)"
-            aria-label="Keyboard shortcuts"
-            className="hidden sm:inline-flex"
-          >
-            <Keyboard className="w-4 h-4" />
-          </OgButton>
-
-          <a
-            href="#/home"
-            title="Home / Product overview (G then H)"
-            aria-label="Home page"
-            aria-current={activeNav === "home" ? "page" : undefined}
-            className={cn(
-              "hidden sm:inline-flex og-button og-button--sm og-button--icon",
-              activeNav === "home" ? "border-[var(--og-color-accent)]" : "og-button--ghost"
-            )}
-          >
-            <Home className="w-4 h-4" />
-          </a>
-
-          {admin && <a
-            href="#/audit"
-            title="Audit log (G then A)"
-            aria-label="Audit log"
-            aria-current={activeNav === "audit" ? "page" : undefined}
-            className={cn(
-              "hidden sm:inline-flex og-button og-button--sm og-button--icon",
-              activeNav === "audit" ? "border-[var(--og-color-accent)]" : "og-button--ghost"
-            )}
-          >
-            <History className="w-4 h-4" />
-          </a>}
-
           <a
             href="#/settings"
             title="Settings (G then ,)"
@@ -230,17 +193,29 @@ export function Topbar({
             {st.user(user)}
           </span>
 
-          <OgButton
-            variant="ghost"
-            size="sm"
-            icon
-            onClick={onLogout}
-            title="Log out"
-            aria-label="Log out"
-            className="hidden sm:inline-flex hover:!text-[var(--og-color-danger)]"
-          >
-            <LogOut className="w-4 h-4" />
-          </OgButton>
+          <span className="hidden xl:inline-flex">
+            <MoreMenu label="More pages and log out" size="sm">
+              <OgMenuItem onClick={() => (location.hash = "#/home")}>
+                <Home className="w-4 h-4" aria-hidden="true" />
+                Home
+              </OgMenuItem>
+              {admin && (
+                <OgMenuItem onClick={() => (location.hash = "#/audit")}>
+                  <History className="w-4 h-4" aria-hidden="true" />
+                  Audit log
+                </OgMenuItem>
+              )}
+              <OgMenuItem onClick={onOpenShortcuts}>
+                <Keyboard className="w-4 h-4" aria-hidden="true" />
+                Keyboard shortcuts
+              </OgMenuItem>
+              <OgMenuSeparator />
+              <OgMenuItem onClick={onLogout}>
+                <LogOut className="w-4 h-4" aria-hidden="true" />
+                Log out
+              </OgMenuItem>
+            </MoreMenu>
+          </span>
 
           <OgButton
             size="sm"
@@ -309,7 +284,6 @@ export function Topbar({
           </button>
           <div className="pt-3 flex flex-col">
             <OgButton
-              variant="danger"
               onClick={() => {
                 setDrawerOpen(false);
                 onLogout();

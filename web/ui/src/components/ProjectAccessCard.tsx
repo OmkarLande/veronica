@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Users } from "lucide-react";
-import { OgAlert, OgCard, OgEmptyState, OgSkeleton } from "@og-ui/react";
+import { OgAlert, OgButton, OgCard, OgEmptyState, OgSkeleton } from "@og-ui/react";
 import { AccessLevels, withLevel } from "@/components/AccessLevels";
 import { SectionTitle } from "@/components/PageHeader";
 import { api } from "@/lib/api";
@@ -15,7 +15,10 @@ export function ProjectAccessCard({ projectId, onToast }: { projectId: string; o
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => api<TeamResp>("GET", "/api/team").then(setTeam, (ex) => setErr(errorText(ex))), []);
+  const load = useCallback(() => api<TeamResp>("GET", "/api/team").then((t) => {
+    setTeam(t);
+    setErr("");
+  }, (ex) => setErr(errorText(ex))), []);
   useEffect(() => void load(), [load]);
 
   const members = (team?.people ?? []).filter((p) => p.role === "member");
@@ -38,7 +41,12 @@ export function ProjectAccessCard({ projectId, onToast }: { projectId: string; o
       <OgCard>
         <div className="flex flex-col gap-3">
           {err ? (
-            <OgAlert variant="danger" role="alert">{err}</OgAlert>
+            <OgAlert variant="danger" role="alert" title="Could not load who has access">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="min-w-0 break-words">{err}</span>
+                <OgButton size="sm" onClick={() => void load()}>Retry</OgButton>
+              </div>
+            </OgAlert>
           ) : !team ? (
             <OgSkeleton shape="text" className="w-40" />
           ) : members.length === 0 ? (

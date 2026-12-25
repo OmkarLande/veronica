@@ -1,10 +1,11 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { OgButton, OgCard, OgEmptyState, OgKbd, OgSkeleton, OgSurface, useOgToast } from "@og-ui/react";
 import { CommandPalette } from "@/components/CommandPalette";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PasswordCheck } from "@/components/PasswordCheck";
 import { Topbar, type NavKey } from "@/components/Topbar";
 import { isAdmin, setAccess } from "@/lib/access";
-import { api, loadTopology, setUnauthorizedHandler } from "@/lib/api";
+import { api, clearTopology, latestGate, loadTopology, setUnauthorizedHandler } from "@/lib/api";
 import { lazyModal, lazyNamed } from "@/lib/lazy";
 import { isEditableTarget } from "@/lib/shortcuts";
 import { useRouteMotion } from "@/lib/motion";
@@ -45,7 +46,7 @@ const HomePage = lazyNamed(() => import("@/pages/HomePage"), "HomePage");
 const JoinPage = lazyNamed(() => import("@/pages/JoinPage"), "JoinPage");
 const LoginPage = lazyNamed(() => import("@/pages/LoginPage"), "LoginPage");
 
-const PAGES: Record<string, { preload: () => Promise<unknown> }> = {
+const PAGES: Record<string, { preload: () => Promise<boolean> }> = {
   home: HomePage,
   join: JoinPage,
   login: LoginPage,
@@ -70,6 +71,7 @@ const PAGES: Record<string, { preload: () => Promise<unknown> }> = {
 const MODALS = [AddServerModal, BuildModal, ConnectDbContainerModal, DatabaseFormModal, InstallServiceModal, LogsModal, ProjectFormModal, ShortcutsModal, WebhookModal];
 
 const LANDING_TITLE = typeof document === "undefined" ? "" : document.title;
+const EMPTY_GRAPH: TopologyGraph = { servers: [], projects: [], services: [], databases: [] };
 
 function parseRoute(hash: string): { nav: NavKey; page: string; param?: string } {
   const [path, qs = ""] = (hash.replace(/^#/, "") || "/").split("?");
@@ -111,7 +113,7 @@ const MEMBER_PAGES = ["home", "login", "join", "overview", "projects", "project"
 const wasSignedIn = () => storage.get("veronica.signedIn", false);
 
 /** Fetches the code for the first screen while the sign-in check runs. */
-export function preloadFirstPage() {
+export function preloadFirstPage(): Promise<boolean> {
   if (prerendered) return HomePage.preload();
   const { page } = parseRoute(location.hash);
   return PAGES[wasSignedIn() || page === "join" ? page : "login"].preload();
@@ -138,7 +140,8 @@ export function App() {
   const ogToast = useOgToast();
   const streamer = useStreamer();
 
-  const [graph, setGraph] = useState<TopologyGraph>({ servers: [], projects: [], services: [], databases: [] });
+  const [graph, setGraph] = useState<TopologyGraph>(EMPTY_GRAPH);
+  const graphGate = useRef(latestGate());
   const [cmdOpen, setCmdOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [chord, setChord] = useState<"G" | "C" | null>(null);
@@ -174,9 +177,20 @@ export function App() {
 
   const bumpRefresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
+  const clearSession = useCallback(() => {
+    graphGate.current.cancel();
+    clearTopology();
+    setAccess(null);
+    setMe(null);
+    setGraph(EMPTY_GRAPH);
+  }, []);
+
   const syncGraph = useCallback(() => {
+    const isCurrent = graphGate.current.next();
     loadTopology()
-      .then((t) => setGraph(t.graph))
+      .then((t) => {
+        if (isCurrent()) setGraph(t.graph);
+      })
       .catch(() => {});
   }, []);
 
@@ -190,21 +204,31 @@ export function App() {
       // Signed in last time: ask for the account at once. An expired session is just a 401.
       const signedIn = wasSignedIn() || (await api<{ signedIn: boolean }>("GET", "/api/session")).signedIn;
       const m = signedIn ? await api<MeInfo>("GET", "/api/me") : null;
-      setMe(m);
-      setAccess(m); // syncGraph asks before the next render
-      if (m && !m.mustSetUp2fa) syncGraph();
+      if (!m) {
+        clearSession();
+      } else {
+        setMe(m);
+        setAccess(m); // syncGraph asks before the next render
+        if (m.mustSetUp2fa) {
+          graphGate.current.cancel();
+          clearTopology();
+          setGraph(EMPTY_GRAPH);
+        } else {
+          syncGraph();
+        }
+      }
     } catch {
-      setMe(null);
+      clearSession();
     } finally {
       prerenderSettled();
       setCheckingAuth(false);
     }
-  }, [syncGraph]);
+  }, [clearSession, syncGraph]);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => setMe(null));
+    setUnauthorizedHandler(clearSession);
     boot();
-  }, [boot]);
+  }, [boot, clearSession]);
 
   useEffect(() => {
     const onHash = () => setHash(location.hash || "#/");
@@ -446,8 +470,9 @@ export function App() {
   }, [publicPage, current.page, me]);
 
   const logout = async () => {
+    graphGate.current.cancel();
     await api("POST", "/api/logout").catch(() => {});
-    setMe(null);
+    clearSession();
   };
 
   useEffect(() => {
@@ -465,7 +490,7 @@ export function App() {
           token={current.param}
           onDone={(signedIn) => {
             location.hash = signedIn ? "#/" : "#/login";
-            if (!signedIn) setMe(null);
+            if (!signedIn) clearSession();
             void boot();
           }}
         />
@@ -484,7 +509,7 @@ export function App() {
         />
       );
       // The prerendered HTML hydrates in one go; behind a Suspense boundary it would wait for idle time.
-      return prerendered ? home : <Suspense fallback={splash}>{home}</Suspense>;
+      return prerendered && HomePage.isLoaded() ? home : <Suspense fallback={splash}>{home}</Suspense>;
     }
     return (
       <Suspense fallback={splash}>
@@ -566,6 +591,7 @@ export function App() {
       />
 
       <main ref={mainRef} tabIndex={-1} className="w-full min-w-0 outline-none">
+        <ErrorBoundary resetKey={`${current.page}:${current.param ?? ""}`}>
         <Suspense fallback={<OgSkeleton shape="text" className="w-40" />}>
         {!MEMBER_PAGES.includes(current.page) && !isAdmin() ? (
           <OgEmptyState title="No access" description="Only admins can open this page." actions={<a href="#/" className="og-button">Go to Overview</a>} />
@@ -667,6 +693,7 @@ export function App() {
         {current.page === "team" && <TeamPage me={me} refreshKey={refreshKey} onToast={toast} />}
         </>)}
         </Suspense>
+        </ErrorBoundary>
       </main>
 
       <PasswordCheck />

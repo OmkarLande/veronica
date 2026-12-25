@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { OgThemeProvider } from "@og-ui/react";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ConfirmProvider } from "@/lib/confirm";
 import { StreamerProvider } from "@/lib/streamer";
 import { prerendered } from "@/lib/prerender";
@@ -36,16 +37,24 @@ if (savedMode === "auto") {
 const app = (
   <StrictMode>
     <OgThemeProvider theme={savedTheme} mode={savedMode} density={savedDensity}>
-      <StreamerProvider>
-        <ConfirmProvider>
-          <App />
-        </ConfirmProvider>
-      </StreamerProvider>
+      <ErrorBoundary fullScreen>
+        <StreamerProvider>
+          <ConfirmProvider>
+            <App />
+          </ConfirmProvider>
+        </StreamerProvider>
+      </ErrorBoundary>
     </OgThemeProvider>
   </StrictMode>
 );
 const rootEl = document.getElementById("root")!;
 const firstPage = preloadFirstPage();
 // Hydrating before the landing page's code is here would replace its HTML with a fallback.
-if (prerendered) void firstPage.then(() => hydrateRoot(rootEl, app));
-else createRoot(rootEl).render(app);
+// If the landing chunk fails to load, keep the static HTML intact instead of wiping it.
+if (prerendered) {
+  void firstPage.then((ok) => {
+    if (ok) hydrateRoot(rootEl, app);
+  });
+} else {
+  createRoot(rootEl).render(app);
+}

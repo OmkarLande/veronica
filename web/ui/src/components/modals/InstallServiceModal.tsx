@@ -129,7 +129,13 @@ export function InstallServiceModal({
               </div>
             </>
           )}
-          {result.routeWarning && <OgAlert variant="warning">{result.routeWarning}</OgAlert>}
+          {result.routeWarning && (
+            <OgAlert variant="warning">
+              {st.enabled && result.service.domain
+                ? result.routeWarning.split(result.service.domain).join(st.domain(result.service.domain))
+                : result.routeWarning}
+            </OgAlert>
+          )}
         </div>
       </SafeDialog>
     );

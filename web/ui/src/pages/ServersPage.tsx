@@ -227,7 +227,7 @@ export function ServersPage({
                             {testingId === sv.id ? "Testing…" : "Test connection"}
                           </OgMenuItem>
                           <OgMenuSeparator />
-                          <OgMenuItem danger disabled={removingId === sv.id} onClick={() => removeServer(sv)}>
+                          <OgMenuItem danger disabled={!!removingId}onClick={() => removeServer(sv)}>
                             <Trash2 className="w-4 h-4" aria-hidden="true" />
                             Remove…
                           </OgMenuItem>

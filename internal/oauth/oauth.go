@@ -11,10 +11,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -97,16 +98,10 @@ func Open(dataDir string, extraRedirects []string) (*Server, error) {
 	return s, nil
 }
 
+// save also drops expired tokens.
 func (s *Server) save() error {
-	// drop expired tokens while we're here
 	now := time.Now()
-	kept := s.Tokens[:0]
-	for _, t := range s.Tokens {
-		if t.ExpiresAt.After(now) {
-			kept = append(kept, t)
-		}
-	}
-	s.Tokens = kept
+	s.Tokens = slices.DeleteFunc(s.Tokens, func(t *token) bool { return !t.ExpiresAt.After(now) })
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
@@ -122,8 +117,6 @@ func hash(s string) string {
 	h := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(h[:])
 }
-
-// ---------------------------------------------------------------- redirect URIs
 
 // AllowedRedirect: Claude's hosted callbacks, loopback (Claude Code / local
 // clients), plus any configured extra prefixes.
@@ -146,8 +139,6 @@ func (s *Server) AllowedRedirect(raw string) bool {
 	}
 	return false
 }
-
-// ---------------------------------------------------------------- registration
 
 type RegisterRequest struct {
 	ClientName              string   `json:"client_name"`
@@ -229,7 +220,7 @@ func (s *Server) pruneClients() {
 			unused = append(unused, c)
 		}
 	}
-	sort.Slice(unused, func(i, j int) bool { return unused[i].CreatedAt.Before(unused[j].CreatedAt) })
+	slices.SortFunc(unused, func(a, b *Client) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	for i := 0; i < len(unused) && len(s.Clients) >= maxClients; i++ {
 		delete(s.Clients, unused[i].ID)
 	}
@@ -246,26 +237,13 @@ func (s *Server) Client(id string) (*Client, bool) {
 	return &cp, true
 }
 
-func (c *Client) HasRedirect(r string) bool {
-	for _, x := range c.RedirectURIs {
-		if x == r {
-			return true
-		}
-	}
-	return false
-}
-
-// ---------------------------------------------------------------- codes
+func (c *Client) HasRedirect(r string) bool { return slices.Contains(c.RedirectURIs, r) }
 
 func (s *Server) IssueCode(clientID, redirectURI, challenge, scope, user string) string {
 	c := secure.RandomToken(24)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for k, v := range s.codes {
-		if time.Now().After(v.expires) {
-			delete(s.codes, k)
-		}
-	}
+	maps.DeleteFunc(s.codes, func(_ string, c *code) bool { return time.Now().After(c.expires) })
 	s.codes[hash(c)] = &code{clientID: clientID, redirectURI: redirectURI, challenge: challenge, scope: scope, user: user, expires: time.Now().Add(CodeTTL)}
 	return c
 }
@@ -333,7 +311,7 @@ func (s *Server) Refresh(clientID, secret, refresh string, active func(user stri
 			if t.ClientID != clientID || time.Now().After(t.ExpiresAt) || !active(t.User) {
 				return nil, &Error{"invalid_grant", "refresh token invalid"}
 			}
-			s.Tokens = append(s.Tokens[:i], s.Tokens[i+1:]...) // rotate: old one dies
+			s.Tokens = slices.Delete(s.Tokens, i, i+1)
 			return s.issue(clientID, t.User, t.Scope)
 		}
 	}
@@ -393,8 +371,6 @@ func (s *Server) Validate(bearer string) (Grant, bool) {
 	return Grant{}, false
 }
 
-// ---------------------------------------------------------------- management
-
 type ConnectedApp struct {
 	ClientID  string    `json:"clientId"`
 	Name      string    `json:"name"`
@@ -430,7 +406,7 @@ func (s *Server) Connected(user string) []ConnectedApp {
 	for _, a := range by {
 		out = append(out, *a)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Since.After(out[j].Since) })
+	slices.SortFunc(out, func(a, b ConnectedApp) int { return b.Since.Compare(a.Since) })
 	return out
 }
 
@@ -439,22 +415,11 @@ func (s *Server) Connected(user string) []ConnectedApp {
 func (s *Server) Revoke(clientID, user string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	kept, used := s.Tokens[:0], false
-	for _, t := range s.Tokens {
-		if t.ClientID != clientID || t.User != user {
-			kept = append(kept, t)
-			used = used || t.ClientID == clientID
-		}
-	}
-	s.Tokens = kept
-	if !used {
+	s.Tokens = slices.DeleteFunc(s.Tokens, func(t *token) bool { return t.ClientID == clientID && t.User == user })
+	if !slices.ContainsFunc(s.Tokens, func(t *token) bool { return t.ClientID == clientID }) {
 		delete(s.Clients, clientID)
 	}
-	for k, c := range s.codes {
-		if c.clientID == clientID && c.user == user {
-			delete(s.codes, k)
-		}
-	}
+	maps.DeleteFunc(s.codes, func(_ string, c *code) bool { return c.clientID == clientID && c.user == user })
 	return s.save()
 }
 
@@ -462,27 +427,10 @@ func (s *Server) Revoke(clientID, user string) error {
 func (s *Server) RevokeUser(user string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	kept := s.Tokens[:0]
-	for _, t := range s.Tokens {
-		if t.User != user {
-			kept = append(kept, t)
-		}
-	}
-	s.Tokens = kept
-	for k, c := range s.codes {
-		if c.user == user {
-			delete(s.codes, k)
-		}
-	}
+	s.Tokens = slices.DeleteFunc(s.Tokens, func(t *token) bool { return t.User == user })
+	maps.DeleteFunc(s.codes, func(_ string, c *code) bool { return c.user == user })
 	return s.save()
 }
 
 // HasScope reports whether a space-separated scope list contains want.
-func HasScope(list, want string) bool {
-	for _, s := range strings.Fields(list) {
-		if s == want {
-			return true
-		}
-	}
-	return false
-}
+func HasScope(list, want string) bool { return slices.Contains(strings.Fields(list), want) }

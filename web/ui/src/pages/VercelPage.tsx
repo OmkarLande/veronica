@@ -243,7 +243,7 @@ export function VercelPage({
                         <span className="text-xs text-muted block">Production</span>
                         <span className="truncate block">
                           {p.prodUrl ? (
-                            <a href={`https://${p.prodUrl}`} target="_blank" rel="noopener" className="text-arc hover:underline">
+                            <a href={`https://${p.prodUrl}`} target="_blank" rel="noopener" className="text-foreground underline underline-offset-2">
                               {st.domain(p.prodUrl)}
                             </a>
                           ) : (

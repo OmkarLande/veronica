@@ -227,8 +227,8 @@ export function VercelProjectPage({
             <span
               aria-live="polite"
               className={cn(
-                "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium transition-[color,background-color,border-color] duration-200 ease-snappy",
-                paused ? "border-gold/40 bg-gold/10 text-gold" : "border-ok/30 bg-ok/10 text-ok"
+                "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium text-foreground transition-[background-color,border-color] duration-200 ease-snappy",
+                paused ? "border-gold/40 bg-gold/10" : "border-ok/30 bg-ok/10"
               )}
             >
               <span className={cn("w-1.5 h-1.5 rounded-full transition-colors duration-200 ease-snappy", paused ? "bg-gold" : "bg-ok")} />
@@ -239,7 +239,7 @@ export function VercelProjectPage({
                 href={`https://${proj.prodUrl}`}
                 target="_blank"
                 rel="noopener"
-                className="inline-flex items-center gap-2 rounded-full border border-arc/25 bg-arc/10 px-3 py-1 text-xs text-arc hover:underline"
+                className="inline-flex items-center gap-2 rounded-full border border-arc/25 bg-arc/10 px-3 py-1 text-xs text-foreground hover:underline"
               >
                 <Globe className="w-3 h-3" />
                 <span>{stream.domain(proj.prodUrl)}</span>
@@ -304,7 +304,7 @@ export function VercelProjectPage({
       <OgTable>
         <thead>
           <tr>
-            <th>State</th>
+            <th className="hidden sm:table-cell">State</th>
             <th className="hidden sm:table-cell">Environment</th>
             <th>Commit</th>
             <th className="hidden sm:table-cell">When</th>
@@ -317,11 +317,12 @@ export function VercelProjectPage({
               const building = st === "running" || st === "queued";
               return (
                 <tr key={d.id}>
-                  <td className="align-middle"><StatusDot state={d.state} pulse={st === "running"} /></td>
+                  <td className="hidden sm:table-cell align-middle"><StatusDot state={d.state} pulse={st === "running"} /></td>
                   <td className="hidden sm:table-cell align-middle">
                     <OgBadge variant={d.target === "production" ? 6 : undefined}>{d.target || "preview"}</OgBadge>
                   </td>
-                  <td className="align-middle">
+                  <td className="align-middle whitespace-normal!">
+                    <div className="sm:hidden"><StatusDot state={d.state} pulse={st === "running"} /></div>
                     <div className="flex flex-wrap items-baseline gap-x-2">
                       <span className="font-mono text-xs">{shortHash(d.commit)}</span>
                       <span className="break-words min-w-0">{d.message}</span>

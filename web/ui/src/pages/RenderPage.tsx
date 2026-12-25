@@ -211,7 +211,7 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
                     <div className="min-w-0">
                       <span className="text-xs text-muted block">URL</span>
                       {s.url ? (
-                        <a href={s.url} target="_blank" rel="noopener" className="text-arc hover:underline truncate block">
+                        <a href={s.url} target="_blank" rel="noopener" className="text-foreground underline underline-offset-2 truncate block">
                           {st.domain(s.url.replace(/^https?:\/\//, ""))}
                         </a>
                       ) : (

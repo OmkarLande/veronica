@@ -250,17 +250,17 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
                       )}
                     </td>
                     <td className="hidden md:table-cell font-mono text-xs text-muted whitespace-nowrap align-middle">{ip ? st.ip(ip) : "—"}</td>
-                    <td className="align-middle">
+                    <td className="align-middle whitespace-normal!">
                       <OgBadge variant={actionVariant(action)}>{action || "—"}</OgBadge>
                       <div className="md:hidden text-xs text-muted break-words">
                         {[st.user(user), e.client && `via ${e.client}`, ago(e.time), ip && st.ip(ip)].filter(Boolean).join(" · ")}
                       </div>
                     </td>
-                    <td className="align-middle break-words">
+                    <td className="align-middle whitespace-normal! break-words">
                       {renderTarget(e)}
                       {detail && <div className="md:hidden text-xs text-muted break-words">{maskDetail ? "redacted" : detail}</div>}
                     </td>
-                    <td className="hidden md:table-cell text-muted text-xs align-middle">{maskDetail ? "redacted" : detail || "—"}</td>
+                    <td className="hidden md:table-cell text-muted text-xs align-middle whitespace-normal!">{maskDetail ? "redacted" : detail || "—"}</td>
                   </tr>
                 );
               })}

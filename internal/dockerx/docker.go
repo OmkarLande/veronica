@@ -69,6 +69,7 @@ func Run(ctx context.Context, args ...string) (string, error) {
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
+	cmd.WaitDelay = 5 * time.Second // a child holding the pipes must not outlive ctx
 	err := cmd.Run()
 	out := strings.TrimSpace(buf.String())
 	if err != nil {

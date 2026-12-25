@@ -35,6 +35,8 @@ cd web/ui && npm run typecheck
 - The `veronica_ctl` network (172.30.250.0/24) is control plane only. Never attach app containers to it.
 - Builds use the classic builder (`DOCKER_BUILDKIT=0`): buildx needs `exec`, which the socket proxy blocks on purpose. Don't enable `EXEC` on the proxy.
 - New MCP tools call the internal API via `s.call(...)` so validation and audit stay shared. Write tools need scope `veronica:write`.
+- **Buttons.** One primary button per screen. Up to two quiet secondary buttons next to it, the rest go in a `MoreMenu`, with the destructive one last after a separator. The same rule holds for table rows and cards.
+- **Panels.** Forms with more than about four fields, logs, tables and other large data open in a `SidePanel`. Dialogs are for confirmations and short questions.
 - Commit messages: short imperative subject, plus a body explaining why.
 
 ## Code map

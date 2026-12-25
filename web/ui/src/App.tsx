@@ -175,7 +175,11 @@ export function App() {
     });
   }, [streamer, ogToast]);
 
-  const bumpRefresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+  /** Call before syncGraph, so both share the new request. */
+  const bumpRefresh = useCallback(() => {
+    clearTopology();
+    setRefreshKey((k) => k + 1);
+  }, []);
 
   const clearSession = useCallback(() => {
     graphGate.current.cancel();
@@ -722,8 +726,8 @@ export function App() {
         project={projModal.project}
         servers={graph.servers}
         onSaved={(p, isNew) => {
-          syncGraph();
           bumpRefresh();
+          syncGraph();
           if (isNew) location.hash = `#/projects/${p.id}`;
         }}
         onToast={toast}
@@ -748,8 +752,8 @@ export function App() {
         template={installTpl}
         servers={graph.servers}
         onInstalled={() => {
-          syncGraph();
           bumpRefresh();
+          syncGraph();
         }}
       />
 
@@ -759,8 +763,8 @@ export function App() {
         db={dbModal.db}
         servers={graph.servers}
         onSaved={(c, isNew) => {
-          syncGraph();
           bumpRefresh();
+          syncGraph();
           if (isNew) location.hash = `#/databases/${c.id}`;
         }}
         onToast={toast}
@@ -782,8 +786,8 @@ export function App() {
         open={addServerOpen}
         onOpenChange={setAddServerOpen}
         onAdded={() => {
-          syncGraph();
           bumpRefresh();
+          syncGraph();
         }}
         onToast={toast}
       />

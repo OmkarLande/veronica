@@ -55,7 +55,9 @@ export function DatabaseDetailPage({
   useEffect(() => {
     const ctrl = new AbortController();
     load(ctrl.signal).then(
-      () => setErr(""),
+      () => {
+        if (!ctrl.signal.aborted) setErr("");
+      },
       (ex) => {
         if (!ctrl.signal.aborted) setErr(errorText(ex));
       }

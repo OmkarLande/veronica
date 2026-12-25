@@ -287,7 +287,7 @@ export function DatabasesPage({
                       </a>
                       {can("db.write", d.id) && (
                         <MoreMenu label={`More actions for ${d.name}`} size="sm">
-                          <OgMenuItem disabled={!!backingUpId}onClick={() => triggerBackup(d)}>
+                          <OgMenuItem disabled={!!backingUpId} onClick={() => triggerBackup(d)}>
                             <HardDrive className="w-4 h-4" aria-hidden="true" />
                             {backingUpId === d.id ? "Starting backup…" : "Back up now"}
                           </OgMenuItem>

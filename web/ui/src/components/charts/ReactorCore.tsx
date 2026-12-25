@@ -43,10 +43,11 @@ export function ReactorCore({
   useEffect(() => {
     const arc = progressArcRef.current;
     if (!arc) return;
-    const from = getComputedStyle(arc).strokeDashoffset;
-    const to = String(circumference * (1 - pct / 100));
-    arc.style.strokeDashoffset = to;
-    animate(arc, { strokeDashoffset: [from, to] }, { duration: 850 });
+    const from = parseFloat(getComputedStyle(arc).strokeDashoffset);
+    const to = circumference * (1 - pct / 100);
+    arc.style.strokeDashoffset = String(to);
+    const running = animate(arc, { strokeDashoffset: [from, to] }, { duration: 850 });
+    return () => cancelAll(running);
   }, [pct, circumference]);
 
   const setSpeed = (rate: number) => spinsRef.current.forEach((a) => a.updatePlaybackRate(rate));

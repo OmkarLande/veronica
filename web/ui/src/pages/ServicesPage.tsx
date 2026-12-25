@@ -54,7 +54,7 @@ export function ServicesPage({
     setErr("");
     try {
       const [t, tpls] = await Promise.all([
-        loadTopology(["services"]),
+        loadTopology(["servers", "services"]),
         api<Template[]>("GET", "/api/templates", undefined, signal),
       ]);
       if (signal?.aborted) return;

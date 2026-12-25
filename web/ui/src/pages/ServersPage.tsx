@@ -64,6 +64,7 @@ export function ServersPage({
   }, [refreshKey]);
 
   const testServer = async (sv: ServerItem) => {
+    if (testingId) return;
     setTestingId(sv.id);
     try {
       const r = await api<{ msg: string }>("POST", `/api/servers/${sv.id}/test`);
@@ -222,12 +223,12 @@ export function ServersPage({
                       </a>
                       {!sv.local && (
                         <MoreMenu label={`More actions for ${sv.name}`} size="sm">
-                          <OgMenuItem onClick={() => testServer(sv)} disabled={testingId === sv.id}>
+                          <OgMenuItem onClick={() => testServer(sv)} disabled={!!testingId}>
                             <PlugZap className="w-4 h-4" aria-hidden="true" />
                             {testingId === sv.id ? "Testing…" : "Test connection"}
                           </OgMenuItem>
                           <OgMenuSeparator />
-                          <OgMenuItem danger disabled={!!removingId}onClick={() => removeServer(sv)}>
+                          <OgMenuItem danger disabled={!!removingId} onClick={() => removeServer(sv)}>
                             <Trash2 className="w-4 h-4" aria-hidden="true" />
                             Remove…
                           </OgMenuItem>

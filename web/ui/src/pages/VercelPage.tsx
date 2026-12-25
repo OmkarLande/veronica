@@ -55,9 +55,17 @@ export function VercelPage({
     return () => ctrl.abort();
   }, [refreshKey]);
 
+  const reset = () => {
+    setQ("");
+    setFw("all");
+    setLinkFilter("all");
+    setStatus("live");
+  };
   // The old account's projects must not show under the new one's name.
   const switchAccount = () => {
     setProjects(null);
+    setErr("");
+    reset();
     onRefresh();
   };
 
@@ -103,12 +111,6 @@ export function VercelPage({
     });
 
   const hasActiveFilters = q !== "" || fw !== "all" || linkFilter !== "all" || status !== "live";
-  const reset = () => {
-    setQ("");
-    setFw("all");
-    setLinkFilter("all");
-    setStatus("live");
-  };
 
   return (
     <div className="flex flex-col gap-6">

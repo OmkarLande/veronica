@@ -3,7 +3,7 @@ import { Bold, ChevronLeft, ChevronRight, CornerDownLeft, GripVertical, Pencil, 
 import { OgAlert, OgButton, OgSelect } from "@og-ui/react";
 import { SidePanel } from "@/components/SidePanel";
 import { useConfirm } from "@/lib/confirm";
-import { askBeforeClose, keepOpen, useEscape, useLeaveGuard } from "@/lib/escape";
+import { askBeforeClose, useEscape, useLeaveGuard } from "@/lib/escape";
 import { defaultMessage, type Field, FIELDS, fillMessage, messageText, movePiece, parseMessage, type Piece, piece, samples } from "@/lib/message";
 import { cn, errorText } from "@/lib/utils";
 import type { NotifyType } from "@/types";
@@ -17,6 +17,8 @@ interface MessageProps {
   type?: NotifyType;
   projectName?: string;
   saveLabel?: string;
+  /** The form this opens from has unsaved input, so leaving the page must be stopped here too. */
+  unsavedBelow?: boolean;
   onSave: (template: string) => void | Promise<void>;
 }
 
@@ -77,7 +79,7 @@ interface Drag {
   mark?: { left: number; top: number; height: number };
 }
 
-function MessageEditor({ value, type, projectName, saveLabel = "Save message", onSave, onClose }: MessageProps & { onClose: () => void }) {
+function MessageEditor({ value, type, projectName, saveLabel = "Save message", unsavedBelow, onSave, onClose }: MessageProps & { onClose: () => void }) {
   const confirmDialog = useConfirm();
   const fallback = defaultMessage(type);
   const [pieces, setPieces] = useState(() => parseMessage(value || fallback));
@@ -156,16 +158,13 @@ function MessageEditor({ value, type, projectName, saveLabel = "Save message", o
         cancelLabel: "Keep editing",
         variant: "danger",
       });
-      if (!confirmed) {
-        keepOpen(root.current);
-        return;
-      }
+      if (!confirmed) return;
     }
     onClose();
   };
   // While busy the password check may be open on top, and Escape belongs to that.
   useEscape(busy ? null : () => void close());
-  useLeaveGuard(dirty, () => void close());
+  useLeaveGuard(dirty || !!unsavedBelow, () => void close());
   const save = async () => {
     setBusy(true);
     setErr("");

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, Globe, Pause, Play, Server } from "lucide-react";
+import { ExternalLink, Globe, Play, Server } from "lucide-react";
 import { OgAlert, OgBadge, OgButton, OgEmptyState, OgMenuItem, OgMenuSeparator, OgTable } from "@og-ui/react";
 import { StatusDot } from "@/components/EntityChips";
 import { DangerDeleteModal } from "@/components/modals/DangerDeleteModal";
@@ -76,6 +76,7 @@ export function VercelProjectPage({
 
   useEffect(() => {
     const ctrl = new AbortController();
+    setErr("");
     load(ctrl.signal).catch((ex) => {
       if (!ctrl.signal.aborted) setErr(errorText(ex));
     });
@@ -84,8 +85,12 @@ export function VercelProjectPage({
 
   useEffect(() => {
     if (!deps.some((d) => ["running", "queued"].includes(vState(d.state)))) return;
-    const t = window.setTimeout(() => load().catch(() => {}), 5000);
-    return () => clearTimeout(t);
+    const ctrl = new AbortController();
+    const t = window.setTimeout(() => load(ctrl.signal).catch(() => {}), 5000);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
   }, [deps, load]);
 
   const viewLogs = async (did: string) => {
@@ -256,33 +261,19 @@ export function VercelProjectPage({
         }
         actions={
           <>
+            {paused && (
+              <OgButton variant="primary" onClick={togglePause} loading={!!pending} title="Serve the production deployment again">
+                <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                {pending ? "Resuming…" : "Resume"}
+              </OgButton>
+            )}
             <OgButton variant={paused ? undefined : "primary"} onClick={() => setMigrateOpen(true)}>
               <Server className="w-3.5 h-3.5" aria-hidden="true" />
               Migrate to VPS
             </OgButton>
-            <OgButton
-              variant={paused ? "primary" : undefined}
-              onClick={togglePause}
-              loading={!!pending}
-              title={paused ? "Serve the production deployment again" : "Stop serving (nothing is deleted)"}
-              className="min-w-[118px]"
-            >
-              {pending ? (
-                pending === "pause" ? "Pausing…" : "Resuming…"
-              ) : paused ? (
-                <>
-                  <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                  Resume
-                </>
-              ) : (
-                <>
-                  <Pause className="w-3.5 h-3.5" aria-hidden="true" />
-                  Pause
-                </>
-              )}
-            </OgButton>
             <MoreMenu label={`More actions for ${proj.name}`}>
               <OgMenuItem onClick={onRefresh}>Refresh</OgMenuItem>
+              {!paused && <OgMenuItem disabled={!!pending} onClick={togglePause}>Pause</OgMenuItem>}
               <OgMenuSeparator />
               <OgMenuItem danger onClick={() => setDeleteOpen(true)}>Delete project…</OgMenuItem>
             </MoreMenu>
@@ -337,20 +328,24 @@ export function VercelProjectPage({
                         Logs
                       </OgButton>
                       <MoreMenu size="sm" label={`More actions for ${nameOf(d)}`}>
-                        {d.state === "READY" && (d.target === "production" ? (
-                          <OgMenuItem onClick={() => rollback(d)}>Roll back to this</OgMenuItem>
-                        ) : (
+                        {d.state === "READY" && d.target !== "production" && (
                           <OgMenuItem onClick={() => promote(d)}>Promote to production</OgMenuItem>
-                        ))}
+                        )}
                         {!building && <OgMenuItem onClick={() => redeploy(d)}>Redeploy</OgMenuItem>}
                         {d.inspectorUrl && (
                           <OgMenuItem onClick={() => window.open(d.inspectorUrl, "_blank", "noopener")}>
                             Open in Vercel <ExternalLink className="w-3 h-3" aria-hidden="true" />
                           </OgMenuItem>
                         )}
-                        {building && (
+                        {d.state === "READY" && d.target === "production" && (
                           <>
                             <OgMenuSeparator />
+                            <OgMenuItem onClick={() => rollback(d)}>Roll back to this</OgMenuItem>
+                          </>
+                        )}
+                        {building && (
+                          <>
+                            {d.inspectorUrl && <OgMenuSeparator />}
                             <OgMenuItem danger onClick={() => cancelDeploy(d)}>Cancel deployment</OgMenuItem>
                           </>
                         )}

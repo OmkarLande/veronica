@@ -208,6 +208,7 @@ export function SettingsPage({
   };
 
   const saveGit = async () => {
+    if (busy || !gitToken) return;
     setBusy(true);
     setGitErr("");
     try {
@@ -649,6 +650,7 @@ function PasswordDialog({ user, onClose, onSaved }: { user: string; onClose: () 
   const [busy, setBusy] = useState(false);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setErr("");
     try {
@@ -662,11 +664,14 @@ function PasswordDialog({ user, onClose, onSaved }: { user: string; onClose: () 
   return (
     <OgDialog
       open
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => !o && !busy && onClose()}
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
       title="Change password"
       footer={
         <>
-          <OgButton variant="ghost" data-og-close="">Cancel</OgButton>
+          <OgButton variant="ghost" data-og-close="" disabled={busy}>Cancel</OgButton>
           <OgButton variant="primary" type="submit" form="password-form" loading={busy}>Change password</OgButton>
         </>
       }

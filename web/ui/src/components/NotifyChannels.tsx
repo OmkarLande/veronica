@@ -211,7 +211,7 @@ function ChannelPanel({
   // The message editor or, while busy, the password check can be on top; Escape belongs to those.
   useEscape(editingMessage || busy ? null : () => void close());
   const guard = editingMessage ? {} : askBeforeClose(() => void close());
-  useLeaveGuard(dirty, () => void close());
+  useLeaveGuard(dirty && !editingMessage, () => void close());
 
   // The server never sends the address or secret back, so an empty field means "keep it".
   const sameType = channel?.type === f.type;
@@ -305,7 +305,7 @@ function ChannelPanel({
             hint={keepHint(channel?.hasSecret)}
           />
         )}
-        <MessageField value={f.template} type={f.type} projectName={projectName} saveLabel={channel ? undefined : "Use this message"} onSave={saveMessage} onOpenChange={setEditingMessage} />
+        <MessageField value={f.template} type={f.type} projectName={projectName} saveLabel={channel ? undefined : "Use this message"} unsavedBelow={dirty} onSave={saveMessage} onOpenChange={setEditingMessage} />
         {err && (
           <OgAlert variant="danger" role="alert">
             {err}

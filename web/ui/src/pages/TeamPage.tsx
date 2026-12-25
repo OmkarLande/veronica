@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Mail, UserPlus, Users } from "lucide-react";
 import { OgAlert, OgBadge, OgButton, OgDialog, OgEmptyState, OgInput, OgMenuItem, OgMenuSeparator, OgSelect } from "@og-ui/react";
 import { AccessLevels, withLevel } from "@/components/AccessLevels";
@@ -10,7 +10,7 @@ import { SidePanel } from "@/components/SidePanel";
 import { accessSentence, can, LEVELS, type Things } from "@/lib/access";
 import { api } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
-import { askBeforeClose, keepOpen, useEscape, useLeaveGuard } from "@/lib/escape";
+import { askBeforeClose, useEscape, useLeaveGuard } from "@/lib/escape";
 import { useStreamer } from "@/lib/streamer";
 import { ago, dialogFocus, errorText } from "@/lib/utils";
 import type { DBListResp, GrantInfo, MeInfo, Person, Project, TeamInvite, TeamResp } from "@/types";
@@ -274,7 +274,6 @@ function PersonPanel({
   const [grants, setGrants] = useState<GrantInfo[]>(person?.grants ?? []);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const form = useRef<HTMLFormElement | null>(null);
 
   const access = (r: string, gs: GrantInfo[]) => (r === "member" ? gs.map((g) => `${g.kind} ${g.id} ${g.level}`).sort().join() : r);
   const dirty = !!name.trim() || email.trim() !== (person?.email ?? "") || access(role, grants) !== access(person?.role ?? "member", person?.grants ?? []);
@@ -289,7 +288,7 @@ function PersonPanel({
         cancelLabel: "Keep editing",
         variant: "danger",
       });
-      if (!confirmed) return keepOpen(form.current);
+      if (!confirmed) return;
     }
     onClose();
   };
@@ -332,7 +331,6 @@ function PersonPanel({
     >
       <form
         id="person-form"
-        ref={form}
         onSubmit={(e) => {
           e.preventDefault();
           if (!busy) void save();

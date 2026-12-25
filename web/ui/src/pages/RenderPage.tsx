@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, RefreshCw, Search } from "lucide-react";
-import { OgAlert, OgBadge, OgButton, OgCard, OgEmptyState, OgInput, OgMenuItem, OgSegmented, OgSelect } from "@og-ui/react";
+import { OgAlert, OgBadge, OgButton, OgCard, OgEmptyState, OgInput, OgSegmented, OgSelect } from "@og-ui/react";
 import { FilterSummary } from "@/components/FilterSummary";
-import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { AccountPicker } from "@/components/AccountPicker";
@@ -47,9 +46,16 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
     return () => ctrl.abort();
   }, [refreshKey]);
 
+  const reset = () => {
+    setQ("");
+    setType("all");
+    setStatus("live");
+  };
   // The old account's services must not show under the new one's name.
   const switchAccount = () => {
     setServices(null);
+    setErr("");
+    reset();
     onRefresh();
   };
 
@@ -84,11 +90,6 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
       (!needle || `${s.name} ${s.repo} ${s.url} ${s.runtime}`.toLowerCase().includes(needle))
   );
   const hasActiveFilters = q !== "" || type !== "all" || status !== "live";
-  const reset = () => {
-    setQ("");
-    setType("all");
-    setStatus("live");
-  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -184,11 +185,9 @@ export function RenderPage({ refreshKey, onRefresh }: { refreshKey: number; onRe
                         Deploys
                       </a>
                       {s.dashboardUrl && (
-                        <MoreMenu size="sm" label={`More actions for ${s.name}`}>
-                          <OgMenuItem onClick={() => window.open(s.dashboardUrl, "_blank", "noopener")}>
-                            Open in Render <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                          </OgMenuItem>
-                        </MoreMenu>
+                        <a href={s.dashboardUrl} target="_blank" rel="noopener" aria-label={`Open in Render: ${s.name}`} className="og-button og-button--ghost og-button--sm">
+                          Open in Render <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
                       )}
                     </div>
                   </div>

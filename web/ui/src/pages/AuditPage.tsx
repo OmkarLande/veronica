@@ -24,8 +24,9 @@ async function loadAudit(before: string, signal?: AbortSignal): Promise<{ entrie
   const path = before ? `/api/audit?before=${encodeURIComponent(before)}` : "/api/audit";
   // api() returns only the body, and the cursor is a header.
   const res = await fetch(path, { headers: { "X-Veronica": "1" }, credentials: "same-origin", signal });
-  // Failures go through api(), which knows about ended sessions and error messages.
-  const body: unknown = res.ok ? await res.json() : await api("GET", path, undefined, signal);
+  if (res.status === 401) await api("GET", path, undefined, signal); // it knows what to do when a session ended
+  const body: unknown = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((body as { error?: string } | null)?.error || res.statusText || `Error ${res.status}`);
   return { entries: Array.isArray(body) ? body : [], next: res.headers.get("X-Next-Cursor") ?? "" };
 }
 
@@ -38,6 +39,7 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
   const [graph, setGraph] = useState<TopologyGraph>({ servers: [], projects: [], services: [], databases: [] });
   const [retry, setRetry] = useState(0);
   const [err, setErr] = useState("");
+  const [olderErr, setOlderErr] = useState("");
 
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("all");
@@ -59,6 +61,7 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
         setNext(first.next);
         setGraph(t.graph);
         setErr("");
+        setOlderErr("");
       })
       .catch((ex) => {
         if (!ctrl.signal.aborted) setErr(errorText(ex));
@@ -74,9 +77,9 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
       if (page.current !== from) return;
       setEntries((es) => [...(es ?? []), ...older.entries]);
       setNext(older.next);
-      setErr("");
+      setOlderErr("");
     } catch (ex) {
-      setErr(errorText(ex));
+      if (page.current === from) setOlderErr(errorText(ex));
     } finally {
       setLoadingOlder(false);
     }
@@ -193,9 +196,9 @@ export function AuditPage({ refreshKey }: { refreshKey: number }) {
           </>
         )}
 
-        {err && entries && (
-          <OgAlert variant="danger" role="alert" title="Couldn't load more of the log">
-            {err}
+        {entries && (err || olderErr) && (
+          <OgAlert variant="danger" role="alert" title={err ? "Couldn't refresh the log" : "Couldn't load more of the log"}>
+            {err || olderErr}
           </OgAlert>
         )}
 

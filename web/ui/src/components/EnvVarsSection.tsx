@@ -156,7 +156,7 @@ export function EnvVarsSection({
                       disabled={busy}
                       value={edit.value}
                       onChange={(e) => setEdit({ key: k, value: e.target.value })}
-                      onKeyDown={(e) => e.key === "Escape" && setEdit(null)}
+                      onKeyDown={(e) => e.key === "Escape" && !busy && setEdit(null)}
                     />
                     <OgButton size="sm" variant="primary" type="submit" loading={busy}>Save</OgButton>
                     <OgButton size="sm" variant="ghost" type="button" disabled={busy} onClick={() => setEdit(null)}>Cancel</OgButton>

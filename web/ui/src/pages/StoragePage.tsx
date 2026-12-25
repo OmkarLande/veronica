@@ -36,10 +36,11 @@ import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { AccountPicker } from "@/components/AccountPicker";
 import { SidePanel } from "@/components/SidePanel";
-import { api, withAccount } from "@/lib/api";
+import { api, getAccount, withAccount } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { askBeforeClose, useEscape, useLeaveGuard } from "@/lib/escape";
 import { isEditableTarget } from "@/lib/shortcuts";
+import { pinAccount, visiblePicked } from "@/lib/storageBatch";
 import { useStreamer } from "@/lib/streamer";
 import { ago, cn, fmtBytes, storage, dialogFocus } from "@/lib/utils";
 
@@ -70,8 +71,8 @@ const CATEGORIES: [string, RegExp][] = [
 ];
 const category = (k: string) => CATEGORIES.find(([, re]) => re.test(k))?.[0] ?? "Other";
 
-const objUrl = (key: string, download = false) =>
-  withAccount(`/api/storage/object?key=${encodeURIComponent(key)}${download ? "&download=1" : ""}`);
+const objUrl = (key: string, download = false, account = getAccount("storage")) =>
+  pinAccount(`/api/storage/object?key=${encodeURIComponent(key)}${download ? "&download=1" : ""}`, account);
 const base = (k: string) => k.replace(/\/$/, "").split("/").pop() || k;
 const parentOf = (p: string) => p.replace(/[^/]+\/$/, "");
 const fmtDate = (ts?: string) => {
@@ -93,6 +94,7 @@ interface Staged {
   on: boolean;
 }
 const MAX_UPLOAD = 64 << 20; // matches the server limit
+const stage = (file: File, path: string): Staged => ({ file, path, on: file.size <= MAX_UPLOAD });
 
 function readAll(dir: FileSystemDirectoryEntry): Promise<FileSystemEntry[]> {
   const reader = dir.createReader();
@@ -112,7 +114,7 @@ function readAll(dir: FileSystemDirectoryEntry): Promise<FileSystemEntry[]> {
 async function walk(e: FileSystemEntry, out: Staged[]): Promise<void> {
   if (e.isFile) {
     const f = await new Promise<File>((res, rej) => (e as FileSystemFileEntry).file(res, rej));
-    out.push({ file: f, path: e.fullPath.replace(/^\//, ""), on: f.size <= MAX_UPLOAD });
+    out.push(stage(f, e.fullPath.replace(/^\//, "")));
   } else {
     for (const c of await readAll(e as FileSystemDirectoryEntry)) await walk(c, out);
   }
@@ -124,8 +126,8 @@ function saveUrl(href: string) {
   a.click();
 }
 
-async function upload(key: string, body: Blob | null, type: string) {
-  const res = await fetch(objUrl(key), {
+async function upload(key: string, body: Blob | null, type: string, account?: string) {
+  const res = await fetch(objUrl(key, false, account), {
     method: "PUT",
     headers: { "X-Veronica": "1", "Content-Type": type },
     credentials: "same-origin",
@@ -166,11 +168,12 @@ export function StoragePage({
   const [naming, setNaming] = useState<{ mode: "folder" | "rename"; from: string } | null>(null);
   const [sharing, setSharing] = useState<string[] | null>(null);
   const [links, setLinks] = useState(false);
-  const [staged, setStaged] = useState<Staged[] | null>(null);
+  const [staged, setStaged] = useState<{ items: Staged[]; start?: boolean } | null>(null);
   const [hist, setHist] = useState<{ stack: string[]; idx: number }>(() => ({ stack: [prefix], idx: 0 }));
   const skipPushRef = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
+  const moreCtrl = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (skipPushRef.current) {
@@ -203,6 +206,7 @@ export function StoragePage({
   useEffect(() => {
     const ctrl = new AbortController();
     setSel(new Set());
+    setLoadingMore(false);
     fetchPage("", ctrl.signal)
       .then((l) => {
         if (ctrl.signal.aborted) return;
@@ -210,7 +214,10 @@ export function StoragePage({
         setErr("");
       })
       .catch((ex) => !ctrl.signal.aborted && setErr(msg(ex)));
-    return () => ctrl.abort();
+    return () => {
+      ctrl.abort();
+      moreCtrl.current?.abort(); // it belongs to the list being replaced
+    };
   }, [fetchPage, refreshKey]);
 
   useEffect(() => {
@@ -239,15 +246,15 @@ export function StoragePage({
 
   const more = async () => {
     if (!list) return;
+    const { signal } = (moreCtrl.current = new AbortController());
     setLoadingMore(true);
     try {
-      const l = await fetchPage(list.next);
-      // Dropped if another folder or a refresh replaced the list meanwhile.
+      const l = await fetchPage(list.next, signal);
       setList((cur) => (cur === list ? { ...l, folders: [...list.folders, ...l.folders], files: [...list.files, ...l.files] } : cur));
     } catch (ex) {
-      onToast(msg(ex), true);
+      if (!signal.aborted) onToast(msg(ex), true);
     } finally {
-      setLoadingMore(false);
+      if (!signal.aborted) setLoadingMore(false);
     }
   };
 
@@ -256,20 +263,22 @@ export function StoragePage({
     try {
       await fn();
       onToast(done);
-      onRefresh();
     } catch (ex) {
       onToast(msg(ex), true);
     } finally {
       setBusy(false);
+      onRefresh(); // part of a batch may have gone through
     }
   };
 
   const uploadBatch = (picked: File[]) => {
-    if (!picked.length) return;
-    const n = picked.length;
-    run(async () => {
-      for (const f of picked) await upload(prefix + f.name, f, f.type || "application/octet-stream");
-    }, `Uploaded ${n} file${n === 1 ? "" : "s"}`);
+    const items = picked.map((f) => stage(f, f.name));
+    const start = items.every((i) => i.on);
+    // One file goes up from here. The panel shows progress for several, and what is too big.
+    if (items.length === 1 && start) {
+      const [f] = picked;
+      void run(() => upload(prefix + f.name, f, f.type || "application/octet-stream"), `Uploaded ${f.name}`);
+    } else if (items.length) setStaged({ items, start });
   };
 
   const onFiles = (files: FileList | null) => {
@@ -281,7 +290,7 @@ export function StoragePage({
   const onFolderPick = (files: FileList | null) => {
     const picked = files ? Array.from(files) : [];
     if (folderInput.current) folderInput.current.value = "";
-    if (picked.length) setStaged(picked.map((f) => ({ file: f, path: f.webkitRelativePath || f.name, on: f.size <= MAX_UPLOAD })));
+    if (picked.length) setStaged({ items: picked.map((f) => stage(f, f.webkitRelativePath || f.name)) });
   };
 
   // Plain files upload straight away; a dropped folder is walked and shown for review first.
@@ -296,7 +305,7 @@ export function StoragePage({
     } catch (ex) {
       return onToast(msg(ex), true);
     }
-    if (out.length) setStaged(out);
+    if (out.length) setStaged({ items: out });
     else onToast("That folder has no files", true);
   };
 
@@ -389,10 +398,13 @@ export function StoragePage({
     storage.set("veronica.storage.sort", next);
   };
   const allKeys = [...folders, ...files.map((f) => f.key)];
-  const picked = Array.from(sel);
+  const picked = visiblePicked(allKeys, sel);
+  const allPicked = picked.length === allKeys.length;
   const pickedFiles = picked.filter((k) => !k.endsWith("/"));
 
   const remove = async (keys: string[]) => {
+    if (busy) return;
+    const account = getAccount("storage");
     const one = keys.length === 1;
     const { confirmed } = await confirm({
       title: one ? `Delete ${base(keys[0])}?` : `Delete ${keys.length} items?`,
@@ -405,7 +417,7 @@ export function StoragePage({
       confirmLabel: "Delete",
       variant: "danger",
     });
-    if (confirmed) await run(async () => { for (const k of keys) await api("DELETE", objUrl(k)); }, "Deleted");
+    if (confirmed) await run(async () => { for (const k of keys) await api("DELETE", objUrl(k, false, account)); }, "Deleted");
   };
 
   // Keyboard: Alt+ArrowLeft/Right back/forward, Backspace/Alt+ArrowUp up, U upload, A select all, Esc clear, Delete remove selected, N new folder.
@@ -430,14 +442,14 @@ export function StoragePage({
       const k = e.key.toLowerCase();
       if (k === "u") {
         e.preventDefault();
-        fileInput.current?.click();
+        if (!busy) fileInput.current?.click();
       } else if (k === "a") {
         e.preventDefault();
-        setSel((cur) => (cur.size === allKeys.length ? new Set() : new Set(allKeys)));
+        setSel(new Set(allPicked ? [] : allKeys));
       } else if (e.key === "Escape") {
         setSel(new Set());
-      } else if ((e.key === "Delete" || k === "x") && sel.size) {
-        void remove(Array.from(sel));
+      } else if ((e.key === "Delete" || k === "x") && picked.length) {
+        void remove(picked);
       } else if (e.key === "Backspace" && prefix) {
         e.preventDefault();
         go(parentOf(prefix));
@@ -450,11 +462,13 @@ export function StoragePage({
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("veronica:new", onNew);
     };
-  }, [allKeys.length, folders, files, sel, prefix, goBack, goForward]);
+  }, [allKeys.length, folders, files, sel, busy, prefix, goBack, goForward]);
 
   // The old bucket's files must not show under the new one's name.
   const switchAccount = () => {
     setList(null);
+    setErr("");
+    resetFilters();
     setSizes({});
     setTotal(undefined);
     setHist({ stack: [""], idx: 0 });
@@ -517,7 +531,7 @@ export function StoragePage({
         }
         actions={
           <>
-            <AccountPicker kind="storage" onChange={switchAccount} />
+            <AccountPicker kind="storage" disabled={busy} onChange={switchAccount} />
             <OgButton disabled={busy} onClick={() => setNaming({ mode: "folder", from: "" })}><FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />New folder</OgButton>
             <OgButton variant="primary" loading={busy} onClick={() => fileInput.current?.click()} title="Upload files (U)"><Upload className="w-3.5 h-3.5" aria-hidden="true" />{busy ? "Working…" : "Upload files"}</OgButton>
             <MoreMenu label="More storage actions">
@@ -624,9 +638,9 @@ export function StoragePage({
             <div className="og-surface overflow-hidden">
               <div className="flex items-center gap-3 px-4 py-2 min-h-14 border-b border-border bg-card-2/45 text-xs text-muted">
                 <OgCheckbox
-                  checked={sel.size === allKeys.length}
-                  indeterminate={sel.size > 0 && sel.size < allKeys.length}
-                  onChange={() => setSel(sel.size === allKeys.length ? new Set() : new Set(allKeys))}
+                  checked={allPicked}
+                  indeterminate={picked.length > 0 && !allPicked}
+                  onChange={() => setSel(new Set(allPicked ? [] : allKeys))}
                   label={picked.length ? `${picked.length} selected` : `Select all (${allKeys.length})`}
                 />
                 {picked.length > 0 ? (
@@ -636,7 +650,7 @@ export function StoragePage({
                       <OgMenuItem disabled={pickedFiles.length === 0} onClick={() => setSharing(pickedFiles)}>Share files</OgMenuItem>
                       <OgMenuItem onClick={() => setSel(new Set())}>Clear selection</OgMenuItem>
                       <OgMenuSeparator />
-                      <OgMenuItem danger onClick={() => remove(picked)}>Delete selected</OgMenuItem>
+                      <OgMenuItem danger disabled={busy} onClick={() => remove(picked)}>Delete selected</OgMenuItem>
                     </MoreMenu>
                   </div>
                 ) : (
@@ -660,7 +674,7 @@ export function StoragePage({
                         <OgMenuItem onClick={() => downloadKeys([f])}>Download as zip</OgMenuItem>
                         <OgMenuItem onClick={() => setNaming({ mode: "rename", from: f })}>Rename or move</OgMenuItem>
                         <OgMenuSeparator />
-                        <OgMenuItem danger onClick={() => remove([f])}>Delete folder</OgMenuItem>
+                        <OgMenuItem danger disabled={busy} onClick={() => remove([f])}>Delete folder</OgMenuItem>
                       </>
                     }
                   />
@@ -683,7 +697,7 @@ export function StoragePage({
                       <OgMenuItem onClick={() => setSharing([f.key])}>Share</OgMenuItem>
                       <OgMenuItem onClick={() => setNaming({ mode: "rename", from: f.key })}>Rename or move</OgMenuItem>
                       <OgMenuSeparator />
-                      <OgMenuItem danger onClick={() => remove([f.key])}>Delete file</OgMenuItem>
+                      <OgMenuItem danger disabled={busy} onClick={() => remove([f.key])}>Delete file</OgMenuItem>
                     </>
                   }
                 />
@@ -713,7 +727,8 @@ export function StoragePage({
       )}
       {staged && (
         <UploadPanel
-          items={staged}
+          items={staged.items}
+          start={staged.start}
           prefix={prefix}
           onClose={() => setStaged(null)}
           onUploaded={(n) => { onToast(`Uploaded ${n} file${n === 1 ? "" : "s"}`); onRefresh(); }}
@@ -761,7 +776,7 @@ function Row({
   return (
     <div className={cn("flex items-center gap-3 px-4 py-2 border-b border-border last:border-b-0 text-[13.5px] transition-colors", checked ? "bg-primary/15" : "hover:bg-card-2")}>
       <OgCheckbox checked={checked} onChange={onCheck} aria-label={`Select ${name}`} />
-      <button className="flex items-center gap-3 py-1 text-left font-medium hover:text-arc cursor-pointer min-w-0 flex-1" onClick={onOpen}>
+      <button type="button" className="flex items-center gap-3 py-1 text-left font-medium hover:text-arc cursor-pointer min-w-0 flex-1 rounded-[var(--og-radius-sm)] focus-visible:outline-2 focus-visible:outline-[var(--og-color-focus-ring)]" onClick={onOpen}>
         <Icon className={cn("w-4 h-4 shrink-0", isFolder ? "text-arc" : "text-muted")} aria-hidden="true" />
         <span className="flex flex-col min-w-0">
           <span className="truncate" title={name}>{name}</span>
@@ -805,11 +820,14 @@ function NameDialog({
   return (
     <OgDialog
       open
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => !o && !busy && onClose()}
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
       title={title}
       footer={
         <>
-          <OgButton variant="ghost" data-og-close="">Cancel</OgButton>
+          <OgButton variant="ghost" data-og-close="" disabled={busy}>Cancel</OgButton>
           <OgButton variant="primary" type="submit" form="storage-name" loading={busy} disabled={!name}>{submitLabel}</OgButton>
         </>
       }
@@ -836,7 +854,9 @@ function NameDialog({
   );
 }
 
-function UploadPanel({ items, prefix, onClose, onUploaded }: { items: Staged[]; prefix: string; onClose: () => void; onUploaded: (n: number) => void }) {
+/** With `start` it uploads at once and only waits for an answer when something fails. */
+function UploadPanel({ items, start, prefix, onClose, onUploaded }: { items: Staged[]; start?: boolean; prefix: string; onClose: () => void; onUploaded: (n: number) => void }) {
+  const [account] = useState(() => getAccount("storage"));
   const [rows, setRows] = useState(items);
   const [running, setRunning] = useState(false);
   const [done, setDone] = useState(0);
@@ -846,6 +866,7 @@ function UploadPanel({ items, prefix, onClose, onUploaded }: { items: Staged[]; 
   const allOn = chosen.length > 0 && rows.every((r) => r.on || r.file.size > MAX_UPLOAD);
   const close = () => { if (!running) onClose(); };
   useEscape(close);
+  useLeaveGuard(running, () => {}); // leaving would hide what fails
   const total = chosen.reduce((n, r) => n + r.file.size, 0);
   const flip = (path: string) => setRows((rs) => rs.map((r) => (r.path === path && r.file.size <= MAX_UPLOAD ? { ...r, on: !r.on } : r)));
   const setAll = (on: boolean) => setRows((rs) => rs.map((r) => ({ ...r, on: on && r.file.size <= MAX_UPLOAD })));
@@ -857,7 +878,7 @@ function UploadPanel({ items, prefix, onClose, onUploaded }: { items: Staged[]; 
     let ok = 0;
     for (const r of chosen) {
       try {
-        await upload(prefix + r.path, r.file, r.file.type || "application/octet-stream");
+        await upload(prefix + r.path, r.file, r.file.type || "application/octet-stream", account);
         ok++;
       } catch (ex) {
         bad.push(r);
@@ -872,6 +893,12 @@ function UploadPanel({ items, prefix, onClose, onUploaded }: { items: Staged[]; 
       setDone(0);
     } else onClose();
   };
+  const started = useRef(false);
+  useEffect(() => {
+    if (!start || started.current) return;
+    started.current = true;
+    void push();
+  }, []);
 
   return (
     <SidePanel
@@ -906,13 +933,14 @@ function UploadPanel({ items, prefix, onClose, onUploaded }: { items: Staged[]; 
             const big = r.file.size > MAX_UPLOAD;
             return (
               <div key={r.path} className="flex items-center gap-3 px-3 py-2 border-b border-border last:border-b-0">
-                <OgCheckbox
-                  className="min-w-0 flex-1"
-                  checked={r.on}
-                  disabled={big || running}
-                  onChange={() => flip(r.path)}
-                  label={<span className="font-mono text-[13px] break-all">{r.path}</span>}
-                />
+                <div className="min-w-0 flex-1">
+                  <OgCheckbox
+                    checked={r.on}
+                    disabled={big || running}
+                    onChange={() => flip(r.path)}
+                    label={<span className="font-mono text-[13px] break-all">{r.path}</span>}
+                  />
+                </div>
                 <span className="text-xs text-muted whitespace-nowrap">{big ? "Over 64 MB, skipped" : fmtBytes(r.file.size)}</span>
               </div>
             );
@@ -937,12 +965,13 @@ function ShareDialog({ keys, onClose, onToast }: { keys: string[]; onClose: () =
 
   const seconds = never && kind === "veronica" ? 0 : Math.round(Number(n) * UNITS[unit]);
   const generate = async () => {
+    const path = pinAccount("/api/storage/shares", getAccount("storage"));
     setBusy(true);
     setErr("");
     try {
       const res: { key: string; url: string }[] = [];
       for (const key of keys) {
-        const r = await api<{ url: string }>("POST", "/api/storage/shares", { key, seconds, kind });
+        const r = await api<{ url: string }>("POST", path, { key, seconds, kind });
         res.push({ key, url: r.url });
       }
       setOut(res);
@@ -966,7 +995,7 @@ function ShareDialog({ keys, onClose, onToast }: { keys: string[]; onClose: () =
         <div className="space-y-2">
           {out.map((o) => (
             <div className="flex flex-col gap-1" key={o.key}>
-              {out.length > 1 && <div className="text-xs text-muted">{base(o.key)}</div>}
+              {out.length > 1 && <div className="text-xs text-muted break-all">{base(o.key)}</div>}
               <SecretCopyBox value={o.url} onCopied={() => onToast("Link copied")} />
             </div>
           ))}
@@ -1129,17 +1158,20 @@ function FilePanel({
     return () => ctrl.abort();
   }, [fileKey, isImg]);
 
+  const onArrow = useRef<(e: KeyboardEvent) => void>(() => {});
+  onArrow.current = (e) => {
+    if (e.ctrlKey || e.metaKey || (!e.altKey && isEditableTarget(e.target))) return;
+    if (document.querySelectorAll("dialog[open]").length > 1) return; // a question is on top
+    const next = e.key === "ArrowLeft" && hasPrev ? fileKeys[idx - 1] : e.key === "ArrowRight" && hasNext ? fileKeys[idx + 1] : null;
+    if (next === null) return;
+    e.preventDefault();
+    void leave(() => onSelectFile(next));
+  };
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || (!e.altKey && isEditableTarget(e.target))) return;
-      const next = e.key === "ArrowLeft" && hasPrev ? fileKeys[idx - 1] : e.key === "ArrowRight" && hasNext ? fileKeys[idx + 1] : null;
-      if (next === null) return;
-      e.preventDefault();
-      void leave(() => onSelectFile(next));
-    };
+    const onKey = (e: KeyboardEvent) => onArrow.current(e);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   const save = async () => {
     setSaving(true);
@@ -1181,8 +1213,8 @@ function FilePanel({
     >
       <div className="flex flex-col gap-4">
         {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
-        {isImg ? (
-          <img src={objUrl(fileKey)} alt={base(fileKey)} className="og-surface og-surface--inset max-w-full min-h-64 object-contain mx-auto !rounded-[var(--og-radius-md)]" />
+        {isImg ? !err && (
+          <img key={fileKey} onError={() => setErr("This image couldn't be loaded.")} src={objUrl(fileKey)} alt={base(fileKey)} className="og-surface og-surface--inset max-w-full min-h-64 object-contain mx-auto !rounded-[var(--og-radius-md)]" />
         ) : text !== null ? (
           <OgTextarea value={text} onChange={(e) => setText(e.target.value)} aria-label={`Edit ${fileKey}`} spellCheck={false} className="font-mono text-[12.5px] pointer-coarse:text-base min-h-[65vh]" />
         ) : (

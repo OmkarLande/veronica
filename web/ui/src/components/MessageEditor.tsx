@@ -163,7 +163,8 @@ function MessageEditor({ value, type, projectName, saveLabel = "Save message", o
     }
     onClose();
   };
-  useEscape(() => void close());
+  // While busy the password check may be open on top, and Escape belongs to that.
+  useEscape(busy ? null : () => void close());
   useLeaveGuard(dirty, () => void close());
   const save = async () => {
     setBusy(true);

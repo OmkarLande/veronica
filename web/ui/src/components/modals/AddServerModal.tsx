@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { OgAlert, OgButton, OgCheckbox, OgDialog, OgInput } from "@og-ui/react";
+import { OgAlert, OgButton, OgCheckbox, OgInput } from "@og-ui/react";
+import { FormPanel } from "@/components/FormPanel";
 import { api } from "@/lib/api";
+import { errorText } from "@/lib/utils";
 import type { ServerItem } from "@/types";
 
 interface ScannedKey {
@@ -53,10 +55,16 @@ export function AddServerModal({
       setKeys(r.keys || []);
       setSelected(new Set());
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : String(ex));
+      setErr(errorText(ex));
     } finally {
       setScanning(false);
     }
+  };
+
+  // Fingerprints belong to the address they were read from
+  const forgetKeys = () => {
+    setKeys([]);
+    setSelected(new Set());
   };
 
   const toggleFp = (fp: string) => {
@@ -68,8 +76,7 @@ export function AddServerModal({
     });
   };
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     setErr("");
     setSaving(true);
     try {
@@ -81,43 +88,62 @@ export function AddServerModal({
         network: network.trim(),
         fingerprints: Array.from(selected),
       });
+      setSaving(false);
       onOpenChange(false);
       onToast(`Added ${sv.name}. Testing…`);
       try {
         const res = await api<{ msg: string }>("POST", `/api/servers/${sv.id}/test`);
         onToast(res.msg);
       } catch (tErr) {
-        onToast(tErr instanceof Error ? tErr.message : String(tErr), true);
+        onToast(errorText(tErr), true);
       }
       onAdded();
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : String(ex));
+      setErr(errorText(ex));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <OgDialog
+    <FormPanel
       open={open}
-      onOpenChange={(o) => !saving && onOpenChange(o)}
-      onCancel={(e) => {
-        if (saving) e.preventDefault();
-      }}
+      onClose={() => onOpenChange(false)}
       title="Add server"
-      className="og-dialog--lg"
+      submitLabel={keys.length ? "Add server" : "Scan host key"}
+      submitDisabled={keys.length > 0 && selected.size === 0}
+      busy={scanning || saving}
+      error={err}
+      onSubmit={keys.length ? submit : scan}
+      actions={keys.length > 0 && <OgButton onClick={scan} disabled={scanning || saving}>Scan again</OgButton>}
     >
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <p className="text-xs text-muted m-0">
-          1. On the server, authorize Veronica's SSH key (see the Servers page). 2. Fill this in and scan. 3. Confirm the fingerprint.
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <p className="text-xs text-muted">
+        First let Veronica's SSH key in on that server: the command is at the bottom of the Servers page. Then fill this in,
+        scan, and confirm the fingerprint.
+      </p>
+      <div className="flex flex-col gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <OgInput label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="vps1" required />
           <OgInput label="User" value={user} onChange={(e) => setUser(e.target.value)} placeholder="deploy" required />
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <OgInput label="Host / IP" value={host} onChange={(e) => setHost(e.target.value)} placeholder="203.0.113.10" required />
-          <OgInput label="SSH port" type="number" value={port} onChange={(e) => setPort(Number(e.target.value))} />
+          <OgInput
+            label="Host or IP"
+            value={host}
+            onChange={(e) => {
+              setHost(e.target.value);
+              forgetKeys();
+            }}
+            placeholder="203.0.113.10"
+            required
+          />
+          <OgInput
+            label="SSH port"
+            type="number"
+            value={port}
+            onChange={(e) => {
+              setPort(Number(e.target.value));
+              forgetKeys();
+            }}
+          />
         </div>
         <OgInput
           label="Default Docker network (optional)"
@@ -125,48 +151,31 @@ export function AddServerModal({
           onChange={(e) => setNetwork(e.target.value)}
           placeholder="e.g. stack_default"
         />
+      </div>
 
-        {keys.length > 0 && (
-          <div className="space-y-2">
-            <OgAlert variant="warning">
-              <span className="flex flex-col gap-1">
-            Check this matches the server before trusting it:
-                <span className="font-mono text-xs">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</span>
-              </span>
-            </OgAlert>
-            {keys.map((k) => (
-              <div
-                key={k.fingerprint}
-                onClick={() => toggleFp(k.fingerprint)}
-                className="og-surface og-surface--inset flex items-start gap-3 rounded-xl border border-border p-3 cursor-pointer has-[input:checked]:border-arc"
-              >
-                <OgCheckbox
-                  checked={selected.has(k.fingerprint)}
-                  onChange={() => toggleFp(k.fingerprint)}
-                  aria-label={k.type}
-                />
+      {keys.length > 0 && (
+        <div className="flex flex-col gap-3">
+          <OgAlert variant="warning" title="Do these match the server?">
+            <span className="flex flex-col gap-1">
+              Run this on the server and tick the ones that are the same:
+              <span className="font-mono text-xs break-all">for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done</span>
+            </span>
+          </OgAlert>
+          {keys.map((k) => (
+            <OgCheckbox
+              key={k.fingerprint}
+              checked={selected.has(k.fingerprint)}
+              onChange={() => toggleFp(k.fingerprint)}
+              label={
                 <span className="text-xs">
-                  <b className="text-foreground">{k.type}</b>
-                  <br />
+                  <b className="block text-foreground">{k.type}</b>
                   <span className="font-mono text-muted break-all">{k.fingerprint}</span>
                 </span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
-        <div className="flex justify-end gap-2 pt-2">
-          <OgButton type="button" onClick={scan} loading={scanning}>
-            {scanning ? "Scanning…" : "Scan host key"}
-          </OgButton>
-          {keys.length > 0 && (
-            <OgButton variant="primary" type="submit" disabled={selected.size === 0} loading={saving}>
-              {saving ? "Adding…" : "Add server"}
-            </OgButton>
-          )}
+              }
+            />
+          ))}
         </div>
-      </form>
-    </OgDialog>
+      )}
+    </FormPanel>
   );
 }

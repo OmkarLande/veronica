@@ -2,6 +2,7 @@
 package config
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -78,8 +79,5 @@ func decodeKey(raw string) ([]byte, error) {
 }
 
 func env(k, def string) string {
-	if v := os.Getenv(k); v != "" {
-		return v
-	}
-	return def
+	return cmp.Or(os.Getenv(k), def)
 }

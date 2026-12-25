@@ -130,7 +130,7 @@ export function OverviewPage({
             <OgButton variant="primary" shine onClick={onNewProject}>
               <Plus className="w-4 h-4" aria-hidden="true" />
               New project
-              <OgKbd>N</OgKbd>
+              <OgKbd className="max-sm:!hidden !bg-transparent !text-inherit">N</OgKbd>
             </OgButton>
             <a href="#/services" className="og-button">
               <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />

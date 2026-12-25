@@ -122,7 +122,7 @@ export function ProjectsPage({
           <OgButton variant="primary" shine onClick={onNewProject}>
             <Plus className="w-4 h-4" aria-hidden="true" />
             New project
-            <OgKbd>N</OgKbd>
+            <OgKbd className="max-sm:!hidden !bg-transparent !text-inherit">N</OgKbd>
           </OgButton>
         )}
       />

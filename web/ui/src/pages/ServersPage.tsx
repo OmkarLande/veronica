@@ -125,7 +125,7 @@ export function ServersPage({
           <OgButton variant="primary" shine onClick={onAddServer}>
             <Plus className="w-4 h-4" aria-hidden="true" />
             Add server
-            <OgKbd>N</OgKbd>
+            <OgKbd className="max-sm:!hidden !bg-transparent !text-inherit">N</OgKbd>
           </OgButton>
         }
       />

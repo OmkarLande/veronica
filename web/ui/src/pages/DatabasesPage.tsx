@@ -134,7 +134,7 @@ export function DatabasesPage({
           <OgButton variant="primary" shine onClick={onNewDb}>
             <Plus className="w-4 h-4" aria-hidden="true" />
             Add connection
-            <OgKbd>N</OgKbd>
+            <OgKbd className="max-sm:!hidden !bg-transparent !text-inherit">N</OgKbd>
           </OgButton>
         )}
       />

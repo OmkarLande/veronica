@@ -36,12 +36,15 @@
   --og-accent-contrast: #ffffff;
 }
 
-/* The stock cyan and green are under 4.5:1 as text on the light backgrounds and their own tints */
+/* The stock cyan, green and (in Clean) amber are under 4.5:1 as text on the light backgrounds and their own tints */
 [data-og-mode="light"] {
   --og-color-success: #126b33;
 }
 [data-og-mode="light"]:not([data-og-theme="brutal"]) {
-  --og-palette-6: #0e6b85;
+  --og-palette-6: #0c647d;
+}
+[data-og-mode="light"][data-og-theme="clean"] {
+  --og-color-warning: #964407;
 }
 
 @media (prefers-color-scheme: light) {
@@ -49,7 +52,10 @@
     --og-color-success: #126b33;
   }
   :root:not([data-og-mode="dark"]):not([data-og-theme="brutal"]) {
-    --og-palette-6: #0e6b85;
+    --og-palette-6: #0c647d;
+  }
+  :root[data-og-theme="clean"]:not([data-og-mode="dark"]) {
+    --og-color-warning: #964407;
   }
 }
 

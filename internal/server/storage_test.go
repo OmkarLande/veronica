@@ -46,7 +46,7 @@ func fakeS3(objs map[string]string) *httptest.Server {
 			}
 			xml.NewEncoder(w).Encode(res)
 		case r.Method == "GET":
-			io.WriteString(w, objs[key])
+			http.ServeContent(w, r, "", time.Time{}, strings.NewReader(objs[key]))
 		case r.Method == "PUT" && r.Header.Get("X-Amz-Copy-Source") != "":
 			objs[key] = objs[strings.TrimPrefix(r.Header.Get("X-Amz-Copy-Source"), "/bk/")]
 			w.Write([]byte("<CopyObjectResult/>"))
@@ -99,6 +99,40 @@ func TestStorageMoveAndDelete(t *testing.T) {
 	}
 	if len(objs) != 1 || objs["b/keep.txt"] != "K" {
 		t.Fatalf("after delete: %v", objs)
+	}
+}
+
+func TestStorageObjectPreview(t *testing.T) {
+	fs := fakeS3(map[string]string{"a.pdf": "<html>", "v.mp4": "0123456789", "x.html": "<html>"})
+	defer fs.Close()
+	dir := t.TempDir()
+	keys := secure.NewKeys(make([]byte, 32))
+	st, _ := store.Open(dir, keys)
+	st.AddAccount(store.Account{ID: "a1", Kind: "storage", Name: "main", Endpoint: fs.URL, Bucket: "bk", AccessKey: "k", Secret: "s"}, "u_1")
+	srv := New(&config.Config{DataDir: dir, AppNetwork: "veronica"}, keys, st, audit.Open(dir), web.FS())
+	get := func(key, rng string) *httptest.ResponseRecorder {
+		rec, req := httptest.NewRecorder(), httptest.NewRequest("GET", "/?key="+key, nil)
+		if rng != "" {
+			req.Header.Set("Range", rng)
+		}
+		securityHeaders(http.HandlerFunc(srv.storageGet)).ServeHTTP(rec, req)
+		return rec
+	}
+
+	// a PDF can be framed by the dashboard, and is never served as the HTML it may contain
+	h := get("a.pdf", "").Header()
+	if h.Get("Content-Type") != "application/pdf" || h.Get("X-Frame-Options") != "SAMEORIGIN" || h.Get("Content-Security-Policy") != "frame-ancestors 'self'" {
+		t.Fatal("pdf headers", h)
+	}
+	// everything else still can't be framed, and HTML stays sandboxed
+	h = get("x.html", "").Header()
+	if h.Get("X-Frame-Options") != "DENY" || h.Get("Content-Security-Policy") != "sandbox" {
+		t.Fatal("html headers", h)
+	}
+	// ranges pass through so video can seek
+	rec := get("v.mp4", "bytes=2-4")
+	if rec.Code != 206 || rec.Body.String() != "234" || rec.Header().Get("Content-Range") != "bytes 2-4/10" {
+		t.Fatal("range", rec.Code, rec.Body, rec.Header())
 	}
 }
 

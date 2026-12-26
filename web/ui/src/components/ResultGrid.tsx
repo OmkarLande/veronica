@@ -19,8 +19,8 @@ function downloadBlob(name: string, text: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function prettyCell(val: string | null, type: string) {
-  if (val === null) return "NULL";
+function prettyCell(val: string | null, type: string, empty: string) {
+  if (val === null) return empty;
   if (!/json/i.test(type)) return val;
   try {
     return JSON.stringify(JSON.parse(val), null, 2);
@@ -37,12 +37,14 @@ const GridRow = memo(function GridRow({
   index,
   numeric,
   selectedCol,
+  empty,
   onSelect,
 }: {
   row: Row;
   index: number;
   numeric: boolean[];
   selectedCol: number;
+  empty: string;
   onSelect: (r: number, c: number) => void;
 }) {
   return (
@@ -62,7 +64,7 @@ const GridRow = memo(function GridRow({
             selectedCol === ci && "outline-2 outline-arc -outline-offset-2 bg-arc/12"
           )}
         >
-          {v === null ? "NULL" : v === "" ? "''" : v.length > 200 ? v.slice(0, 200) + "…" : v}
+          {v === null ? empty : v === "" ? "''" : v.length > 200 ? v.slice(0, 200) + "…" : v}
         </td>
       ))}
     </tr>
@@ -73,10 +75,13 @@ const GridRow = memo(function GridRow({
 export function ResultGrid({
   result,
   dbName,
+  empty = "NULL",
   onToast,
 }: {
   result: QueryResultSet;
   dbName: string;
+  /** What a cell without a value shows. */
+  empty?: string;
   onToast: (msg: string, bad?: boolean) => void;
 }) {
   const [filter, setFilter] = useState("");
@@ -211,7 +216,7 @@ export function ResultGrid({
         className="overflow-auto max-h-[55vh] scroll-pt-14 scroll-pl-16"
         tabIndex={0}
         role="region"
-        aria-label="Query result. Use the arrow keys to move between cells."
+        aria-label="Rows. Use the arrow keys to move between cells."
         onKeyDown={moveSelection}
       >
         <table className="border-separate border-spacing-0 text-xs w-max min-w-full">
@@ -253,6 +258,7 @@ export function ResultGrid({
                 index={i}
                 numeric={numeric}
                 selectedCol={selected?.r === i ? selected.c : -1}
+                empty={empty}
                 onSelect={select}
               />
             ))}
@@ -267,7 +273,7 @@ export function ResultGrid({
         )}
         {rows.length === 0 && (
           <div className="flex flex-col items-center gap-3 py-6 text-xs text-muted">
-            {result.rows.length ? "No rows match the filter." : "The query returned no rows."}
+            {result.rows.length ? "No rows match the filter." : "No rows."}
             {result.rows.length > 0 && <OgButton size="sm" onClick={() => setFilter("")}>Clear filter</OgButton>}
           </div>
         )}
@@ -278,7 +284,7 @@ export function ResultGrid({
           <div className="flex items-center gap-2 text-xs">
             <b>{cell.col.name}</b>
             <span className="text-muted">
-              {cell.col.type} · row {selected.r + 1}
+              {cell.col.type && `${cell.col.type} · `}row {selected.r + 1}
               {cell.val !== null ? ` · ${cell.val.length.toLocaleString()} chars` : ""}
             </span>
             <span className="flex-1" />
@@ -294,7 +300,7 @@ export function ResultGrid({
               cell.val === null && "text-muted italic"
             )}
           >
-            {prettyCell(cell.val, cell.col.type)}
+            {prettyCell(cell.val, cell.col.type, empty)}
           </pre>
         </div>
       )}

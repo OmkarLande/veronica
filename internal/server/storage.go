@@ -114,7 +114,7 @@ func fileKey(w http.ResponseWriter, key string) bool {
 	return true
 }
 
-// storageText returns an object as UTF-8 text (for the editor and MCP).
+// storageText returns an object as UTF-8 text (for MCP; the dashboard reads the object itself, at any size).
 func (s *Server) storageText(w http.ResponseWriter, r *http.Request) {
 	cl := s.storageReady(w, r)
 	if cl == nil {
@@ -215,7 +215,7 @@ func (s *Server) storageGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) streamObject(w http.ResponseWriter, r *http.Request, cl *s3.Client, key string, download bool) {
-	resp, err := cl.Get(r.Context(), key)
+	resp, err := cl.GetRange(r.Context(), key, r.Header.Get("Range")) // video and audio seek with ranges
 	if err != nil {
 		storageErr(w, err)
 		return
@@ -223,18 +223,28 @@ func (s *Server) streamObject(w http.ResponseWriter, r *http.Request, cl *s3.Cli
 	defer resp.Body.Close()
 	h := w.Header()
 	ct := cmp.Or(resp.Header.Get("Content-Type"), "application/octet-stream")
+	if strings.HasSuffix(ct, "/octet-stream") { // what an upload without a type gets (binary/ on AWS); browsers need the real one to show it
+		ct = cmp.Or(mime.TypeByExtension(path.Ext(key)), ct)
+	}
+	// Bucket content is untrusted: nothing in it may run scripts on the dashboard origin.
+	h.Set("Content-Security-Policy", "sandbox")
+	if !download && strings.EqualFold(path.Ext(key), ".pdf") {
+		// The dashboard shows PDFs in a frame. Forcing the type keeps HTML named .pdf from running there.
+		ct = "application/pdf"
+		h.Set("X-Frame-Options", "SAMEORIGIN")
+		h.Set("Content-Security-Policy", "frame-ancestors 'self'")
+	}
 	h.Set("Content-Type", ct)
-	if cl := resp.Header.Get("Content-Length"); cl != "" {
-		h.Set("Content-Length", cl)
+	for _, k := range []string{"Content-Length", "Content-Range", "Accept-Ranges"} {
+		if v := resp.Header.Get(k); v != "" {
+			h.Set(k, v)
+		}
 	}
 	h.Set("Cache-Control", "no-store")
-	// Bucket content is untrusted: stop HTML/SVG/XML from running scripts on the dashboard origin.
-	if l := strings.ToLower(ct); strings.Contains(l, "html") || strings.Contains(l, "xml") || strings.Contains(l, "javascript") {
-		h.Set("Content-Security-Policy", "sandbox")
-	}
 	if download {
 		h.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(path.Base(key)))
 	}
+	w.WriteHeader(resp.StatusCode) // 200, or 206/416 for a range
 	_, _ = io.Copy(w, resp.Body)
 }
 

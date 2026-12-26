@@ -202,16 +202,24 @@ func (c *Client) ListPage(ctx context.Context, prefix, token string) (objs []Obj
 
 // Get opens an object. The caller closes Body.
 func (c *Client) Get(ctx context.Context, key string) (*http.Response, error) {
+	return c.GetRange(ctx, key, "")
+}
+
+// GetRange is Get for part of an object: rng is an HTTP Range header, or "" for all of it.
+func (c *Client) GetRange(ctx context.Context, key, rng string) (*http.Response, error) {
 	req, err := c.request(ctx, http.MethodGet, key, nil)
 	if err != nil {
 		return nil, err
+	}
+	if rng != "" {
+		req.Header.Set("Range", rng)
 	}
 	c.sign(req, emptySHA, time.Now().UTC())
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("s3: %w", err)
 	}
-	if resp.StatusCode >= 300 {
+	if resp.StatusCode >= 300 && resp.StatusCode != http.StatusRequestedRangeNotSatisfiable { // the caller asked for the range, so it gets the answer
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusNotFound {
 			return nil, ErrNotFound

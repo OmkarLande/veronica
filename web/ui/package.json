@@ -10,6 +10,7 @@
     "test": "node --test scripts/*.test.mjs"
   },
   "dependencies": {
+    "@aiden0z/pptx-renderer": "^1.4.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@fontsource-variable/space-grotesk": "^5.3.1",
@@ -17,10 +18,12 @@
     "@og-ui/react": "^0.7.0",
     "@og-ui/tokens": "^0.5.0",
     "clsx": "^2.1.1",
+    "docx-preview": "^0.4.1",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "tailwind-merge": "^2.6.0"
+    "tailwind-merge": "^2.6.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",

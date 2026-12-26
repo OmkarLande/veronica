@@ -27,7 +27,7 @@ const (
 	ScopeRead  = "veronica:read"
 	ScopeWrite = "veronica:write"
 
-	AccessTTL  = time.Hour
+	AccessTTL  = 2 * 24 * time.Hour // tokens are looked up on every call, so revoking still works at once
 	RefreshTTL = 30 * 24 * time.Hour
 	CodeTTL    = 5 * time.Minute
 	maxClients = 50

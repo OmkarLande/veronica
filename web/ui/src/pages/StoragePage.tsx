@@ -29,6 +29,7 @@ import {
   OgTextarea,
 } from "@og-ui/react";
 import { SecretCopyBox } from "@/components/EntityChips";
+import { FilePreview, fetchFile } from "@/components/FilePreview";
 import { FilterSummary } from "@/components/FilterSummary";
 import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader } from "@/components/PageHeader";
@@ -39,6 +40,7 @@ import { SidePanel } from "@/components/SidePanel";
 import { api, getAccount, withAccount } from "@/lib/api";
 import { useConfirm } from "@/lib/confirm";
 import { askBeforeClose, useEscape, useLeaveGuard } from "@/lib/escape";
+import { IMAGE, previewKind, readText } from "@/lib/filePreview";
 import { isEditableTarget } from "@/lib/shortcuts";
 import { pinAccount, visiblePicked } from "@/lib/storageBatch";
 import { useStreamer } from "@/lib/streamer";
@@ -60,7 +62,6 @@ interface ShareLink {
   createdBy: string;
 }
 
-const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif|ico|bmp)$/i;
 const CATEGORIES: [string, RegExp][] = [
   ["Image", IMAGE],
   ["Video", /\.(mp4|mov|mkv|webm|avi)$/i],
@@ -743,6 +744,7 @@ export function StoragePage({
           onSelectFile={setOpen}
           onClose={() => setOpen(null)}
           onSaved={() => { onToast("Saved"); onRefresh(); }}
+          onToast={onToast}
         />
       )}
     </div>
@@ -1102,24 +1104,28 @@ function LinksPanel({ onClose, onToast }: { onClose: () => void; onToast: (m: st
   );
 }
 
-// Images show inline; anything else is tried as text and edited in place.
+// Images, media and documents show read-only; anything else is tried as text and edited in place.
 function FilePanel({
   fileKey,
   fileKeys,
   onSelectFile,
   onClose,
   onSaved,
+  onToast,
 }: {
   fileKey: string;
   fileKeys: string[];
   onSelectFile: (nextKey: string) => void;
   onClose: () => void;
   onSaved: () => void;
+  onToast: (msg: string, bad?: boolean) => void;
 }) {
   const confirm = useConfirm();
-  const isImg = IMAGE.test(fileKey);
+  const kind = previewKind(fileKey);
   const [text, setText] = useState<string | null>(null);
   const [orig, setOrig] = useState("");
+  const [cut, setCut] = useState(false); // only the start is loaded, so saving would lose the rest
+  const [binary, setBinary] = useState(false);
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState(false);
   const dirty = text !== null && text !== orig;
@@ -1150,16 +1156,27 @@ function FilePanel({
     const ctrl = new AbortController();
     setErr("");
     setText(null);
-    if (isImg) return;
-    api<{ content: string }>("GET", `/api/storage/text?key=${encodeURIComponent(fileKey)}`, undefined, ctrl.signal)
-      .then((r) => { setText(r.content); setOrig(r.content); })
+    setCut(false);
+    setBinary(false);
+    if (kind !== "text") return;
+    fetchFile(objUrl(fileKey), ctrl.signal)
+      .then((res) => readText(res.body!, MAX_UPLOAD))
+      .then((r) => {
+        if (ctrl.signal.aborted) return;
+        if (!r) return setBinary(true);
+        setText(r.text);
+        setOrig(r.text);
+        setCut(r.cut);
+      })
       .catch((ex) => !ctrl.signal.aborted && setErr(msg(ex)));
     return () => ctrl.abort();
-  }, [fileKey, isImg]);
+  }, [fileKey, kind]);
 
   const onArrow = useRef<(e: KeyboardEvent) => void>(() => {});
   onArrow.current = (e) => {
+    if (e.defaultPrevented || e.target instanceof HTMLMediaElement) return; // the grid and the player use the arrows
     if (e.ctrlKey || e.metaKey || (!e.altKey && isEditableTarget(e.target))) return;
+    if (!e.altKey && e.target instanceof HTMLElement && e.target.role === "region" && e.target.scrollWidth > e.target.clientWidth) return; // a wide document scrolls
     if (document.querySelectorAll("dialog[open]").length > 1) return; // a question is on top
     const next = e.key === "ArrowLeft" && hasPrev ? fileKeys[idx - 1] : e.key === "ArrowRight" && hasNext ? fileKeys[idx + 1] : null;
     if (next === null) return;
@@ -1176,7 +1193,9 @@ function FilePanel({
     setSaving(true);
     setErr("");
     try {
-      await api("PUT", `/api/storage/text?key=${encodeURIComponent(fileKey)}`, { content: text });
+      const body = new Blob([text ?? ""]);
+      if (body.size > MAX_UPLOAD) throw new Error("This file is now over 64 MB, the most that can be saved here.");
+      await upload(fileKey, body, "");
       setOrig(text ?? "");
       onSaved();
     } catch (ex) {
@@ -1189,7 +1208,7 @@ function FilePanel({
   return (
     <SidePanel
       open
-      isForm={!isImg}
+      isForm={kind === "text"}
       size="wide"
       {...askBeforeClose(close)}
       title={<span className="break-all">{base(fileKey)}</span>}
@@ -1206,16 +1225,19 @@ function FilePanel({
             </OgButton>
           </div>
           <OgButton onClick={() => saveUrl(objUrl(fileKey, true))}><Download className="w-3.5 h-3.5" aria-hidden="true" />Download</OgButton>
-          {text !== null && <OgButton variant="primary" disabled={!dirty} loading={saving} onClick={save}>{saving ? "Saving…" : "Save"}</OgButton>}
+          {text !== null && !cut && <OgButton variant="primary" disabled={!dirty} loading={saving} onClick={save}>{saving ? "Saving…" : "Save"}</OgButton>}
         </>
       }
     >
       <div className="flex flex-col gap-4">
         {err && <OgAlert variant="danger" role="alert">{err}</OgAlert>}
-        {isImg ? !err && (
-          <img key={fileKey} onError={() => setErr("This image couldn't be loaded.")} src={objUrl(fileKey)} alt={base(fileKey)} className="og-surface og-surface--inset max-w-full min-h-64 object-contain mx-auto !rounded-[var(--og-radius-md)]" />
+        {cut && <OgAlert>This file is over 64 MB. You're seeing the first 64 MB, read-only. Download it for the rest.</OgAlert>}
+        {kind !== "text" ? (
+          <FilePreview key={fileKey} kind={kind} name={base(fileKey)} url={objUrl(fileKey)} onToast={onToast} />
+        ) : binary ? (
+          <OgEmptyState icon={<FileIcon className="w-5 h-5" aria-hidden="true" />} title="No preview for this file type" description="Download it to open it on your device." />
         ) : text !== null ? (
-          <OgTextarea value={text} onChange={(e) => setText(e.target.value)} aria-label={`Edit ${fileKey}`} spellCheck={false} className="font-mono text-[12.5px] pointer-coarse:text-base min-h-[65vh]" />
+          <OgTextarea readOnly={cut} value={text} onChange={(e) => setText(e.target.value)} aria-label={`Edit ${fileKey}`} spellCheck={false} className="font-mono text-[12.5px] pointer-coarse:text-base min-h-[65vh]" />
         ) : (
           !err && <OgSkeleton className="w-full h-64" aria-label="Loading file" />
         )}

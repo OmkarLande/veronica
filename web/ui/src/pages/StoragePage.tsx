@@ -1176,6 +1176,7 @@ function FilePanel({
   onArrow.current = (e) => {
     if (e.defaultPrevented || e.target instanceof HTMLMediaElement) return; // the grid and the player use the arrows
     if (e.ctrlKey || e.metaKey || (!e.altKey && isEditableTarget(e.target))) return;
+    if (!e.altKey && e.target instanceof HTMLElement && e.target.role === "region" && e.target.scrollWidth > e.target.clientWidth) return; // a wide document scrolls
     if (document.querySelectorAll("dialog[open]").length > 1) return; // a question is on top
     const next = e.key === "ArrowLeft" && hasPrev ? fileKeys[idx - 1] : e.key === "ArrowRight" && hasNext ? fileKeys[idx + 1] : null;
     if (next === null) return;

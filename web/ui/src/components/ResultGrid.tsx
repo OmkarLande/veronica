@@ -116,7 +116,7 @@ export function ResultGrid({
   const select = useCallback((r: number, c: number) => setSelected({ r, c }), []);
 
   const moveSelection = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.target !== e.currentTarget || !shown.length) return;
+    if (e.target !== e.currentTarget || !shown.length || !result.columns.length) return;
     const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
     if (!step) return;
     e.preventDefault();

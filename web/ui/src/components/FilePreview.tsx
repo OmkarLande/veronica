@@ -79,17 +79,18 @@ function OfficeDoc({ kind, name, url }: { kind: "docx" | "pptx"; name: string; u
       } else {
         const { PptxViewer, RECOMMENDED_ZIP_LIMITS } = await import("@aiden0z/pptx-renderer");
         if (signal.aborted) return;
-        const viewer = await PptxViewer.open(file, el, {
-          externalMedia: "block",
-          pdfjs: false,
+        const options = {
+          externalMedia: "block" as const,
+          pdfjs: false as const,
           zipLimits: RECOMMENDED_ZIP_LIMITS,
           lazyMedia: true,
           lazySlides: true,
           listOptions: { windowed: true },
           signal,
-        });
-        destroy = () => viewer.destroy();
-        if (signal.aborted) destroy();
+        };
+        const viewer = new PptxViewer(el, options);
+        destroy = () => viewer.destroy(); // set before opening, so closing the file midway cleans up too
+        await viewer.open(file, options);
       }
       if (!signal.aborted) setState("ready");
     };
@@ -108,9 +109,10 @@ function OfficeDoc({ kind, name, url }: { kind: "docx" | "pptx"; name: string; u
   // Links in a document must not move the dashboard: web links open in a new tab, bookmarks scroll.
   const onClick = (e: React.MouseEvent) => {
     const a = e.nativeEvent.composedPath().find((n): n is HTMLAnchorElement => n instanceof HTMLAnchorElement);
-    const href = a?.getAttribute("href");
-    if (!a || !href) return;
+    if (!a) return;
     e.preventDefault();
+    const href = a.getAttribute("href");
+    if (!href) return;
     if (href.startsWith("#")) (a.getRootNode() as Document | ShadowRoot).getElementById(href.slice(1))?.scrollIntoView();
     else if (/^https?:/i.test(href)) window.open(href, "_blank", "noopener,noreferrer");
   };
@@ -169,7 +171,7 @@ function Sheets({ name, url, onToast }: { name: string; url: string; onToast: To
 function toResult(data: import("xlsx").CellObject[][], utils: typeof import("xlsx").utils): QueryResultSet {
   const width = data.reduce((n, r) => Math.max(n, r?.length ?? 0), 0);
   // Array.from also fills the gaps: empty rows and cells are holes in a dense sheet.
-  const rows = Array.from(data, (r) => Array.from({ length: width }, (_, c) => (r?.[c] ? utils.format_cell(r[c]) : null)));
+  const rows = Array.from(data, (r) => Array.from({ length: width }, (_, c) => (r?.[c] && utils.format_cell(r[c])) || null));
   const columns = Array.from({ length: width }, (_, c) => ({ name: utils.encode_col(c), type: "" }));
   return { kind: "rows", sql: "", ms: 0, columns, rows, rowCount: rows.length };
 }

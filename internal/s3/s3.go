@@ -219,7 +219,7 @@ func (c *Client) GetRange(ctx context.Context, key, rng string) (*http.Response,
 	if err != nil {
 		return nil, fmt.Errorf("s3: %w", err)
 	}
-	if resp.StatusCode >= 300 {
+	if resp.StatusCode >= 300 && resp.StatusCode != http.StatusRequestedRangeNotSatisfiable { // the caller asked for the range, so it gets the answer
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusNotFound {
 			return nil, ErrNotFound

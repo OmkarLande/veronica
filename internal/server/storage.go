@@ -226,6 +226,8 @@ func (s *Server) streamObject(w http.ResponseWriter, r *http.Request, cl *s3.Cli
 	if strings.HasSuffix(ct, "/octet-stream") { // what an upload without a type gets (binary/ on AWS); browsers need the real one to show it
 		ct = cmp.Or(mime.TypeByExtension(path.Ext(key)), ct)
 	}
+	// Bucket content is untrusted: nothing in it may run scripts on the dashboard origin.
+	h.Set("Content-Security-Policy", "sandbox")
 	if !download && strings.EqualFold(path.Ext(key), ".pdf") {
 		// The dashboard shows PDFs in a frame. Forcing the type keeps HTML named .pdf from running there.
 		ct = "application/pdf"
@@ -239,14 +241,10 @@ func (s *Server) streamObject(w http.ResponseWriter, r *http.Request, cl *s3.Cli
 		}
 	}
 	h.Set("Cache-Control", "no-store")
-	// Bucket content is untrusted: stop HTML/SVG/XML from running scripts on the dashboard origin.
-	if l := strings.ToLower(ct); strings.Contains(l, "html") || strings.Contains(l, "xml") || strings.Contains(l, "javascript") {
-		h.Set("Content-Security-Policy", "sandbox")
-	}
 	if download {
 		h.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(path.Base(key)))
 	}
-	w.WriteHeader(resp.StatusCode) // 200, or 206 for a range
+	w.WriteHeader(resp.StatusCode) // 200, or 206/416 for a range
 	_, _ = io.Copy(w, resp.Body)
 }
 

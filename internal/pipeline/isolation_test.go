@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/OmkarLande/veronica/internal/secure"
 	"github.com/OmkarLande/veronica/internal/store"
 )
 
@@ -137,6 +139,16 @@ func TestRemoteFor(t *testing.T) {
 	}
 }
 
+// shellRemote runs a server's scripts on this machine.
+type shellRemote struct{}
+
+func (shellRemote) Run(ctx context.Context, _, script string, w io.Writer) error {
+	cmd := exec.CommandContext(ctx, "sh", "-c", script)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Stdout, cmd.Stderr = w, w
+	return cmd.Run()
+}
+
 // A private clone logs in, and leaves the token nowhere in the checkout or the log.
 func TestCloneLeavesNoToken(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
@@ -145,6 +157,7 @@ func TestCloneLeavesNoToken(t *testing.T) {
 	const token = `s3cret'"$token`
 	base := t.TempDir()
 	t.Setenv("HOME", base)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1") // no login helper of this machine
 	run := func(args ...string) {
 		t.Helper()
 		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
@@ -190,6 +203,36 @@ func TestCloneLeavesNoToken(t *testing.T) {
 	if err := cloneLocal(context.Background(), &log, p, "main", "", dir); err != nil {
 		t.Fatalf("private clone: %v\n%s", err, log.String())
 	}
+
+	// A compose project's checkout on its server uses the same token.
+	run("config", "--global", "credential.helper", "store")
+	st, err := store.Open(filepath.Join(base, "data"), secure.NewKeys(make([]byte, 32)))
+	must(t, err)
+	onServer := func(token string) error {
+		p := store.Project{RepoURL: p.RepoURL, GitToken: token, Branch: "main", RemoteDir: dir}
+		rc := &runCtx{e: &Engine{store: st, Remote: shellRemote{}}, p: p, log: &log}
+		return rc.composeCheckout(context.Background(), &composeState{})
+	}
+	if err := onServer(token); err != nil {
+		t.Fatalf("private compose checkout: %v\n%s", err, log.String())
+	}
+	saved := filepath.Join(base, ".git-credentials")
+	if _, err := os.Stat(saved); !os.IsNotExist(err) {
+		t.Errorf("the server's credential store was written: %v", err)
+	}
+	for _, bad := range []string{"", "wrong"} {
+		if onServer(bad) == nil {
+			t.Errorf("compose checkout of a private repo worked with token %q", bad)
+		}
+	}
+	own, err := url.Parse(srv.URL)
+	must(t, err)
+	own.User = url.UserPassword("x-access-token", token)
+	must(t, os.WriteFile(saved, []byte(own.String()+"\n"), 0o600))
+	if err := onServer("wrong"); err != nil {
+		t.Errorf("the server's own login was not used: %v\n%s", err, log.String())
+	}
+
 	must(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
 			return err

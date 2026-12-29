@@ -179,22 +179,41 @@ func (rc *runCtx) inDir(cs *composeState, cmd string) string {
 	return "set -e\ncd " + q(rc.p.RemoteDir) + "\n" + exports(rc.env()) + cmd
 }
 
+// fetchFunc defines the shell function that updates the server's checkout. It logs in with the
+// token saved in Veronica, only while git fetch runs, and falls back to the server's own login.
+func (rc *runCtx) fetchFunc() string {
+	env := map[string]string{}
+	if r, err := remoteFor(rc.p.RepoURL, rc.p.GitToken); err == nil {
+		for _, kv := range r.env() {
+			k, v, _ := strings.Cut(kv, "=")
+			env[k] = v
+		}
+	}
+	if len(env) == 0 {
+		return `fetch() { git fetch "$@"; }`
+	}
+	return "fetch() {\n(\n" + exports(env) + `git fetch "$@"` + "\n) || {\n" +
+		`echo "git fetch with the token saved in Veronica failed, trying the server's own login"` + "\n" +
+		`git fetch "$@"` + "\n}\n}"
+}
+
 func (rc *runCtx) composeCheckout(ctx context.Context, cs *composeState) error {
 	p := rc.p
 	var reset string
 	switch {
 	case cs.target != "":
 		fmt.Fprintf(rc.log, "rolling back to %s\n", short(cs.target))
-		reset = "git cat-file -e " + q(cs.target+"^{commit}") + " 2>/dev/null || git fetch --prune origin\ngit reset --hard " + q(cs.target)
+		reset = "git cat-file -e " + q(cs.target+"^{commit}") + " 2>/dev/null || fetch --prune origin\ngit reset --hard " + q(cs.target)
 	case rc.j.Params.Ref != "":
 		fmt.Fprintf(rc.log, "checking out commit %s (branch %s)\n", rc.j.Params.Ref, rc.branch())
-		reset = "git fetch --prune origin " + q(rc.branch()) + "\ngit cat-file -e " + q(rc.j.Params.Ref+"^{commit}") + " 2>/dev/null || git fetch origin " + q(rc.j.Params.Ref) + "\ngit reset --hard " + q(rc.j.Params.Ref)
+		reset = "fetch --prune origin " + q(rc.branch()) + "\ngit cat-file -e " + q(rc.j.Params.Ref+"^{commit}") + " 2>/dev/null || fetch origin " + q(rc.j.Params.Ref) + "\ngit reset --hard " + q(rc.j.Params.Ref)
 	default:
 		fmt.Fprintf(rc.log, "updating %s on %s to latest %s\n", p.RemoteDir, p.ServerID, rc.branch())
-		reset = "git fetch --prune origin " + q(rc.branch()) + "\ngit reset --hard " + q("origin/"+rc.branch())
+		reset = "fetch --prune origin " + q(rc.branch()) + "\ngit reset --hard " + q("origin/"+rc.branch())
 	}
 	script := strings.Join([]string{
 		"set -e", "cd " + q(p.RemoteDir),
+		rc.fetchFunc(),
 		`echo "VERONICA_PREV=$(git rev-parse HEAD)"`,
 		reset,
 		`echo "VERONICA_COMMIT=$(git rev-parse HEAD)"`,

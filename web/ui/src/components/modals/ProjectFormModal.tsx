@@ -148,7 +148,7 @@ export function ProjectFormModal({
             value={repoUrl}
             onChange={(e) => setRepoUrl(e.target.value)}
             placeholder="https://github.com/you/app"
-            hint={mode === "compose" ? "Optional for compose projects: only needed to run tests here before deploying." : undefined}
+            hint={mode === "compose" ? "Optional for compose projects: needed for a private repo to use the GitHub token saved here, or to run tests before deploying." : undefined}
           />
         )}
         <OgInput label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)} />

@@ -48,6 +48,7 @@ var (
 	nameRe   = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}[a-z0-9]$`)
 	domainRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$`)
 	branchRe = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,100}$`)
+	dataRe   = regexp.MustCompile(`^(/[A-Za-z0-9._-]+)+$`)
 	imageRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]*(:[A-Za-z0-9._-]+)?$`)
 )
 
@@ -674,6 +675,7 @@ type projectInput struct {
 	Services    string `json:"services"`
 	HostSteps   bool   `json:"hostSteps"`
 	HealthURL   string `json:"healthUrl"`
+	DataPath    string `json:"dataPath"` // image mode
 	// nil = keep
 	DeployBranches *[]string         `json:"deployBranches"`
 	GitToken       *string           `json:"gitToken"` // nil = keep
@@ -684,6 +686,7 @@ func (in *projectInput) validate(allowHTTP bool) error {
 	in.RepoURL = strings.TrimSpace(in.RepoURL)
 	in.Domain = strings.ToLower(strings.TrimSpace(in.Domain))
 	in.HealthURL = strings.TrimSpace(in.HealthURL)
+	in.DataPath = strings.TrimSpace(in.DataPath)
 	if in.Branch == "" {
 		in.Branch = "main"
 	}
@@ -742,6 +745,9 @@ func (in *projectInput) validate(allowHTTP bool) error {
 	}
 	if in.TestImage != "" && !imageRe.MatchString(in.TestImage) {
 		return errors.New("test image looks invalid")
+	}
+	if in.DataPath != "" && in.Mode == "image" && (len(in.DataPath) > 200 || !dataRe.MatchString(in.DataPath) || path.Clean(in.DataPath) != in.DataPath) {
+		return errors.New("data folder must be an absolute path inside the container, e.g. /data")
 	}
 	for k := range in.Env {
 		if !templates.ValidEnvKey(k) {
@@ -896,6 +902,10 @@ func apply(p *store.Project, in projectInput) {
 	p.HostSteps = in.HostSteps && in.Mode == "compose"
 	p.Port, p.Domain, p.TestImage, p.TestCommand, p.AutoDeploy = in.Port, in.Domain, in.TestImage, strings.TrimSpace(in.TestCommand), in.AutoDeploy
 	p.HealthURL = in.HealthURL
+	p.DataPath = ""
+	if in.Mode == "image" {
+		p.DataPath = in.DataPath
+	}
 	if in.DeployBranches != nil {
 		p.DeployBranches = *in.DeployBranches
 	}
@@ -912,10 +922,10 @@ func apply(p *store.Project, in projectInput) {
 // defaults of empty fields, which isn't a change.
 func placement(p store.Project) any {
 	return struct {
-		repo, token, server, mode, dir, compose, services, domain, testImage, testCmd, dockerfile, context, preset, build, out string
-		host                                                                                                                   bool
+		repo, token, server, mode, dir, compose, services, domain, testImage, testCmd, dockerfile, context, preset, build, out, data string
+		host                                                                                                                         bool
 	}{p.RepoURL, p.GitToken, p.ServerID, p.Mode, p.RemoteDir, cmp.Or(p.ComposeFile, "docker-compose.yml"), p.Services, p.Domain, p.TestImage, p.TestCommand,
-		cmp.Or(p.Dockerfile, "Dockerfile"), cmp.Or(p.Context, "."), p.Preset, p.BuildCmd, p.OutputDir, p.HostSteps}
+		cmp.Or(p.Dockerfile, "Dockerfile"), cmp.Or(p.Context, "."), p.Preset, p.BuildCmd, p.OutputDir, p.DataPath, p.HostSteps}
 }
 
 // setProjectDomains sets or clears public domains per compose service (merge: an empty

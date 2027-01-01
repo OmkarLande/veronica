@@ -140,6 +140,8 @@ Found a vulnerability? Please open a private security advisory on GitHub instead
 
 The repo needs a `Dockerfile`, or pick a preset (`nextjs`, `static`, `node`) and Veronica writes one. Veronica passes `PORT=<port>`. Apps reach services by container name on the `veronica` network, e.g. `postgres://app:PASS@vero-svc-pg:5432/app`.
 
+Each deploy starts a fresh container, so files an app writes are lost. To keep a folder, set **Folder to keep across deploys** to its path in the container, e.g. `/data`. It becomes a Docker volume, `vero-<name>-<id>-data`, shared with `on: app` stages. If the app doesn't run as root, create the folder in the Dockerfile and `chown` it to that user. The volume stays on its server: deleting the project doesn't remove it, and moving the project to another server starts with an empty one.
+
 ## Pipeline as code (`veronica.yml`)
 
 Put `veronica.yml` (or `.yaml` / `.json`) at the repo root. Without it, Veronica runs `Checkout → Test (if set) → Build → Deploy → Health`.

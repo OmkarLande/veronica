@@ -175,7 +175,8 @@ export function ProjectDetailPage({
   const handleDelete = async () => {
     const { confirmed } = await confirmDialog({
       title: `Delete project · ${p.name}`,
-      description: "This removes the project and stops its container.",
+      description:
+        "This removes the project and stops its container." + (p.dataPath ? " Its data volume stays on the server." : ""),
       confirmText: p.name,
       confirmLabel: "Delete project",
       variant: "danger",
@@ -350,6 +351,12 @@ export function ProjectDetailPage({
               <dd className="m-0 font-mono text-xs break-all">{p.currentImage || "—"}</dd>
               <dt className="text-muted">Port</dt>
               <dd className="m-0">{p.port || "—"}</dd>
+              {p.dataPath && (
+                <>
+                  <dt className="text-muted">Kept folder</dt>
+                  <dd className="m-0 font-mono text-xs break-all">{p.dataPath}</dd>
+                </>
+              )}
             </dl>
           </OgCard>
         )}

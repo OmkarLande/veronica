@@ -87,7 +87,7 @@ func TestSwitchRemovesTheRightContainer(t *testing.T) {
 				}
 				return nil
 			}
-			must(t, qt.e.store.AddProject(store.Project{ID: "img", Name: "img", Mode: "image", Current: "old"}, ""))
+			must(t, qt.e.store.AddProject(store.Project{ID: "img", Name: "img", Mode: "image", Current: "old", DataPath: "/data"}, ""))
 			d, err := qt.e.Enqueue("img", EnqueueOpts{Rollback: "veronica/img:1"})
 			must(t, err)
 			calls := func() string { b, _ := os.ReadFile(log); return string(b) }
@@ -113,6 +113,9 @@ func TestSwitchRemovesTheRightContainer(t *testing.T) {
 			}
 
 			label := strings.NewReplacer("vero-img-"+d.ID[:6], "new")
+			if !strings.Contains(calls(), " -v vero-img-img-data:/data veronica/img:1\n") {
+				t.Errorf("the data volume is not mounted; docker calls:\n%s", calls())
+			}
 			var removed []string
 			for _, l := range strings.Split(calls(), "\n") {
 				if c, ok := strings.CutPrefix(l, "rm -f "); ok {

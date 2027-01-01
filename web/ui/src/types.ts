@@ -104,6 +104,8 @@ export interface Project {
   /** Branches people with Deploy access may ship; absent = only branch. */
   deployBranches?: string[];
   healthUrl?: string;
+  /** Image mode: container folder kept in a Docker volume across deploys. */
+  dataPath?: string;
   createdAt: string;
   serverId: string;
   mode: "image" | "compose";

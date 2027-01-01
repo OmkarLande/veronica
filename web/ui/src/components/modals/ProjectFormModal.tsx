@@ -215,7 +215,7 @@ export function ProjectFormModal({
             value={dataPath}
             onChange={(e) => setDataPath(e.target.value)}
             placeholder="/data"
-            hint="A path inside the container, stored in a Docker volume on the server. Everything else in the container is lost on each deploy. Takes effect on the next deploy."
+            hint="A path inside the container, stored in a Docker volume on the server. Everything else in the container is lost on each deploy. The old and new containers share it briefly during a deploy. Takes effect on the next deploy."
           />
         )}
         {editing ? (

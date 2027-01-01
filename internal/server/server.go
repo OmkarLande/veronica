@@ -675,8 +675,8 @@ type projectInput struct {
 	Services    string `json:"services"`
 	HostSteps   bool   `json:"hostSteps"`
 	HealthURL   string `json:"healthUrl"`
-	DataPath    string `json:"dataPath"` // image mode
 	// nil = keep
+	DataPath       *string           `json:"dataPath"` // image mode
 	DeployBranches *[]string         `json:"deployBranches"`
 	GitToken       *string           `json:"gitToken"` // nil = keep
 	Env            map[string]string `json:"env"`      // nil = keep
@@ -686,7 +686,9 @@ func (in *projectInput) validate(allowHTTP bool) error {
 	in.RepoURL = strings.TrimSpace(in.RepoURL)
 	in.Domain = strings.ToLower(strings.TrimSpace(in.Domain))
 	in.HealthURL = strings.TrimSpace(in.HealthURL)
-	in.DataPath = strings.TrimSpace(in.DataPath)
+	if in.DataPath != nil {
+		*in.DataPath = strings.TrimSpace(*in.DataPath)
+	}
 	if in.Branch == "" {
 		in.Branch = "main"
 	}
@@ -746,8 +748,14 @@ func (in *projectInput) validate(allowHTTP bool) error {
 	if in.TestImage != "" && !imageRe.MatchString(in.TestImage) {
 		return errors.New("test image looks invalid")
 	}
-	if in.DataPath != "" && in.Mode == "image" && (len(in.DataPath) > 200 || !dataRe.MatchString(in.DataPath) || path.Clean(in.DataPath) != in.DataPath) {
-		return errors.New("data folder must be an absolute path inside the container, e.g. /data")
+	if in.DataPath != nil && *in.DataPath != "" {
+		d := *in.DataPath
+		if in.Mode != "image" {
+			return errors.New("a data folder only works in image mode")
+		}
+		if len(d) > 200 || !dataRe.MatchString(d) || path.Clean(d) != d {
+			return errors.New("data folder must be an absolute path inside the container, e.g. /data")
+		}
 	}
 	for k := range in.Env {
 		if !templates.ValidEnvKey(k) {
@@ -902,9 +910,10 @@ func apply(p *store.Project, in projectInput) {
 	p.HostSteps = in.HostSteps && in.Mode == "compose"
 	p.Port, p.Domain, p.TestImage, p.TestCommand, p.AutoDeploy = in.Port, in.Domain, in.TestImage, strings.TrimSpace(in.TestCommand), in.AutoDeploy
 	p.HealthURL = in.HealthURL
-	p.DataPath = ""
-	if in.Mode == "image" {
-		p.DataPath = in.DataPath
+	if in.Mode != "image" {
+		p.DataPath = ""
+	} else if in.DataPath != nil {
+		p.DataPath = *in.DataPath
 	}
 	if in.DeployBranches != nil {
 		p.DeployBranches = *in.DeployBranches

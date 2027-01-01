@@ -305,7 +305,10 @@ func (s *Server) mcpTools() []mcpTool {
 					"domain": pick("domain", p.Domain), "dockerfile": pick("dockerfile", p.Dockerfile), "context": pick("context", p.Context),
 					"testImage": pick("test_image", p.TestImage), "testCommand": pick("test_command", p.TestCommand),
 					// Keep "Allow host steps": apply() resets it when it's missing from the input.
-					"autoDeploy": p.AutoDeploy, "hostSteps": p.HostSteps, "healthUrl": p.HealthURL, "dataPath": pick("data_path", p.DataPath)}
+					"autoDeploy": p.AutoDeploy, "hostSteps": p.HostSteps, "healthUrl": p.HealthURL}
+				if a.has("data_path") {
+					in["dataPath"] = a.str("data_path")
+				}
 				if a.has("env_set") || a.has("env_unset") {
 					env := map[string]string{}
 					maps.Copy(env, p.Env)

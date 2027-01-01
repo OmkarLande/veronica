@@ -345,10 +345,22 @@ func TestManageCannotMoveAProject(t *testing.T) {
 func TestProjectDataPath(t *testing.T) {
 	for p, ok := range map[string]bool{"": true, "/data": true, "/data/my-app_1.x": true, " /data ": true, "/": false, "data": false, "/data/": false,
 		"/a//b": false, "/data/../etc": false, "/a/./b": false, "/data:ro": false, "/a b": false, "/a,b": false, "/a\n/b": false, "/" + strings.Repeat("a", 200): false} {
-		in := projectInput{RepoURL: "https://github.com/a/b", DataPath: p}
+		in := projectInput{RepoURL: "https://github.com/a/b", DataPath: &p}
 		if err := in.validate(false); (err == nil) != ok {
 			t.Errorf("%q: %v", p, err)
 		}
+	}
+
+	data, none := "/data", ""
+	if err := (&projectInput{RepoURL: "https://github.com/a/b", Mode: "compose", DataPath: &data}).validate(false); err == nil {
+		t.Error("compose mode took a data folder")
+	}
+	p := store.Project{DataPath: data}
+	if apply(&p, projectInput{Mode: "image"}); p.DataPath != data {
+		t.Error("leaving the data folder out cleared it")
+	}
+	if apply(&p, projectInput{Mode: "image", DataPath: &none}); p.DataPath != "" {
+		t.Error("an empty data folder did not clear it")
 	}
 }
 

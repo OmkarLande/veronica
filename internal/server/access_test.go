@@ -194,6 +194,7 @@ func TestToolsFollowTheMatrix(t *testing.T) {
 	s.want(s.mcp(tokens["manager"], "get_deployment", map[string]any{"deployment_id": "dep-mine"}), 200, `"isError":false`)
 	s.want(s.mcp(tokens["manager"], "update_project", map[string]any{"project": "mine", "port": 81}), 200, `"isError":false`)
 	s.want(s.mcp(tokens["manager"], "update_project", map[string]any{"project": "mine", "test_command": "id"}), 200, "Only an admin")
+	s.want(s.mcp(tokens["manager"], "update_project", map[string]any{"project": "mine", "locked": true}), 200, "Only an admin")
 	if p, _ := s.store.Project("mine"); p.Env["KEY"] == "" || p.Port != 81 {
 		t.Errorf("after update_project: %+v", p)
 	}

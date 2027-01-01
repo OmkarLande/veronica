@@ -44,6 +44,7 @@ export function ProjectFormModal({
   const [autoDeploy, setAutoDeploy] = useState(true);
   const [healthUrl, setHealthUrl] = useState("");
   const [dataPath, setDataPath] = useState("");
+  const [locked, setLocked] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -71,6 +72,7 @@ export function ProjectFormModal({
     setAutoDeploy(project ? !!project.autoDeploy : true);
     setHealthUrl(project?.healthUrl ?? "");
     setDataPath(project?.dataPath ?? "");
+    setLocked(!!project?.locked);
   }, [open, project]);
 
   // Where it comes from, where it runs and how it is built
@@ -102,6 +104,7 @@ export function ProjectFormModal({
         autoDeploy,
         healthUrl: healthUrl.trim(),
         dataPath: mode === "compose" ? "" : dataPath.trim(),
+        locked: mode === "image" && locked,
       };
       if (editing && project) {
         const r = await api<{ project: Project; routeWarning?: string }>("PUT", `/api/projects/${project.id}`, body);
@@ -242,6 +245,7 @@ export function ProjectFormModal({
           project?.composeFile ||
           project?.services ||
           project?.hostSteps ||
+          project?.locked ||
           (project?.dockerfile && project.dockerfile !== "Dockerfile") ||
           (project?.context && project.context !== ".")
         )}
@@ -270,10 +274,17 @@ export function ProjectFormModal({
           </>
         )}
         {place && mode === "image" && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <OgInput label="Dockerfile" value={dockerfile} onChange={(e) => setDockerfile(e.target.value)} />
-            <OgInput label="Build context" value={context} onChange={(e) => setContext(e.target.value)} />
-          </div>
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <OgInput label="Dockerfile" value={dockerfile} onChange={(e) => setDockerfile(e.target.value)} />
+              <OgInput label="Build context" value={context} onChange={(e) => setContext(e.target.value)} />
+            </div>
+            <OgCheckbox
+              checked={locked}
+              onChange={(e) => setLocked(e.target.checked)}
+              label="Locked-down container: read-only files except the kept folder and a 16 MB /tmp, no Linux capabilities, 512 MB memory, 15 MB of logs. Takes effect on the next deploy."
+            />
+          </>
         )}
         {place && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

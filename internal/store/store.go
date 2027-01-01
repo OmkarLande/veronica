@@ -39,6 +39,7 @@ type Project struct {
 	DeployBranches []string          `json:"deployBranches,omitempty"`
 	HealthURL      string            `json:"healthUrl,omitempty"` // monitored every minute; any status below 400 is healthy
 	DataPath       string            `json:"dataPath,omitempty"`  // image mode: container folder kept in a Docker volume across deploys
+	Locked         bool              `json:"locked,omitempty"`    // image mode: run the containers with lockedArgs
 	CreatedAt      time.Time         `json:"createdAt"`
 	ServerID       string            `json:"serverId"`    // "" = local (this machine)
 	Mode           string            `json:"mode"`        // "image" (Veronica builds/runs) | "compose" (git pull + compose up on the server)

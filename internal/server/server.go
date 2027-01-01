@@ -677,6 +677,7 @@ type projectInput struct {
 	HealthURL   string `json:"healthUrl"`
 	// nil = keep
 	DataPath       *string           `json:"dataPath"` // image mode
+	Locked         *bool             `json:"locked"`   // image mode
 	DeployBranches *[]string         `json:"deployBranches"`
 	GitToken       *string           `json:"gitToken"` // nil = keep
 	Env            map[string]string `json:"env"`      // nil = keep
@@ -915,6 +916,11 @@ func apply(p *store.Project, in projectInput) {
 	} else if in.DataPath != nil {
 		p.DataPath = *in.DataPath
 	}
+	if in.Mode != "image" {
+		p.Locked = false
+	} else if in.Locked != nil {
+		p.Locked = *in.Locked
+	}
 	if in.DeployBranches != nil {
 		p.DeployBranches = *in.DeployBranches
 	}
@@ -932,9 +938,9 @@ func apply(p *store.Project, in projectInput) {
 func placement(p store.Project) any {
 	return struct {
 		repo, token, server, mode, dir, compose, services, domain, testImage, testCmd, dockerfile, context, preset, build, out, data string
-		host                                                                                                                         bool
+		host, locked                                                                                                                 bool
 	}{p.RepoURL, p.GitToken, p.ServerID, p.Mode, p.RemoteDir, cmp.Or(p.ComposeFile, "docker-compose.yml"), p.Services, p.Domain, p.TestImage, p.TestCommand,
-		cmp.Or(p.Dockerfile, "Dockerfile"), cmp.Or(p.Context, "."), p.Preset, p.BuildCmd, p.OutputDir, p.DataPath, p.HostSteps}
+		cmp.Or(p.Dockerfile, "Dockerfile"), cmp.Or(p.Context, "."), p.Preset, p.BuildCmd, p.OutputDir, p.DataPath, p.HostSteps, p.Locked}
 }
 
 // setProjectDomains sets or clears public domains per compose service (merge: an empty

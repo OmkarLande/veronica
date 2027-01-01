@@ -194,6 +194,7 @@ func TestToolsFollowTheMatrix(t *testing.T) {
 	s.want(s.mcp(tokens["manager"], "get_deployment", map[string]any{"deployment_id": "dep-mine"}), 200, `"isError":false`)
 	s.want(s.mcp(tokens["manager"], "update_project", map[string]any{"project": "mine", "port": 81}), 200, `"isError":false`)
 	s.want(s.mcp(tokens["manager"], "update_project", map[string]any{"project": "mine", "test_command": "id"}), 200, "Only an admin")
+	s.want(s.mcp(tokens["manager"], "update_project", map[string]any{"project": "mine", "locked": true}), 200, "Only an admin")
 	if p, _ := s.store.Project("mine"); p.Env["KEY"] == "" || p.Port != 81 {
 		t.Errorf("after update_project: %+v", p)
 	}
@@ -315,7 +316,7 @@ func TestManageCannotMoveAProject(t *testing.T) {
 	if err := s.store.PutServer(store.Server{ID: "srv", Name: "vps", User: "deploy", Host: "192.0.2.1"}, "u_x"); err != nil {
 		t.Fatal(err)
 	}
-	for k, v := range map[string]any{"repoUrl": "https://github.com/evil/x", "testCommand": "curl evil", "testImage": "evil", "dockerfile": "other/Dockerfile", "context": "sub", "domain": "other.example.com", "gitToken": "ghp_x", "dataPath": "/data"} {
+	for k, v := range map[string]any{"repoUrl": "https://github.com/evil/x", "testCommand": "curl evil", "testImage": "evil", "dockerfile": "other/Dockerfile", "context": "sub", "domain": "other.example.com", "gitToken": "ghp_x", "dataPath": "/data", "locked": true} {
 		in := base()
 		in[k] = v
 		s.want(s.do(c, "PUT", "/api/projects/mine", in), 403, "Only an admin")
@@ -342,7 +343,7 @@ func TestManageCannotMoveAProject(t *testing.T) {
 	s.want(s.do(c, "PUT", "/api/projects/mine", in), 400, "isn't allowed")
 }
 
-func TestProjectDataPath(t *testing.T) {
+func TestProjectContainerSettings(t *testing.T) {
 	for p, ok := range map[string]bool{"": true, "/data": true, "/data/my-app_1.x": true, " /data ": true, "/": false, "data": false, "/data/": false,
 		"/a//b": false, "/data/../etc": false, "/a/./b": false, "/data:ro": false, "/a b": false, "/a,b": false, "/a\n/b": false, "/" + strings.Repeat("a", 200): false} {
 		in := projectInput{RepoURL: "https://github.com/a/b", DataPath: &p}
@@ -361,6 +362,15 @@ func TestProjectDataPath(t *testing.T) {
 	}
 	if apply(&p, projectInput{Mode: "image", DataPath: &none}); p.DataPath != "" {
 		t.Error("an empty data folder did not clear it")
+	}
+
+	on := true
+	apply(&p, projectInput{Mode: "image", Locked: &on})
+	if apply(&p, projectInput{Mode: "image"}); !p.Locked {
+		t.Error("leaving locked out cleared it")
+	}
+	if apply(&p, projectInput{Mode: "compose"}); p.Locked {
+		t.Error("compose mode kept locked")
 	}
 }
 

@@ -269,7 +269,7 @@ func (s *Server) mcpTools() []mcpTool {
 					"serverId": sid, "mode": a.str("mode"), "remoteDir": a.str("remote_dir"), "composeFile": a.str("compose_file"), "services": a.str("services"),
 					"domain": a.str("domain"), "dockerfile": a.str("dockerfile"), "context": a.str("context"),
 					"testImage": a.str("test_image"), "testCommand": a.str("test_command"), "autoDeploy": !a.has("auto_deploy") || a.boolean("auto_deploy"),
-					"dataPath": a.str("data_path"), "gitToken": a.str("git_token"), "env": envArg(a["env"]), "deployBranches": a["deploy_branches"]}
+					"dataPath": a.str("data_path"), "locked": a.boolean("locked"), "gitToken": a.str("git_token"), "env": envArg(a["env"]), "deployBranches": a["deploy_branches"]}
 				return s.call(r, "POST", "/api/projects", in)
 			}},
 		{Name: "update_project", Title: "Update project", Write: true,
@@ -308,6 +308,9 @@ func (s *Server) mcpTools() []mcpTool {
 					"autoDeploy": p.AutoDeploy, "hostSteps": p.HostSteps, "healthUrl": p.HealthURL}
 				if a.has("data_path") {
 					in["dataPath"] = a.str("data_path")
+				}
+				if a.has("locked") {
+					in["locked"] = a.boolean("locked")
 				}
 				if a.has("env_set") || a.has("env_unset") {
 					env := map[string]string{}
@@ -698,6 +701,7 @@ func projectProps(withName bool) map[string]any {
 		"test_image":      str("Image for tests, e.g. golang:1.24 or node:22"),
 		"test_command":    str("Test command, e.g. go test ./...; empty skips tests"),
 		"data_path":       str("Image mode: folder inside the container to keep across deploys in a Docker volume, e.g. /data; empty = nothing is kept"),
+		"locked":          boolean("Image mode: run with a read-only file system (except data_path and a 16 MB /tmp), no Linux capabilities, 512 MB memory and at most 15 MB of logs"),
 		"auto_deploy":     boolean("Deploy on GitHub push (default true)"),
 		"git_token":       str("Read-only GitHub token for private repos"),
 		"env":             map[string]any{"type": "object", "description": "Environment variables (image mode)", "additionalProperties": map[string]any{"type": "string"}},

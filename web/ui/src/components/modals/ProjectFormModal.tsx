@@ -43,6 +43,7 @@ export function ProjectFormModal({
   const [envText, setEnvText] = useState("");
   const [autoDeploy, setAutoDeploy] = useState(true);
   const [healthUrl, setHealthUrl] = useState("");
+  const [dataPath, setDataPath] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -69,6 +70,7 @@ export function ProjectFormModal({
     setEnvText("");
     setAutoDeploy(project ? !!project.autoDeploy : true);
     setHealthUrl(project?.healthUrl ?? "");
+    setDataPath(project?.dataPath ?? "");
   }, [open, project]);
 
   // Where it comes from, where it runs and how it is built
@@ -99,6 +101,7 @@ export function ProjectFormModal({
         env: envText.trim() ? parseEnv(envText) : editing ? null : {},
         autoDeploy,
         healthUrl: healthUrl.trim(),
+        dataPath: mode === "compose" ? "" : dataPath.trim(),
       };
       if (editing && project) {
         const r = await api<{ project: Project; routeWarning?: string }>("PUT", `/api/projects/${project.id}`, body);
@@ -205,6 +208,15 @@ export function ProjectFormModal({
               />
             )}
           </div>
+        )}
+        {place && mode === "image" && (
+          <OgInput
+            label="Folder to keep across deploys (optional)"
+            value={dataPath}
+            onChange={(e) => setDataPath(e.target.value)}
+            placeholder="/data"
+            hint="A path inside the container, stored in a Docker volume on the server. Everything else in the container is lost on each deploy. The old and new containers share it briefly during a deploy. Takes effect on the next deploy."
+          />
         )}
         {editing ? (
           <p className="text-xs text-muted">Environment variables are managed one by one on the project page.</p>

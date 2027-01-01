@@ -269,7 +269,7 @@ func (s *Server) mcpTools() []mcpTool {
 					"serverId": sid, "mode": a.str("mode"), "remoteDir": a.str("remote_dir"), "composeFile": a.str("compose_file"), "services": a.str("services"),
 					"domain": a.str("domain"), "dockerfile": a.str("dockerfile"), "context": a.str("context"),
 					"testImage": a.str("test_image"), "testCommand": a.str("test_command"), "autoDeploy": !a.has("auto_deploy") || a.boolean("auto_deploy"),
-					"gitToken": a.str("git_token"), "env": envArg(a["env"]), "deployBranches": a["deploy_branches"]}
+					"dataPath": a.str("data_path"), "gitToken": a.str("git_token"), "env": envArg(a["env"]), "deployBranches": a["deploy_branches"]}
 				return s.call(r, "POST", "/api/projects", in)
 			}},
 		{Name: "update_project", Title: "Update project", Write: true,
@@ -306,6 +306,9 @@ func (s *Server) mcpTools() []mcpTool {
 					"testImage": pick("test_image", p.TestImage), "testCommand": pick("test_command", p.TestCommand),
 					// Keep "Allow host steps": apply() resets it when it's missing from the input.
 					"autoDeploy": p.AutoDeploy, "hostSteps": p.HostSteps, "healthUrl": p.HealthURL}
+				if a.has("data_path") {
+					in["dataPath"] = a.str("data_path")
+				}
 				if a.has("env_set") || a.has("env_unset") {
 					env := map[string]string{}
 					maps.Copy(env, p.Env)
@@ -694,6 +697,7 @@ func projectProps(withName bool) map[string]any {
 		"context":         str("Build context (default .)"),
 		"test_image":      str("Image for tests, e.g. golang:1.24 or node:22"),
 		"test_command":    str("Test command, e.g. go test ./...; empty skips tests"),
+		"data_path":       str("Image mode: folder inside the container to keep across deploys in a Docker volume, e.g. /data; empty = nothing is kept"),
 		"auto_deploy":     boolean("Deploy on GitHub push (default true)"),
 		"git_token":       str("Read-only GitHub token for private repos"),
 		"env":             map[string]any{"type": "object", "description": "Environment variables (image mode)", "additionalProperties": map[string]any{"type": "string"}},

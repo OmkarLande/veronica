@@ -287,6 +287,15 @@ func (rc *runCtx) runCustom(ctx context.Context, s *StageSpec, st *imageState) e
 	return fmt.Errorf("unknown on: %q", s.On)
 }
 
+// dataVolume mounts the folder a project keeps across deploys. The ID is in the volume's
+// name so a later project with the same name never gets this one's data.
+func dataVolume(p store.Project) []string {
+	if p.DataPath == "" {
+		return nil
+	}
+	return []string{"-v", fmt.Sprintf("vero-%s-%s-data:%s", p.Name, p.ID, p.DataPath)}
+}
+
 // appContainer runs a one-off container of the new image on the target
 // server, with the project's env and network (e.g. migrations).
 func (rc *runCtx) appContainer(ctx context.Context, s *StageSpec, image string) error {
@@ -312,6 +321,7 @@ func (rc *runCtx) appContainer(ctx context.Context, s *StageSpec, image string) 
 		defer os.Remove(f)
 		args = append(args, "--env-file", f)
 	}
+	args = append(args, dataVolume(p)...)
 	args = append(args, "--entrypoint", "sh", image, "-c", s.Run)
 	fmt.Fprintf(rc.log, "%s (one-off) $ %s\n", image, s.Run)
 	tctx, cancel := context.WithTimeout(hctx, s.timeout)
@@ -351,6 +361,7 @@ func (e *Engine) startContainer(ctx context.Context, rc *runCtx, image string) (
 	if p.Port > 0 {
 		args = append(args, "-e", fmt.Sprintf("PORT=%d", p.Port))
 	}
+	args = append(args, dataVolume(p)...)
 	args = append(args, image)
 	if err := dockerx.Stream(ctx, rc.log, "", args...); err != nil {
 		removeContainer(ctx, name)

@@ -38,6 +38,7 @@ type Project struct {
 	// DeployBranches are the branches someone with Deploy may ship; empty = Branch only.
 	DeployBranches []string          `json:"deployBranches,omitempty"`
 	HealthURL      string            `json:"healthUrl,omitempty"` // monitored every minute; any status below 400 is healthy
+	DataPath       string            `json:"dataPath,omitempty"`  // image mode: container folder kept in a Docker volume across deploys
 	CreatedAt      time.Time         `json:"createdAt"`
 	ServerID       string            `json:"serverId"`    // "" = local (this machine)
 	Mode           string            `json:"mode"`        // "image" (Veronica builds/runs) | "compose" (git pull + compose up on the server)

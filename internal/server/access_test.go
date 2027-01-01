@@ -315,7 +315,7 @@ func TestManageCannotMoveAProject(t *testing.T) {
 	if err := s.store.PutServer(store.Server{ID: "srv", Name: "vps", User: "deploy", Host: "192.0.2.1"}, "u_x"); err != nil {
 		t.Fatal(err)
 	}
-	for k, v := range map[string]any{"repoUrl": "https://github.com/evil/x", "testCommand": "curl evil", "testImage": "evil", "dockerfile": "other/Dockerfile", "context": "sub", "domain": "other.example.com", "gitToken": "ghp_x"} {
+	for k, v := range map[string]any{"repoUrl": "https://github.com/evil/x", "testCommand": "curl evil", "testImage": "evil", "dockerfile": "other/Dockerfile", "context": "sub", "domain": "other.example.com", "gitToken": "ghp_x", "dataPath": "/data"} {
 		in := base()
 		in[k] = v
 		s.want(s.do(c, "PUT", "/api/projects/mine", in), 403, "Only an admin")
@@ -340,6 +340,28 @@ func TestManageCannotMoveAProject(t *testing.T) {
 	in = base()
 	in["healthUrl"] = "http://172.30.250.3:2375/version"
 	s.want(s.do(c, "PUT", "/api/projects/mine", in), 400, "isn't allowed")
+}
+
+func TestProjectDataPath(t *testing.T) {
+	for p, ok := range map[string]bool{"": true, "/data": true, "/data/my-app_1.x": true, " /data ": true, "/": false, "data": false, "/data/": false,
+		"/a//b": false, "/data/../etc": false, "/a/./b": false, "/data:ro": false, "/a b": false, "/a,b": false, "/a\n/b": false, "/" + strings.Repeat("a", 200): false} {
+		in := projectInput{RepoURL: "https://github.com/a/b", DataPath: &p}
+		if err := in.validate(false); (err == nil) != ok {
+			t.Errorf("%q: %v", p, err)
+		}
+	}
+
+	data, none := "/data", ""
+	if err := (&projectInput{RepoURL: "https://github.com/a/b", Mode: "compose", DataPath: &data}).validate(false); err == nil {
+		t.Error("compose mode took a data folder")
+	}
+	p := store.Project{DataPath: data}
+	if apply(&p, projectInput{Mode: "image"}); p.DataPath != data {
+		t.Error("leaving the data folder out cleared it")
+	}
+	if apply(&p, projectInput{Mode: "image", DataPath: &none}); p.DataPath != "" {
+		t.Error("an empty data folder did not clear it")
+	}
 }
 
 // A login written into the repo URL stays on the server, and saving the form keeps it.

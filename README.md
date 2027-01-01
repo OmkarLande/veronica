@@ -142,6 +142,8 @@ The repo needs a `Dockerfile`, or pick a preset (`nextjs`, `static`, `node`) and
 
 Each deploy starts a fresh container, so files an app writes are lost. To keep a folder, set **Folder to keep across deploys** to its path in the container, e.g. `/data`. It becomes a Docker volume, `vero-<name>-<id>-data`, shared with `on: app` stages. During a deploy the old and the new container use it at the same time for a few seconds, so don't keep a database there that only one process may open (SQLite is fine unless it holds an exclusive lock). If the app doesn't run as root, create the folder in the Dockerfile and `chown` it to that user. The volume stays on its server: deleting the project doesn't remove it, and moving the project to another server starts with an empty one.
 
+**Locked-down container** (under *Build, tests and health check*) runs the app and its `on: app` stages with a read-only file system, except the kept folder and a 16 MB `/tmp`. They also get no Linux capabilities, can't gain new privileges, and are limited to 512 MB of memory and 15 MB of logs. An app that starts as root to change file owners or to open a port below 1024 won't work this way.
+
 ## Pipeline as code (`veronica.yml`)
 
 Put `veronica.yml` (or `.yaml` / `.json`) at the repo root. Without it, Veronica runs `Checkout → Test (if set) → Build → Deploy → Health`.

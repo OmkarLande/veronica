@@ -106,6 +106,8 @@ export interface Project {
   healthUrl?: string;
   /** Image mode: container folder kept in a Docker volume across deploys. */
   dataPath?: string;
+  /** Image mode: read-only file system, no capabilities, memory and log limits. */
+  locked?: boolean;
   createdAt: string;
   serverId: string;
   mode: "image" | "compose";

@@ -296,6 +296,16 @@ func dataVolume(p store.Project) []string {
 	return []string{"-v", fmt.Sprintf("vero-%s-%s-data:%s", p.Name, p.ID, p.DataPath)}
 }
 
+// lockedArgs limits what the app's containers can do and use. The data folder stays writable.
+// shortcut: fixed sizes, make them settings when an app needs more.
+func lockedArgs(p store.Project) []string {
+	if !p.Locked {
+		return nil
+	}
+	return []string{"--read-only", "--tmpfs", "/tmp:size=16m", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"--memory", "512m", "--log-driver", "json-file", "--log-opt", "max-size=5m", "--log-opt", "max-file=3"}
+}
+
 // appContainer runs a one-off container of the new image on the target
 // server, with the project's env and network (e.g. migrations).
 func (rc *runCtx) appContainer(ctx context.Context, s *StageSpec, image string) error {
@@ -321,6 +331,7 @@ func (rc *runCtx) appContainer(ctx context.Context, s *StageSpec, image string) 
 		defer os.Remove(f)
 		args = append(args, "--env-file", f)
 	}
+	args = append(args, lockedArgs(p)...)
 	args = append(args, dataVolume(p)...)
 	args = append(args, "--entrypoint", "sh", image, "-c", s.Run)
 	fmt.Fprintf(rc.log, "%s (one-off) $ %s\n", image, s.Run)
@@ -361,6 +372,7 @@ func (e *Engine) startContainer(ctx context.Context, rc *runCtx, image string) (
 	if p.Port > 0 {
 		args = append(args, "-e", fmt.Sprintf("PORT=%d", p.Port))
 	}
+	args = append(args, lockedArgs(p)...)
 	args = append(args, dataVolume(p)...)
 	args = append(args, image)
 	if err := dockerx.Stream(ctx, rc.log, "", args...); err != nil {
